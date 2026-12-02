@@ -58,21 +58,44 @@ class _Antwort:
         pass
 
 
-def erzeuge(content: bytes, jetzt: datetime = JETZT) -> tuple[dict[str, list[tuple[str, str]]], str]:
-    """Führt das Skript aus; liefert Termine je Wochentag als (Zeit, Titel) und die Fehlerausgabe."""
-    stderr = io.StringIO()
+def fuehre_aus(content: bytes, jetzt: datetime = JETZT, get=None, einstieg=None) -> tuple[str | None, int, str, str]:
+    """
+    Führt das Skript in einem leeren Verzeichnis aus.
+
+    Liefert (erzeugte Seite oder None, Exit-Code, stdout, stderr). get ersetzt requests.get
+    (Standard: liefert content), einstieg die aufgerufene Funktion (Standard:
+    erstelle_kalender_html mit festem jetzt).
+    """
+    stdout, stderr = io.StringIO(), io.StringIO()
+    if get is None:
+        get = mock.Mock(return_value=_Antwort(content))
+    if einstieg is None:
+        einstieg = lambda: kalender.erstelle_kalender_html(jetzt=jetzt)  # noqa: E731
+    code = 0
     with tempfile.TemporaryDirectory() as tmp:
         alt = os.getcwd()
         os.chdir(tmp)
         try:
             with mock.patch.dict(os.environ, {"ICS_URL": "https://example.invalid/kalender.ics"}), \
-                 mock.patch.object(kalender.requests, "get", return_value=_Antwort(content)), \
+                 mock.patch.object(kalender.requests, "get", get), \
                  contextlib.redirect_stderr(stderr), \
-                 contextlib.redirect_stdout(io.StringIO()):
-                kalender.erstelle_kalender_html(jetzt=jetzt)
-            seite = Path(kalender.OUTPUT_HTML_FILE).read_text(encoding="utf-8")
+                 contextlib.redirect_stdout(stdout):
+                try:
+                    einstieg()
+                except SystemExit as e:
+                    code = e.code if isinstance(e.code, int) else 1
+            datei = Path(kalender.OUTPUT_HTML_FILE)
+            seite = datei.read_text(encoding="utf-8") if datei.exists() else None
         finally:
             os.chdir(alt)
+    return seite, code, stdout.getvalue(), stderr.getvalue()
+
+
+def erzeuge(content: bytes, jetzt: datetime = JETZT) -> tuple[dict[str, list[tuple[str, str]]], str]:
+    """Führt das Skript aus; liefert Termine je Wochentag als (Zeit, Titel) und die Fehlerausgabe."""
+    seite, code, _, log = fuehre_aus(content, jetzt)
+    if code != 0 or seite is None:
+        raise AssertionError(f"Skript endete mit Code {code}: {log}")
 
     tage: dict[str, list[tuple[str, str]]] = {}
     for block in seite.split('<article class="day')[1:]:
@@ -82,7 +105,7 @@ def erzeuge(content: bytes, jetzt: datetime = JETZT) -> tuple[dict[str, list[tup
             block,
         )
         tage[name] = [(html.unescape(z), html.unescape(t)) for z, t in termine]
-    return tage, stderr.getvalue()
+    return tage, log
 
 
 class KalenderTestBasis(unittest.TestCase):
@@ -344,7 +367,9 @@ class KeineInhalteImLog(unittest.TestCase):
     def test_fehler_bei_terminen_nennen_nur_nummern(self):
         fehler = ValueError(f"{self.GEHEIM} GEHEIMER-ORT")
         with mock.patch.object(kalender, "add_event_local", side_effect=fehler):
-            _, log = erzeuge(self._termine())
+            _, code, out, log = fuehre_aus(self._termine())
+        self.assertNotEqual(code, 0)  # alle Termine fehlerhaft → Abbruch (siehe FehlerBeiTerminen)
+        self.assertNotIn("GEHEIM", out)
         self.assertIn("Termin Nr. 1", log)
         self.assertIn("Termin Nr. 2", log)
         self.assertIn("Termin Nr. 3 (geänderter Einzeltermin", log)
@@ -359,6 +384,89 @@ class KeineInhalteImLog(unittest.TestCase):
                 kalender.erstelle_kalender_html(jetzt=JETZT)
         self.assertIn("Fehler beim Parsen", stderr.getvalue())
         self.assertNotIn("GEHEIM", stderr.getvalue())
+
+
+# ------------------------------------------------------------------------------------
+# Neu: fehlerhafte Termine melden, bei zu vielen den Kalender nicht erstellen
+# ------------------------------------------------------------------------------------
+
+class FehlerBeiTerminen(KalenderTestBasis):
+    GUT = """
+        UID:gut@test
+        DTSTART;TZID=Europe/Vienna:20261201T090000
+        DTEND;TZID=Europe/Vienna:20261201T100000
+        SUMMARY:Küchendienst
+    """
+    SERIE = """
+        UID:serie@test
+        DTSTART;TZID=Europe/Vienna:20261102T100000
+        DTEND;TZID=Europe/Vienna:20261102T110000
+        RRULE:FREQ=WEEKLY;BYDAY=MO
+        SUMMARY:Materialausgabe
+    """
+    KAPUTTER_OVERRIDE = """
+        UID:serie@test
+        RECURRENCE-ID:2026-11-30 GEHEIM-KAPUTT
+        DTSTART;TZID=Europe/Vienna:20261130T140000
+        DTEND;TZID=Europe/Vienna:20261130T150000
+        SUMMARY:Materialausgabe GEHEIMER-TITEL
+    """
+    KAPUTTE_SERIE = """
+        UID:kaputt@test
+        DTSTART:20261201T090000Z
+        DTEND:20261201T100000Z
+        RRULE:FREQ=GEHEIM-KAPUTT
+        SUMMARY:Küchendienst GEHEIMER-TITEL
+    """
+
+    def test_kaputte_recurrence_id_verhindert_kalender_nicht(self):
+        # Früher: Ausnahme im Konstruktor → ganzer Kalender fehlte, Rohwert im Traceback
+        seite, code, out, log = fuehre_aus(ics(self.GUT, self.SERIE, self.KAPUTTER_OVERRIDE, self.SERIE.replace("serie@test", "serie2@test")))
+        self.assertEqual(code, 0, log)
+        self.assertIsNotNone(seite)
+        self.assertIn("Termin Nr. 3", log)
+        self.assertIn("::warning::Kalender: 1 von 4 Terminen", out)
+        self.assertNotIn("GEHEIM", log + out)
+
+    def test_einzelner_fehler_wird_als_warnung_gemeldet(self):
+        tage, _ = erzeuge(ics(self.GUT, self.SERIE, self.KAPUTTE_SERIE))
+        self.assertWoche(tage, {
+            "Montag": [("10:00 – 11:00", "Materialausgabe")],
+            "Dienstag": [("09:00 – 10:00", "Küchendienst")],
+        })
+        _, code, out, log = fuehre_aus(ics(self.GUT, self.SERIE, self.KAPUTTE_SERIE))
+        self.assertEqual(code, 0)
+        self.assertIn("::warning::Kalender: 1 von 3 Terminen konnten nicht verarbeitet werden.", out)
+        self.assertNotIn("GEHEIM", log + out)
+
+    def test_zu_viele_fehler_kein_kalender(self):
+        # Früher: leerer Kalender veröffentlicht, Lauf grün
+        seite, code, out, log = fuehre_aus(ics(self.GUT, self.KAPUTTE_SERIE, self.KAPUTTE_SERIE.replace("kaputt@test", "kaputt2@test")))
+        self.assertNotEqual(code, 0)
+        self.assertIsNone(seite)
+        self.assertIn("2 von 3", out + log)
+        self.assertNotIn("GEHEIM", log + out)
+
+    def test_alle_termine_fehlerhaft_kein_leerer_kalender(self):
+        seite, code, _, _ = fuehre_aus(ics(self.KAPUTTE_SERIE))
+        self.assertNotEqual(code, 0)
+        self.assertIsNone(seite)
+
+    def test_leerer_kalender_ohne_fehler_bleibt_erlaubt(self):
+        seite, code, out, _ = fuehre_aus(ics())
+        self.assertEqual(code, 0)
+        self.assertIsNotNone(seite)
+        self.assertNotIn("::warning::", out)
+
+    def test_unerwarteter_fehler_ohne_traceback_und_ohne_inhalt(self):
+        # z. B. eine Ausnahme beim Download, die keine RequestException ist
+        get = mock.Mock(side_effect=ValueError("https://GEHEIME-URL/kalender.ics GEHEIMER-TITEL"))
+        seite, code, out, log = fuehre_aus(b"", get=get, einstieg=kalender.main)
+        self.assertNotEqual(code, 0)
+        self.assertIsNone(seite)
+        self.assertIn("Kalender konnte nicht erstellt werden (ValueError)", log)
+        self.assertNotIn("GEHEIM", log + out)
+        self.assertNotIn("Traceback", log)
 
 
 # ------------------------------------------------------------------------------------

@@ -552,6 +552,7 @@ class WochenSammler:
     Reihenfolge: zuerst Einzeltermine, Serien und Absagen, danach die geänderten
     Einzeltermine (RECURRENCE-ID). Fehlermeldungen nennen nur die laufende Nummer des
     Termins in der ICS-Datei, nie Titel oder andere Inhalte (die Action-Logs sind öffentlich).
+    Ein fehlerhafter Termin wird übersprungen; die Nummern stehen danach in self.fehlerhafte.
     """
 
     def __init__(self, vevents: list, woche_start: datetime, tz_local: ZoneInfo):
@@ -567,18 +568,30 @@ class WochenSammler:
         self.dedup_keys: set[tuple[str, str]] = set()
         self.abgesagt: set[tuple[str, str]] = set()
 
-        # UIDs privater/vertraulicher Serien: deren Overrides erben die Klasse
-        self.ausgeblendete_uids = {
-            _uid(c) for c in vevents
-            if not c.get("recurrence-id") and _uid(c) and ist_ausgeblendete_klasse(c)
-        }
+        # Laufende Nummern (ab 1) der Termine, die nicht verarbeitet werden konnten
+        self.fehlerhafte: set[int] = set()
 
+        # UIDs privater/vertraulicher Serien: deren Overrides erben die Klasse
+        self.ausgeblendete_uids: set[str] = set()
         # Overrides (RECURRENCE-ID), zugeordnet über (UID, Zeitpunkt)
         self.overrides: Dict[tuple[str, datetime], Any] = {}
-        for c in vevents:
-            rec_id_prop = c.get("recurrence-id")
-            if rec_id_prop:
-                self.overrides[(_uid(c), to_local(rec_id_prop.dt, self.tz))] = c
+        # Je Termin abgesichert: ein einzelner unlesbarer Wert (z. B. RECURRENCE-ID) darf
+        # nicht den ganzen Kalender verhindern.
+        for termin_nr, c in enumerate(vevents, start=1):
+            try:
+                rec_id_prop = c.get("recurrence-id")
+                if rec_id_prop:
+                    self.overrides[(_uid(c), to_local(rec_id_prop.dt, self.tz))] = c
+                elif _uid(c) and ist_ausgeblendete_klasse(c):
+                    self.ausgeblendete_uids.add(_uid(c))
+            except Exception as e:
+                self._fehler(termin_nr, e)
+
+    def _fehler(self, termin_nr: int | str, e: Exception, zusatz: str = "") -> None:
+        """Fehler melden: nur Nummer und Fehlertyp, nie Inhalte (öffentliche Logs)."""
+        if isinstance(termin_nr, int):
+            self.fehlerhafte.add(termin_nr)
+        print(f"Fehler beim Verarbeiten von Termin Nr. {termin_nr} ({zusatz}{type(e).__name__})", file=sys.stderr)
 
     # ---- Einstieg ----
 
@@ -587,18 +600,14 @@ class WochenSammler:
             try:
                 self._verarbeite(component)
             except Exception as e:
-                print(f"Fehler beim Verarbeiten von Termin Nr. {termin_nr} ({type(e).__name__})", file=sys.stderr)
+                self._fehler(termin_nr, e)
 
         termin_nummern = {id(c): nr for nr, c in enumerate(self.vevents, start=1)}
         for override in self.overrides.values():
             try:
                 self._verarbeite_override(override)
             except Exception as e:
-                print(
-                    f"Fehler beim Verarbeiten von Termin Nr. {termin_nummern.get(id(override), '?')} "
-                    f"(geänderter Einzeltermin, {type(e).__name__})",
-                    file=sys.stderr,
-                )
+                self._fehler(termin_nummern.get(id(override), "?"), e, "geänderter Einzeltermin, ")
         return self.week_events
 
     # ---- Einzelne Termine ----
@@ -718,6 +727,26 @@ class WochenSammler:
 
 # ------------------------------------ Hauptlogik -------------------------------------
 
+# Können mehr als dieser Anteil der Termine nicht verarbeitet werden, bricht das Skript ab.
+# Der Workflow behält dann den zuletzt veröffentlichten Kalender, statt einen leeren oder
+# lückenhaften zu veröffentlichen (z. B. nach einer Formatänderung beim Kalenderanbieter).
+MAX_FEHLERANTEIL = 0.5
+
+
+def pruefe_fehler(fehlerhafte: int, gesamt: int) -> None:
+    """Meldet fehlerhafte Termine als Warnung im Workflow; bricht bei zu vielen ab."""
+    if not fehlerhafte:
+        return
+    # Workflow-Befehl auf stdout: erscheint als Warnung in der Lauf-Übersicht
+    print(f"::warning::Kalender: {fehlerhafte} von {gesamt} Terminen konnten nicht verarbeitet werden.")
+    if fehlerhafte > gesamt * MAX_FEHLERANTEIL:
+        print(
+            f"Fehler: Zu viele Termine nicht verarbeitbar ({fehlerhafte} von {gesamt}) – Kalender wird nicht erstellt.",
+            file=sys.stderr,
+        )
+        sys.exit(3)
+
+
 def erstelle_kalender_html(jetzt: datetime | None = None) -> None:
     """jetzt: nur für Tests, sonst die aktuelle Zeit in Europe/Vienna."""
     ics_url = os.getenv("ICS_URL")
@@ -736,7 +765,10 @@ def erstelle_kalender_html(jetzt: datetime | None = None) -> None:
     monday_local = woche_start.date()
     friday_local = monday_local + timedelta(days=4)
 
-    week_events = WochenSammler(list(cal.walk("VEVENT")), woche_start, tz_vienna).sammeln()
+    vevents = list(cal.walk("VEVENT"))
+    sammler = WochenSammler(vevents, woche_start, tz_vienna)
+    week_events = sammler.sammeln()
+    pruefe_fehler(len(sammler.fehlerhafte), len(vevents))
 
     # HTML erzeugen & schreiben
     html_str = render_html(week_events, monday_local, friday_local, now_local)
@@ -747,5 +779,18 @@ def erstelle_kalender_html(jetzt: datetime | None = None) -> None:
     print(f"Fertig! Wochenkalender wurde erfolgreich in '{OUTPUT_HTML_FILE}' erstellt.")
 
 
+def main() -> None:
+    """
+    Einstieg für den Workflow. Unerwartete Fehler werden abgefangen und nur mit ihrem
+    Typ gemeldet: ein Traceback enthielte den Fehlertext, und der kann die (geheime)
+    ICS-URL oder Termininhalte enthalten (die Action-Logs sind öffentlich).
+    """
+    try:
+        erstelle_kalender_html()
+    except Exception as e:
+        print(f"Fehler: Kalender konnte nicht erstellt werden ({type(e).__name__})", file=sys.stderr)
+        sys.exit(3)
+
+
 if __name__ == "__main__":
-    erstelle_kalender_html()
+    main()
