@@ -100,12 +100,19 @@ jobs:
           TMP="${OUTDIR}/.new.png"
           mkdir -p "${OUTDIR}"
           OLD="${OUTDIR}/.old.png"
-          # Vorhandenes Bild vom veröffentlichten Stand übernehmen (nur gültiges PNG)
-          if curl -fsSL --connect-timeout 10 --max-time 30 --retry 1 --retry-delay 2 "${BASE}/${ID}/image.png" -o "${OLD}" \
-             && [ "$(file -b --mime-type "${OLD}" || true)" = "image/png" ]; then
+          # Vorhandenes Bild vom veröffentlichten Stand übernehmen (nur gültiges PNG).
+          # ALT_UNKLAR=1: Ob ein Bild veröffentlicht ist, ist unbekannt (Netzwerkfehler,
+          # 5xx, kein PNG). Nur bei HTTP 404 gibt es sicher noch keines (echter Erstlauf).
+          ALT_UNKLAR=0
+          ALT_CODE="$(curl -sSL --connect-timeout 10 --max-time 30 --retry 1 --retry-delay 2 \
+                        -w '%{http_code}' "${BASE}/${ID}/image.png" -o "${OLD}" || true)"
+          if [ "${ALT_CODE}" = "200" ] && [ "$(file -b --mime-type "${OLD}" || true)" = "image/png" ]; then
             mv -f "${OLD}" "${IMG}"
           else
             rm -f "${OLD}"
+            if [ "${ALT_CODE}" != "404" ]; then
+              ALT_UNKLAR=1
+            fi
           fi
           # Neues Bild laden (Fehlerausgabe unterdrückt, damit keine Teile der geheimen URL ins öffentliche Log gelangen)
           if curl -fsL --connect-timeout 15 --max-time 60 --retry 2 --retry-delay 2 "${REMOTE}" -o "${TMP}"; then
@@ -121,8 +128,16 @@ jobs:
             rm -f "${TMP}" 2>/dev/null || true
             echo "::warning::Snapshot ${ID}: neues Bild konnte nicht geladen werden – vorheriges Bild bleibt."
           fi
-          # Erstlauf-Fallback (schwarzes PNG), falls kein Bild vorhanden
+          # Weder neues noch veröffentlichtes Bild: Ist unklar, ob eines veröffentlicht ist,
+          # Lauf abbrechen (wie beim Kalender). Sonst würde das Platzhalterbild ein gutes
+          # Bild ersetzen und bliebe, bis die Quelle wieder liefert.
+          if [ ! -s "${IMG}" ] && [ "${ALT_UNKLAR}" = "1" ]; then
+            echo "::error::Snapshot ${ID}: weder neues noch veröffentlichtes Bild verfügbar – Lauf abgebrochen, veröffentlichte Seite bleibt unverändert."
+            exit 1
+          fi
+          # Erstlauf-Fallback (schwarzes PNG), falls noch kein Bild veröffentlicht ist
           if [ ! -s "${IMG}" ]; then
+            echo "::warning::Snapshot ${ID}: noch kein Bild veröffentlicht – Platzhalterbild wird verwendet."
             printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGNgYAAAAAMAAWgmWQ0AAAAASUVORK5CYII=' | base64 -d > "${IMG}"
           fi
           # Index-Seite schreiben

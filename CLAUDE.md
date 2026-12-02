@@ -22,6 +22,8 @@ Repo und Pages sind **öffentlich**, ebenso die Action-Logs.
 - `.github/workflows/tests.yml` – führt die Regressionstests bei jedem PR und Push auf `main` aus
 - `.github/dependabot.yml` – monatlicher Sammel-PR für die per Commit-SHA gepinnten Actions
 - `tests/test_erstelle_kalender.py` – Regressionstests für das Kalender-Skript (präparierte ICS je Fall)
+- `tests/test_safe_fetch.py` – Tests für `safe_fetch.sh` (aus dem Workflow extrahiert, gegen lokalen HTTP-Server;
+  prüft auch, dass die Snapshot-`index.html` byte-identisch bleibt)
 - `requirements.txt` – feste Python-Paketversionen (von beiden Workflows installiert)
 - `assets/riverty-logomark-green.svg` – Logo, wird als `data:`-URI in den Kalender eingebettet
   (Quelle: `cdn.riverty.design`; kein Abruf zur Laufzeit)
@@ -67,6 +69,12 @@ Secrets: `PHANTOMJS_URL_470`, `PHANTOMJS_URL_166`, `PHANTOMJS_URL_287`, `ICS_CAL
   Deploy ohne Kalender würde die Kalenderseite durch einen 404 ersetzen; so bleibt die zuletzt
   veröffentlichte Seite komplett online. Snapshot nicht ladbar
   → altes Bild bleibt (`::warning::`). Pages-Deploy wird bei Fehler nach 60 s einmal wiederholt.
+- Snapshot-Platzhalter (schwarzes 1×1-PNG) nur beim echten Erstlauf, also wenn das veröffentlichte Bild
+  HTTP 404 liefert. Ist es aus anderem Grund nicht abrufbar (Netzwerk, 5xx) und die Quelle liefert auch nichts,
+  bricht der Lauf ab (`::error::`), damit kein gutes Bild durch den Platzhalter ersetzt wird.
+- Einzelne fehlerhafte Termine werden übersprungen und als `::warning::` gezählt (nur Anzahl, keine Inhalte).
+  Scheitert mehr als die Hälfte (`MAX_FEHLERANTEIL`), endet das Skript mit Code 3 → alter Kalender bleibt,
+  statt eines leeren. Unerwartete Ausnahmen fängt `main()` ab und meldet nur den Typ (kein Traceback im Log).
 - Am Wochenende zeigt der Kalender die vergangene Woche (bisher so akzeptiert).
 - Alle Seiten (Snapshots und Kalender) laden sich per `<meta http-equiv="refresh" content="1800">` alle
   30 Minuten selbst neu, unabhängig davon, ob EasySignage neu lädt.
@@ -98,8 +106,8 @@ python -m unittest discover -s tests -v
 
 Neue Fälle (Serienlogik, Filter) immer als Test ergänzen. Die Tests laufen automatisch über
 `.github/workflows/tests.yml` (bei PRs und Push auf `main`).
-Den Workflow mit `actionlint` prüfen und `safe_fetch.sh`
-aus dem YAML extrahieren und gegen `python3 -m http.server` testen. Die Snapshot-HTML-Ausgabe muss
+Den Workflow mit `actionlint` prüfen. `safe_fetch.sh` testet `tests/test_safe_fetch.py` automatisch
+(extrahiert aus dem YAML, lokaler HTTP-Server; braucht `bash`, `curl`, `file`). Die Snapshot-HTML-Ausgabe muss
 byte-identisch bleiben.
 
 ## Offene Punkte aus dem Audit (Dezember 2026, niedrige Priorität)
