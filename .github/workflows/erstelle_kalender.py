@@ -5,6 +5,7 @@ Erstellt eine statische Wochenübersicht (Mo–Fr) als HTML aus einer ICS-Quelle
 
 - Zielauflösung: 1920×1080 (Full-HD TV)
 - Reines HTML + CSS, kein JavaScript
+- Lädt sich alle 30 Minuten selbst neu (wie die Snapshot-Seiten)
 - Performance: ein eingebetteter CSS-Block, Systemschriften
 - Aktueller Tag: dezente grüne Umrandung
 - Fußzeile: steht immer am Seitenende (Sticky-Footer)
@@ -242,6 +243,7 @@ def render_html(
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=1920, initial-scale=1">
+<meta http-equiv="refresh" content="1800">
 <title>Öffentlicher Wochenplan</title>
 <style>
 :root {{
