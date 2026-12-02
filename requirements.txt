@@ -1,0 +1,5 @@
+# Feste, im Betrieb erprobte Versionen (keine ungeprüften Updates).
+# Werden von snapshots.yml und tests.yml installiert.
+requests==2.34.2
+icalendar==7.3.2
+python-dateutil==4.0.0

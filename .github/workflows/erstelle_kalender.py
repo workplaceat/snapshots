@@ -8,7 +8,7 @@ Erstellt eine statische Wochenübersicht (Mo–Fr) als HTML aus einer ICS-Quelle
 - Performance: ein eingebetteter CSS-Block, Systemschriften
 - Aktueller Tag: dezente grüne Umrandung
 - Fußzeile: steht immer am Seitenende (Sticky-Footer)
-- Branding: Kopfzeilen-Grün fest im Code (#527A42)
+- Branding: Kopfzeilen-Grün fest im Code (#527A42), Logo aus assets/ eingebettet
 
 - Angezeigt werden nur Termine, deren Titel einen der Begriffe aus
   ANZUZEIGENDE_BEGRIFFE enthält; als privat/vertraulich markierte Termine nie.
@@ -19,6 +19,7 @@ Ausgabe: public/calendar/index.html
 
 from __future__ import annotations
 
+import base64
 import os
 import sys
 import html
@@ -29,9 +30,19 @@ from icalendar import Calendar
 from zoneinfo import ZoneInfo
 from dateutil.rrule import rrulestr
 from datetime import datetime, date, time, timedelta, timezone
+from pathlib import Path
 from typing import Any, Dict, List
 
 OUTPUT_HTML_FILE = "public/calendar/index.html"
+
+# Logo liegt im Repo und wird als data:-URI eingebettet (keine Abhängigkeit von einem fremden CDN).
+# Quelle: https://cdn.riverty.design/logo/riverty-logomark-green.svg
+LOGO_DATEI = Path(__file__).resolve().parents[2] / "assets" / "riverty-logomark-green.svg"
+
+
+def logo_data_uri() -> str:
+    daten = base64.b64encode(LOGO_DATEI.read_bytes()).decode("ascii")
+    return f"data:image/svg+xml;base64,{daten}"
 
 # Nur Termine mit diesen Begriffen im Titel werden angezeigt (Groß-/Kleinschreibung egal).
 ANZUZEIGENDE_BEGRIFFE = ("Küchendienst", "Materialausgabe")
@@ -401,7 +412,7 @@ footer.foot {{
 <header class="topbar" role="banner">
   <div class="topbar-inner">
     <div class="logo" aria-hidden="true">
-      <img src="https://cdn.riverty.design/logo/riverty-logomark-green.svg" alt="Riverty Logo">
+      <img src="{logo_data_uri()}" alt="Riverty Logo">
     </div>
     <div class="headline">
       <div class="headline-text">
@@ -459,6 +470,250 @@ footer.foot {{
     return "".join(parts)
 
 
+# ------------------------------------ ICS laden --------------------------------------
+
+def lade_ics(ics_url: str) -> bytes:
+    """
+    Lädt die ICS-Datei mit bis zu drei Versuchen; beendet das Skript, wenn es nicht gelingt.
+
+    Fehlermeldungen bewusst ohne Exception-Text: dieser enthält bei requests die
+    (geheime) URL, und die Action-Logs sind öffentlich.
+    """
+    for versuch in range(1, 4):
+        try:
+            response = requests.get(ics_url, timeout=(10, 30))
+            response.raise_for_status()
+            return response.content  # WICHTIG: Bytes, nicht .text
+        except requests.HTTPError as e:
+            status = e.response.status_code if e.response is not None else "?"
+            print(f"Versuch {versuch}: ICS-Download fehlgeschlagen (HTTP {status})", file=sys.stderr)
+        except requests.RequestException as e:
+            print(f"Versuch {versuch}: ICS-Download fehlgeschlagen ({type(e).__name__})", file=sys.stderr)
+        if versuch < 3:
+            time_mod.sleep(5 * versuch)
+
+    print("Fehler: ICS-Datei konnte nicht geladen werden.", file=sys.stderr)
+    sys.exit(2)
+
+
+def parse_ics(content: bytes) -> Calendar:
+    """Parst die ICS-Datei; beendet das Skript bei ungültigem Inhalt."""
+    try:
+        return Calendar.from_ical(content)
+    except Exception as e:
+        # Nur den Fehlertyp ausgeben: der Fehlertext kann Kalenderinhalte enthalten,
+        # und die Action-Logs sind öffentlich.
+        print(f"Fehler beim Parsen der ICS-Datei ({type(e).__name__})", file=sys.stderr)
+        sys.exit(2)
+
+
+# ------------------------------------ Termine sammeln --------------------------------
+
+def _uid(component) -> str:
+    return str(component.get("uid") or "").strip()
+
+
+def _als_liste(prop) -> list:
+    return prop if isinstance(prop, list) else ([prop] if prop else [])
+
+
+def termin_ende(component, start_local: datetime, tz_local: ZoneInfo) -> datetime:
+    """Ende eines Termins (lokal): DTEND, sonst DTSTART + DURATION, sonst DTSTART."""
+    dtend_prop = component.get("dtend")
+    duration_prop = component.get("duration")
+    if not dtend_prop and duration_prop:
+        return start_local + duration_prop.dt
+    dtend_raw = dtend_prop.dt if dtend_prop else component.get("dtstart").dt
+    return to_local(dtend_raw, tz_local)
+
+
+def ausnahmen(component, tz_local: ZoneInfo) -> tuple[set[datetime], set[date]]:
+    """
+    EXDATE einer Serie: Zeitpunkte (exakt) und reine Datumswerte (VALUE=DATE). Ein Datum
+    schließt alle Vorkommen an diesem Kalendertag (Wiener Zeit) aus.
+    """
+    zeitpunkte: set[datetime] = set()
+    tage: set[date] = set()
+    for ex in _als_liste(component.get("exdate")):
+        for d in ex.dts:
+            if isinstance(d.dt, datetime):
+                zeitpunkte.add(to_local(d.dt, tz_local))
+            else:
+                tage.add(d.dt)
+    return zeitpunkte, tage
+
+
+class WochenSammler:
+    """
+    Sammelt die Termine einer Woche (Mo–Fr, lokale Zeit) aus den VEVENTs einer ICS-Datei.
+
+    Reihenfolge: zuerst Einzeltermine, Serien und Absagen, danach die geänderten
+    Einzeltermine (RECURRENCE-ID). Fehlermeldungen nennen nur die laufende Nummer des
+    Termins in der ICS-Datei, nie Titel oder andere Inhalte (die Action-Logs sind öffentlich).
+    """
+
+    def __init__(self, vevents: list, woche_start: datetime, tz_local: ZoneInfo):
+        self.vevents = vevents
+        self.tz = tz_local
+        self.woche_start = woche_start
+        # Mo 00:00 – Fr 23:59:59
+        self.woche_ende = woche_start + timedelta(days=4, hours=23, minutes=59, seconds=59)
+        self.wochentage = {woche_start.date() + timedelta(days=i) for i in range(5)}
+        self.week_events: Dict[date, List[Dict[str, Any]]] = {d: [] for d in self.wochentage}
+
+        # De-Duping über (UID oder summary|location, Startzeit lokal)
+        self.dedup_keys: set[tuple[str, str]] = set()
+        self.abgesagt: set[tuple[str, str]] = set()
+
+        # UIDs privater/vertraulicher Serien: deren Overrides erben die Klasse
+        self.ausgeblendete_uids = {
+            _uid(c) for c in vevents
+            if not c.get("recurrence-id") and _uid(c) and ist_ausgeblendete_klasse(c)
+        }
+
+        # Overrides (RECURRENCE-ID), zugeordnet über (UID, Zeitpunkt)
+        self.overrides: Dict[tuple[str, datetime], Any] = {}
+        for c in vevents:
+            rec_id_prop = c.get("recurrence-id")
+            if rec_id_prop:
+                self.overrides[(_uid(c), to_local(rec_id_prop.dt, self.tz))] = c
+
+    # ---- Einstieg ----
+
+    def sammeln(self) -> Dict[date, List[Dict[str, Any]]]:
+        for termin_nr, component in enumerate(self.vevents, start=1):
+            try:
+                self._verarbeite(component)
+            except Exception as e:
+                print(f"Fehler beim Verarbeiten von Termin Nr. {termin_nr} ({type(e).__name__})", file=sys.stderr)
+
+        termin_nummern = {id(c): nr for nr, c in enumerate(self.vevents, start=1)}
+        for override in self.overrides.values():
+            try:
+                self._verarbeite_override(override)
+            except Exception as e:
+                print(
+                    f"Fehler beim Verarbeiten von Termin Nr. {termin_nummern.get(id(override), '?')} "
+                    f"(geänderter Einzeltermin, {type(e).__name__})",
+                    file=sys.stderr,
+                )
+        return self.week_events
+
+    # ---- Einzelne Termine ----
+
+    def _verarbeite(self, component) -> None:
+        summary_str = html.escape(str(component.get("summary") or "Ohne Titel"))
+        status = str(component.get("status") or "").strip().upper()
+
+        if status == "CANCELLED":
+            self._absage(component, summary_str)
+            return
+        if component.get("recurrence-id"):
+            return  # wird in _verarbeite_override behandelt
+        dtstart_prop = component.get("dtstart")
+        if not dtstart_prop:
+            return
+
+        uid = _uid(component)
+        dtstart_raw = dtstart_prop.dt
+        start_local = to_local(dtstart_raw, self.tz)
+        end_local = termin_ende(component, start_local, self.tz)
+        duration = end_local - start_local
+
+        rrule_prop = component.get("rrule")
+        if rrule_prop:
+            self._serie(component, rrule_prop, dtstart_raw, duration, summary_str)
+        else:
+            self._vorkommen(component, start_local, end_local, summary_str)
+
+        # Zusätzliche Einzeltermine (RDATE)
+        for r in _als_liste(component.get("rdate")):
+            for d in r.dts:
+                r_local = to_local(d.dt, self.tz)
+                if (uid, r_local) in self.overrides:
+                    continue
+                self._vorkommen(component, r_local, r_local + duration, summary_str)
+
+    def _serie(self, component, rrule_prop, dtstart_raw, duration: timedelta, summary_str: str) -> None:
+        uid = _uid(component)
+        ex_zeitpunkte, ex_tage = ausnahmen(component, self.tz)
+
+        # leicht nach vorne ziehen, damit Events, die am Sonntag 24h laufen, montags erscheinen
+        pad = duration if duration > timedelta(0) else timedelta(0)
+        suche_start = self.woche_start - pad
+
+        # In der Zeitzone des DTSTART expandieren, Vorkommen danach nach Wien umrechnen
+        for rule in build_rrules(rrule_prop, serien_start(dtstart_raw, self.tz)):
+            for occ_start in rule.between(suche_start, self.woche_ende, inc=True):
+                occ_start_local = to_local(occ_start, self.tz)
+                if occ_start_local in ex_zeitpunkte:
+                    continue
+                if occ_start_local.date() in ex_tage:
+                    continue
+                if (uid, occ_start_local) in self.overrides:
+                    continue
+                self._vorkommen(component, occ_start_local, occ_start_local + duration, summary_str)
+
+    def _verarbeite_override(self, component) -> None:
+        status = str(component.get("status") or "").strip().upper()
+        if status == "CANCELLED":
+            return
+        dtstart_prop = component.get("dtstart")
+        if not dtstart_prop:
+            return
+        summary_str = html.escape(str(component.get("summary") or "Ohne Titel"))
+        start_local = to_local(dtstart_prop.dt, self.tz)
+        self._vorkommen(component, start_local, termin_ende(component, start_local, self.tz), summary_str)
+
+    def _absage(self, component, summary_str: str) -> None:
+        """Abgesagter Termin (STATUS:CANCELLED): Vorkommen sperren und ggf. schon eingetragenes entfernen."""
+        rec_id_prop = component.get("recurrence-id")
+        dtstart_prop = component.get("dtstart")
+        if rec_id_prop:
+            start_local = to_local(rec_id_prop.dt, self.tz)
+        elif dtstart_prop:
+            start_local = to_local(dtstart_prop.dt, self.tz)
+        else:
+            return
+
+        uid = _uid(component)
+        location_str = str(component.get("location") or "").strip()
+        key = (uid if uid else f"{summary_str}|{location_str}", start_local.isoformat())
+        self.abgesagt.add(key)
+        self.dedup_keys.discard(key)
+
+        def ist_abgesagt(ev: Dict[str, Any]) -> bool:
+            if ev.get("start_time") != start_local:
+                return False
+            if uid:
+                return ev.get("uid") == uid
+            return ev.get("summary") == summary_str and ev.get("location") == location_str
+
+        for events in self.week_events.values():
+            events[:] = [ev for ev in events if not ist_abgesagt(ev)]
+
+    def _vorkommen(self, component, start_local: datetime, end_local: datetime, summary_str: str) -> None:
+        """Ein Vorkommen eintragen, sofern nicht abgesagt, doppelt oder ausgefiltert."""
+        uid = _uid(component)
+        location_str = str(component.get("location") or "").strip()
+        dedup_key = (uid or f"{summary_str}|{location_str}", start_local.isoformat())
+        if dedup_key in self.abgesagt or dedup_key in self.dedup_keys:
+            return
+        if not soll_angezeigt_werden(component, self.ausgeblendete_uids):
+            return
+        self.dedup_keys.add(dedup_key)
+        add_event_local(
+            self.week_events,
+            component,
+            start_local,
+            end_local,
+            summary_str,
+            location_str,
+            self.wochentage,
+            uid if uid else None,
+        )
+
+
 # ------------------------------------ Hauptlogik -------------------------------------
 
 def erstelle_kalender_html(jetzt: datetime | None = None) -> None:
@@ -469,251 +724,17 @@ def erstelle_kalender_html(jetzt: datetime | None = None) -> None:
         sys.exit(1)
 
     print("Lade Kalender von der bereitgestellten URL...")
-
-    # Mehrere Versuche, da die Quelle gelegentlich kurz nicht erreichbar ist.
-    # Fehlermeldungen bewusst ohne Exception-Text: dieser enthält bei requests die
-    # (geheime) URL, und die Action-Logs sind öffentlich.
-    content: bytes | None = None
-    for versuch in range(1, 4):
-        try:
-            response = requests.get(ics_url, timeout=(10, 30))
-            response.raise_for_status()
-            content = response.content  # WICHTIG: Bytes, nicht .text
-            break
-        except requests.HTTPError as e:
-            status = e.response.status_code if e.response is not None else "?"
-            print(f"Versuch {versuch}: ICS-Download fehlgeschlagen (HTTP {status})", file=sys.stderr)
-        except requests.RequestException as e:
-            print(f"Versuch {versuch}: ICS-Download fehlgeschlagen ({type(e).__name__})", file=sys.stderr)
-        if versuch < 3:
-            time_mod.sleep(5 * versuch)
-
-    if content is None:
-        print("Fehler: ICS-Datei konnte nicht geladen werden.", file=sys.stderr)
-        sys.exit(2)
-
-    try:
-        cal = Calendar.from_ical(content)
-    except Exception as e:
-        # Nur den Fehlertyp ausgeben: der Fehlertext kann Kalenderinhalte enthalten,
-        # und die Action-Logs sind öffentlich.
-        print(f"Fehler beim Parsen der ICS-Datei ({type(e).__name__})", file=sys.stderr)
-        sys.exit(2)
+    cal = parse_ics(lade_ics(ics_url))
 
     tz_vienna = ZoneInfo("Europe/Vienna")
     now_local = jetzt.astimezone(tz_vienna) if jetzt else datetime.now(tz_vienna)
 
-    # Woche in lokaler Zeit (Mo 00:00 – Fr 23:59:59)
-    start_of_week_local_dt = now_local.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=now_local.weekday())
-    end_of_week_local_dt = start_of_week_local_dt + timedelta(days=4, hours=23, minutes=59, seconds=59)
+    # Woche in lokaler Zeit, beginnend Montag 00:00
+    woche_start = now_local.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=now_local.weekday())
+    monday_local = woche_start.date()
+    friday_local = monday_local + timedelta(days=4)
 
-    monday_local = start_of_week_local_dt.date()
-    friday_local = (start_of_week_local_dt + timedelta(days=4)).date()
-
-    # Zielstruktur (lokale Kalendertage)
-    week_days_local = {monday_local + timedelta(days=i) for i in range(5)}
-    week_events: Dict[date, List[Dict[str, Any]]] = {d: [] for d in week_days_local}
-
-    # De-Duping über (UID oder summary|location, Startzeit lokal)
-    dedup_keys: set[tuple[str, str]] = set()
-    cancelled_occurrences: set[tuple[str, str]] = set()
-
-    # Overrides (RECURRENCE-ID) vorab sammeln
-    vevents = list(cal.walk("VEVENT"))
-
-    # UIDs privater/vertraulicher Serien: deren Overrides erben die Klasse
-    ausgeblendete_uids: set[str] = set()
-    for component in vevents:
-        if component.get("recurrence-id"):
-            continue
-        uid = str(component.get("uid") or "").strip()
-        if uid and ist_ausgeblendete_klasse(component):
-            ausgeblendete_uids.add(uid)
-
-    overrides: Dict[tuple[str, datetime], Any] = {}
-    for component in vevents:
-        rec_id_prop = component.get("recurrence-id")
-        if not rec_id_prop:
-            continue
-        uid = str(component.get("uid") or "").strip()
-        rec_local = to_local(rec_id_prop.dt, tz_vienna)
-        overrides[(uid, rec_local)] = component
-
-    def add_occurrence(component, occ_start_local: datetime, occ_end_local: datetime, summary_str: str) -> None:
-        uid = str(component.get("uid") or "").strip()
-        location_str = str(component.get("location") or "").strip()
-        dedup_id = uid or f"{summary_str}|{location_str}"
-        dedup_key = (dedup_id, occ_start_local.isoformat())
-        if dedup_key in cancelled_occurrences:
-            return
-        if dedup_key in dedup_keys:
-            return
-        if not soll_angezeigt_werden(component, ausgeblendete_uids):
-            return
-        dedup_keys.add(dedup_key)
-        add_event_local(
-            week_events,
-            component,
-            occ_start_local,
-            occ_end_local,
-            summary_str,
-            location_str,
-            week_days_local,
-            uid if uid else None,
-        )
-
-    # Fehlermeldungen nennen nur die laufende Nummer des Termins in der ICS-Datei,
-    # nie Titel oder andere Inhalte (die Action-Logs sind öffentlich).
-    for termin_nr, component in enumerate(vevents, start=1):
-        try:
-            # Titel + Ort
-            raw_summary = str(component.get("summary") or "Ohne Titel")
-            summary_str = html.escape(raw_summary)
-            location_str = str(component.get("location") or "").strip()
-            uid = str(component.get("uid") or "").strip()
-            status = str(component.get("status") or "").strip().upper()
-            rec_id_prop = component.get("recurrence-id")
-            dtstart_prop = component.get("dtstart")
-
-            if status == "CANCELLED":
-                if rec_id_prop:
-                    cancel_start_local = to_local(rec_id_prop.dt, tz_vienna)
-                elif dtstart_prop:
-                    cancel_start_local = to_local(dtstart_prop.dt, tz_vienna)
-                else:
-                    continue
-
-                cancel_key = (
-                    uid if uid else f"{summary_str}|{location_str}",
-                    cancel_start_local.isoformat(),
-                )
-                cancelled_occurrences.add(cancel_key)
-                dedup_keys.discard(cancel_key)
-
-                for events in week_events.values():
-                    if uid:
-                        events[:] = [
-                            ev
-                            for ev in events
-                            if not (
-                                ev.get("start_time") == cancel_start_local
-                                and ev.get("uid") == uid
-                            )
-                        ]
-                    else:
-                        events[:] = [
-                            ev
-                            for ev in events
-                            if not (
-                                ev.get("start_time") == cancel_start_local
-                                and ev.get("summary") == summary_str
-                                and ev.get("location") == location_str
-                            )
-                        ]
-                continue
-
-            if rec_id_prop:
-                continue
-            if not dtstart_prop:
-                continue
-
-            # Start/Ende (lokal)
-            dtstart_raw = dtstart_prop.dt
-            start_local = to_local(dtstart_raw, tz_vienna)
-
-            dtend_prop = component.get("dtend")
-            duration_prop = component.get("duration")
-
-            if not dtend_prop and duration_prop:
-                end_local = start_local + duration_prop.dt
-            else:
-                dtend_raw = dtend_prop.dt if dtend_prop else dtstart_raw
-                end_local = to_local(dtend_raw, tz_vienna)
-
-            # Dauer (für Suchfenster-Puffer)
-            duration = end_local - start_local
-            pad = duration if duration > timedelta(0) else timedelta(0)
-
-            # Wiederholungen (RRULE)
-            rrule_prop = component.get("rrule")
-            if rrule_prop:
-                # EXDATE sammeln: Zeitpunkte exakt, reine Datumswerte (VALUE=DATE)
-                # schließen alle Vorkommen an diesem Kalendertag (Wiener Zeit) aus.
-                exdates_local: set[datetime] = set()
-                exdate_tage: set[date] = set()
-                ex_prop = component.get("exdate")
-                ex_list = ex_prop if isinstance(ex_prop, list) else ([ex_prop] if ex_prop else [])
-                for ex in ex_list:
-                    for d in ex.dts:
-                        if isinstance(d.dt, datetime):
-                            exdates_local.add(to_local(d.dt, tz_vienna))
-                        else:
-                            exdate_tage.add(d.dt)
-
-                # leicht nach vorne ziehen, damit Events, die am Sonntag 24h laufen, montags erscheinen
-                search_start = start_of_week_local_dt - pad
-                search_end = end_of_week_local_dt
-
-                # In der Zeitzone des DTSTART expandieren, Vorkommen danach nach Wien umrechnen
-                for rule in build_rrules(rrule_prop, serien_start(dtstart_raw, tz_vienna)):
-                    for occ_start in rule.between(search_start, search_end, inc=True):
-                        occ_start_local = to_local(occ_start, tz_vienna)
-                        if occ_start_local in exdates_local:
-                            continue
-                        if occ_start_local.date() in exdate_tage:
-                            continue
-                        if (uid, occ_start_local) in overrides:
-                            continue
-                        add_occurrence(component, occ_start_local, occ_start_local + duration, summary_str)
-            else:
-                # Einzeltermin
-                add_occurrence(component, start_local, end_local, summary_str)
-
-            # Zusätzliche Einzeltermine (RDATE)
-            rdate_prop = component.get("rdate")
-            rdate_list = rdate_prop if isinstance(rdate_prop, list) else ([rdate_prop] if rdate_prop else [])
-            for r in rdate_list:
-                for d in r.dts:
-                    r_local = to_local(d.dt, tz_vienna)
-                    if (uid, r_local) in overrides:
-                        continue
-                    add_occurrence(component, r_local, r_local + duration, summary_str)
-
-        except Exception as e:
-            print(f"Fehler beim Verarbeiten von Termin Nr. {termin_nr} ({type(e).__name__})", file=sys.stderr)
-
-    termin_nummern = {id(c): nr for nr, c in enumerate(vevents, start=1)}
-    for override_component in overrides.values():
-        try:
-            status = str(override_component.get("status") or "").strip().upper()
-            if status == "CANCELLED":
-                continue
-
-            raw_summary = str(override_component.get("summary") or "Ohne Titel")
-            summary_str = html.escape(raw_summary)
-
-            dtstart_prop = override_component.get("dtstart")
-            if not dtstart_prop:
-                continue
-
-            occ_start_local = to_local(dtstart_prop.dt, tz_vienna)
-
-            dtend_prop = override_component.get("dtend")
-            duration_prop = override_component.get("duration")
-
-            if not dtend_prop and duration_prop:
-                occ_end_local = occ_start_local + duration_prop.dt
-            else:
-                dtend_raw = dtend_prop.dt if dtend_prop else dtstart_prop.dt
-                occ_end_local = to_local(dtend_raw, tz_vienna)
-
-            add_occurrence(override_component, occ_start_local, occ_end_local, summary_str)
-        except Exception as e:
-            print(
-                f"Fehler beim Verarbeiten von Termin Nr. {termin_nummern.get(id(override_component), '?')} "
-                f"(geänderter Einzeltermin, {type(e).__name__})",
-                file=sys.stderr,
-            )
+    week_events = WochenSammler(list(cal.walk("VEVENT")), woche_start, tz_vienna).sammeln()
 
     # HTML erzeugen & schreiben
     html_str = render_html(week_events, monday_local, friday_local, now_local)

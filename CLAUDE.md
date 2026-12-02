@@ -19,7 +19,12 @@ Repo und Pages sind **öffentlich**, ebenso die Action-Logs.
 - `.github/workflows/erstelle_kalender.py` – ICS → HTML (`public/calendar/index.html`)
 - `.github/workflows/repo-keepalive.yml` – wöchentlich; leerer Commit, wenn `main` ≥ 45 Tage still ist
   (GitHub deaktiviert geplante Workflows nach 60 Tagen ohne Aktivität)
+- `.github/workflows/tests.yml` – führt die Regressionstests bei jedem PR und Push auf `main` aus
+- `.github/dependabot.yml` – monatlicher Sammel-PR für die per Commit-SHA gepinnten Actions
 - `tests/test_erstelle_kalender.py` – Regressionstests für das Kalender-Skript (präparierte ICS je Fall)
+- `requirements.txt` – feste Python-Paketversionen (von beiden Workflows installiert)
+- `assets/riverty-logomark-green.svg` – Logo, wird als `data:`-URI in den Kalender eingebettet
+  (Quelle: `cdn.riverty.design`; kein Abruf zur Laufzeit)
 
 Secrets: `PHANTOMJS_URL_470`, `PHANTOMJS_URL_166`, `PHANTOMJS_URL_287`, `ICS_CALENDAR_URL`.
 
@@ -53,8 +58,14 @@ Secrets: `PHANTOMJS_URL_470`, `PHANTOMJS_URL_166`, `PHANTOMJS_URL_287`, `ICS_CAL
   keine Exception-Texte von `requests` oder des ICS-Parsers ausgeben, nur den Fehlertyp; Termine nur über
   ihre laufende Nummer in der ICS-Datei benennen („Termin Nr. 3“), nie Titel, Ort o. Ä.;
   curl für Secret-URLs ohne `-S`.
-- Paketversionen sind im Workflow fest (`requests`, `icalendar`, `python-dateutil`); Python 3.11.
-- Fehlerverhalten: Kalender nicht erstellbar → veröffentlichter Stand wird übernommen. Snapshot nicht ladbar
+- Paketversionen sind in `requirements.txt` fest (`requests`, `icalendar`, `python-dateutil`); Python 3.11.
+  Nur von Hand aktualisieren, danach Tests laufen lassen.
+- Actions sind per Commit-SHA gepinnt (Kommentar `# v4` usw. dahinter); Dependabot schlägt Updates vor.
+- Aufbau Kalender-Skript: `lade_ics()` → `parse_ics()` → `WochenSammler(...).sammeln()` → `render_html()`.
+- Fehlerverhalten: Kalender nicht erstellbar → veröffentlichter Stand wird übernommen (nur wenn er die
+  Kalenderstruktur `class="grid"` enthält). Ist auch der nicht abrufbar, bricht der Lauf **bewusst** ab: Ein
+  Deploy ohne Kalender würde die Kalenderseite durch einen 404 ersetzen; so bleibt die zuletzt
+  veröffentlichte Seite komplett online. Snapshot nicht ladbar
   → altes Bild bleibt (`::warning::`). Pages-Deploy wird bei Fehler nach 60 s einmal wiederholt.
 - Am Wochenende zeigt der Kalender die vergangene Woche (bisher so akzeptiert).
 
@@ -76,21 +87,21 @@ Dafür nur geplante Läufe ab diesem Zeitpunkt zählen (mindestens eine Woche ab
 
 Kalender-Skript: Regressionstests in `tests/` (nur Standardbibliothek, `unittest`; laufen auch mit pytest).
 Jeder Test baut eine präparierte ICS, mockt `requests.get` und erzeugt die Woche 30.11.–04.12.2026
-über `erstelle_kalender_html(jetzt=...)`. Ausführen mit den Paketversionen aus dem Workflow:
+über `erstelle_kalender_html(jetzt=...)`. Ausführen mit den festen Paketversionen:
 
 ```bash
-pip install requests==2.34.2 icalendar==7.3.2 python-dateutil==4.0.0
+pip install -r requirements.txt
 python -m unittest discover -s tests -v
 ```
 
-Neue Fälle (Serienlogik, Filter) immer als Test ergänzen. Die Tests laufen nicht automatisch in CI.
+Neue Fälle (Serienlogik, Filter) immer als Test ergänzen. Die Tests laufen automatisch über
+`.github/workflows/tests.yml` (bei PRs und Push auf `main`).
 Den Workflow mit `actionlint` prüfen und `safe_fetch.sh`
 aus dem YAML extrahieren und gegen `python3 -m http.server` testen. Die Snapshot-HTML-Ausgabe muss
 byte-identisch bleiben.
 
 ## Offene Punkte aus dem Audit (Dezember 2026, niedrige Priorität)
 
-- Actions per Tag statt Commit-SHA eingebunden
-- Logo von externem CDN (`cdn.riverty.design`)
-- Keepalive kommentiert jede Woche im Issue „keepalive“ (Benachrichtigungen); nur der leere Commit ist nötig
-- Hauptfunktion des Kalender-Skripts ist lang; DTEND/DURATION-Logik doppelt
+- Snapshot-Prüfung nur über Dateityp und Größe ≥ 20 KB: Eine als PNG gerenderte Fehler- oder Login-Seite
+  würde das gute Bild ersetzen.
+- Kalenderseite hat kein Auto-Refresh. Unkritisch, solange EasySignage die Seite selbst neu lädt (prüfen).

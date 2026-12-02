@@ -555,6 +555,22 @@ class Regression(KalenderTestBasis):
             "Dienstag": [("Ganztägig", "Küchendienst Inventur")],
         })
 
+    def test_logo_eingebettet_ohne_fremdes_cdn(self):
+        stderr = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp:
+            alt = os.getcwd()
+            os.chdir(tmp)
+            try:
+                with mock.patch.dict(os.environ, {"ICS_URL": "https://example.invalid/kalender.ics"}), \
+                     mock.patch.object(kalender.requests, "get", return_value=_Antwort(ics())), \
+                     contextlib.redirect_stderr(stderr), contextlib.redirect_stdout(io.StringIO()):
+                    kalender.erstelle_kalender_html(jetzt=JETZT)
+                seite = Path(kalender.OUTPUT_HTML_FILE).read_text(encoding="utf-8")
+            finally:
+                os.chdir(alt)
+        self.assertIn('<img src="data:image/svg+xml;base64,', seite)
+        self.assertNotIn("cdn.riverty.design", seite)
+
     def test_titel_wird_html_escaped(self):
         tage, _ = erzeuge(ics(
             """
