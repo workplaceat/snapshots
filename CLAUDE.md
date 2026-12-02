@@ -62,9 +62,12 @@ Secrets: `PHANTOMJS_URL_470`, `PHANTOMJS_URL_166`, `PHANTOMJS_URL_287`, `ICS_CAL
 
 Geplante GitHub-Läufe sind unzuverlässig (vor dem Umbau ~3/Tag statt 48/Tag, Lücken bis 22 h).
 Cron steht deshalb auf `7,22,37,52 * * * *`, also abseits der vollen/halben Stunde.
-Wirklich zuverlässig nur mit externem Auslöser, z. B. cron-job.org →
-`POST /repos/workplaceat/snapshots/actions/workflows/snapshots.yml/dispatches` mit `{"ref":"main"}`
-und einem fine-grained Token (nur dieses Repo, Actions: Read & Write). Noch nicht eingerichtet.
+Wirklich zuverlässig nur mit externem Auslöser. **Seit 02.12.2026 eingerichtet:** cron-job.org-Job „Snapshots“
+→ `POST /repos/workplaceat/snapshots/actions/workflows/snapshots.yml/dispatches` mit `{"ref":"main"}`,
+Zeitplan `*/30 6-19 * * 1-5` (Europe/Vienna, also Mo–Fr 6:00–19:30). Token: fine-grained
+`snapshots-cron-job-org` (nur dieses Repo, Actions: Read & Write). Läufe dieses Auslösers erscheinen als
+`workflow_dispatch`. Außerhalb dieser Zeiten (Nacht, Wochenende) läuft nur der GitHub-Cron.
+Läuft das Token ab oder wird es neu erzeugt, muss es in cron-job.org im Header `Authorization` ersetzt werden.
 Die neuen Cron-Zeiten sind seit 02.12.2026, 17:11 UTC auf `main`; ihre Wirkung ist noch nicht bewertet.
 Dafür nur geplante Läufe ab diesem Zeitpunkt zählen (mindestens eine Woche abwarten):
 `gh api "repos/workplaceat/snapshots/actions/runs?event=schedule&per_page=100"`.
