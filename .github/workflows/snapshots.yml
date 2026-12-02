@@ -2,7 +2,9 @@ name: Website Snapshots & Kalender
 
 on:
   schedule:
-    - cron: '*/30 * * * *'
+    # Nicht zur vollen/halben Stunde: GitHub verzögert oder verwirft geplante Läufe
+    # zu diesen Spitzenzeiten häufig. Mehr Zeitpunkte = mehr Läufe, die tatsächlich starten.
+    - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -12,15 +14,16 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  # Laufende Deployments nicht abbrechen (Empfehlung von GitHub für Pages)
+  cancel-in-progress: false
 
 jobs:
   build-and-publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
 
     env:
       PROJECT_NAME: "Website"
@@ -39,7 +42,8 @@ jobs:
           python-version: '3.11'
 
       - name: 3. Python-Abhängigkeiten installieren
-        run: pip install requests icalendar python-dateutil
+        # Feste, im Betrieb erprobte Versionen (keine ungeprüften Updates)
+        run: pip install requests==2.34.2 icalendar==7.3.2 python-dateutil==4.0.0
 
       - name: 4. Verzeichnisse vorbereiten und BASE_URL setzen
         shell: bash
@@ -58,7 +62,18 @@ jobs:
           fi
 
       - name: 5. Kalender-HTML erstellen
-        run: python .github/workflows/erstelle_kalender.py
+        shell: bash
+        run: |
+          set -uo pipefail
+          if python .github/workflows/erstelle_kalender.py; then
+            exit 0
+          fi
+          # ICS-Quelle nicht erreichbar: veröffentlichten Stand behalten, damit die
+          # Snapshots trotzdem aktualisiert werden. Die Zeile "zuletzt aktualisiert"
+          # im Kalender zeigt dann weiterhin den Zeitpunkt des letzten Erfolgs.
+          echo "::warning::Kalender konnte nicht neu erstellt werden – vorheriger Stand wird beibehalten."
+          curl -fsS --connect-timeout 10 --max-time 30 --retry 2 --retry-delay 2 \
+            "${BASE_URL}/calendar/index.html" -o public/calendar/index.html
 
       - name: 6. Helfer-Skript für Snapshots erstellen
         shell: bash
@@ -72,19 +87,27 @@ jobs:
           IMG="${OUTDIR}/image.png"
           TMP="${OUTDIR}/.new.png"
           mkdir -p "${OUTDIR}"
-          # Vorhandenes Bild vom veröffentlichten Stand übernehmen
-          curl -fsSL "${BASE}/${ID}/image.png" -o "${IMG}" || true
-          # Neues Bild laden
-          if curl -fSL --connect-timeout 15 --max-time 90 --retry 2 --retry-delay 2 "${REMOTE}" -o "${TMP}"; then
+          OLD="${OUTDIR}/.old.png"
+          # Vorhandenes Bild vom veröffentlichten Stand übernehmen (nur gültiges PNG)
+          if curl -fsSL --connect-timeout 10 --max-time 30 --retry 1 --retry-delay 2 "${BASE}/${ID}/image.png" -o "${OLD}" \
+             && [ "$(file -b --mime-type "${OLD}" || true)" = "image/png" ]; then
+            mv -f "${OLD}" "${IMG}"
+          else
+            rm -f "${OLD}"
+          fi
+          # Neues Bild laden (Fehlerausgabe unterdrückt, damit keine Teile der geheimen URL ins öffentliche Log gelangen)
+          if curl -fsL --connect-timeout 15 --max-time 60 --retry 2 --retry-delay 2 "${REMOTE}" -o "${TMP}"; then
             TYPE="$(file -b --mime-type "${TMP}" || true)"
             SIZE="$(stat -c%s "${TMP}" 2>/dev/null || echo 0)"
             if [ "${TYPE}" = "image/png" ] && [ "${SIZE}" -ge 20000 ]; then
               mv -f "${TMP}" "${IMG}"
             else
               rm -f "${TMP}"
+              echo "::warning::Snapshot ${ID}: ungültiges Bild erhalten (${TYPE}, ${SIZE} Bytes) – vorheriges Bild bleibt."
             fi
           else
             rm -f "${TMP}" 2>/dev/null || true
+            echo "::warning::Snapshot ${ID}: neues Bild konnte nicht geladen werden – vorheriges Bild bleibt."
           fi
           # Erstlauf-Fallback (schwarzes PNG), falls kein Bild vorhanden
           if [ ! -s "${IMG}" ]; then
@@ -137,4 +160,16 @@ jobs:
 
       - name: 12. Auf GitHub Pages deployen
         id: deployment
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+
+      # Der Deploy scheitert gelegentlich an vorübergehenden GitHub-Störungen
+      # ("Fetching artifact metadata failed"). Dann einmal nach kurzer Pause wiederholen.
+      - name: 13. Kurz warten vor erneutem Deploy
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 60
+
+      - name: 14. Deploy wiederholen
+        id: deployment_retry
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v4

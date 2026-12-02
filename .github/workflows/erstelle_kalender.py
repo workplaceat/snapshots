@@ -10,6 +10,9 @@ Erstellt eine statische Wochenübersicht (Mo–Fr) als HTML aus einer ICS-Quelle
 - Fußzeile: steht immer am Seitenende (Sticky-Footer)
 - Branding: Kopfzeilen-Grün fest im Code (#527A42)
 
+- Angezeigt werden nur Termine, deren Titel einen der Begriffe aus
+  ANZUZEIGENDE_BEGRIFFE enthält; als privat/vertraulich markierte Termine nie.
+
 Voraussetzung: Environment-Variable ICS_URL mit der öffentlich erreichbaren ICS-Datei.
 Ausgabe: public/calendar/index.html
 """
@@ -19,14 +22,38 @@ from __future__ import annotations
 import os
 import sys
 import html
+import time as time_mod
+import unicodedata
 import requests
 from icalendar import Calendar
 from zoneinfo import ZoneInfo
 from dateutil.rrule import rrulestr
-from datetime import datetime, date, time, timedelta
+from datetime import datetime, date, time, timedelta, timezone
 from typing import Any, Dict, List
 
 OUTPUT_HTML_FILE = "public/calendar/index.html"
+
+# Nur Termine mit diesen Begriffen im Titel werden angezeigt (Groß-/Kleinschreibung egal).
+ANZUZEIGENDE_BEGRIFFE = ("Küchendienst", "Materialausgabe")
+
+# Termine mit dieser Klassifizierung werden nie angezeigt.
+AUSGEBLENDETE_KLASSEN = {"PRIVATE", "CONFIDENTIAL"}
+
+
+def _normalisieren(text: str) -> str:
+    return unicodedata.normalize("NFC", text).casefold()
+
+
+_BEGRIFFE_NORMALISIERT = tuple(_normalisieren(b) for b in ANZUZEIGENDE_BEGRIFFE)
+
+
+def soll_angezeigt_werden(component) -> bool:
+    """Filter: nur gewünschte Titel, nie private/vertrauliche Termine."""
+    klasse = str(component.get("class") or "").strip().upper()
+    if klasse in AUSGEBLENDETE_KLASSEN:
+        return False
+    titel = _normalisieren(str(component.get("summary") or ""))
+    return any(begriff in titel for begriff in _BEGRIFFE_NORMALISIERT)
 
 
 # ----------------------------- Hilfsfunktionen (Zeit) -----------------------------
@@ -56,6 +83,36 @@ def is_all_day_component(component) -> bool:
     return isinstance(v, date) and not isinstance(v, datetime)
 
 
+def build_rrules(rrule_prop, start_local: datetime, tz_local: ZoneInfo) -> list:
+    """
+    Baut dateutil-Regeln aus RRULE-Properties.
+
+    dateutil verlangt bei zeitzonenbehaftetem DTSTART ein UNTIL in UTC. Laut RFC 5545
+    ist UNTIL bei Ganztagsserien aber ein reines Datum, bei "floating" Terminen eine
+    Zeit ohne Zone. UNTIL wird deshalb hier selbst nach UTC umgerechnet.
+    """
+    props = rrule_prop if isinstance(rrule_prop, list) else [rrule_prop]
+    rules = []
+    for prop in props:
+        recur = prop.copy()
+        until_raw = None
+        for key in list(recur.keys()):
+            if key.upper() == "UNTIL":
+                values = recur.pop(key)
+                until_raw = values[0] if isinstance(values, list) else values
+
+        rule = rrulestr(recur.to_ical().decode(), dtstart=start_local)
+        if until_raw is not None:
+            if isinstance(until_raw, datetime):
+                until_local = to_local(until_raw, tz_local)
+            else:
+                # Datum: UNTIL ist inklusive → bis Tagesende
+                until_local = datetime.combine(until_raw, time.max, tzinfo=tz_local)
+            rule = rule.replace(until=until_local.astimezone(timezone.utc))
+        rules.append(rule)
+    return rules
+
+
 # -------------------------- Termin in Wochenstruktur schreiben --------------------------
 
 def add_event_local(
@@ -78,7 +135,8 @@ def add_event_local(
 
     same_day = (start_local.date() == end_local.date())
     ends_midnight_next = (
-        end_local.time() == time.min and end_local.date() > start_local.date()
+        end_local.time() == time.min
+        and end_local.date() == start_local.date() + timedelta(days=1)
     )
 
     current = start_local.date()
@@ -378,13 +436,32 @@ def erstelle_kalender_html() -> None:
 
     print("Lade Kalender von der bereitgestellten URL...")
 
+    # Mehrere Versuche, da die Quelle gelegentlich kurz nicht erreichbar ist.
+    # Fehlermeldungen bewusst ohne Exception-Text: dieser enthält bei requests die
+    # (geheime) URL, und die Action-Logs sind öffentlich.
+    content: bytes | None = None
+    for versuch in range(1, 4):
+        try:
+            response = requests.get(ics_url, timeout=(10, 30))
+            response.raise_for_status()
+            content = response.content  # WICHTIG: Bytes, nicht .text
+            break
+        except requests.HTTPError as e:
+            status = e.response.status_code if e.response is not None else "?"
+            print(f"Versuch {versuch}: ICS-Download fehlgeschlagen (HTTP {status})", file=sys.stderr)
+        except requests.RequestException as e:
+            print(f"Versuch {versuch}: ICS-Download fehlgeschlagen ({type(e).__name__})", file=sys.stderr)
+        if versuch < 3:
+            time_mod.sleep(5 * versuch)
+
+    if content is None:
+        print("Fehler: ICS-Datei konnte nicht geladen werden.", file=sys.stderr)
+        sys.exit(2)
+
     try:
-        # WICHTIG: Bytes, nicht .text
-        response = requests.get(ics_url, timeout=30)
-        response.raise_for_status()
-        cal = Calendar.from_ical(response.content)
+        cal = Calendar.from_ical(content)
     except Exception as e:
-        print(f"Fehler beim Herunterladen/Parsen der ICS-Datei: {e}", file=sys.stderr)
+        print(f"Fehler beim Parsen der ICS-Datei: {type(e).__name__}: {e}", file=sys.stderr)
         sys.exit(2)
 
     tz_vienna = ZoneInfo("Europe/Vienna")
@@ -425,6 +502,8 @@ def erstelle_kalender_html() -> None:
             return
         if dedup_key in dedup_keys:
             return
+        if not soll_angezeigt_werden(component):
+            return
         dedup_keys.add(dedup_key)
         add_event_local(
             week_events,
@@ -436,7 +515,6 @@ def erstelle_kalender_html() -> None:
             week_days_local,
             uid if uid else None,
         )
-        cancelled_occurrences.discard(dedup_key)
 
     for component in vevents:
         summary_str = ""
@@ -520,18 +598,18 @@ def erstelle_kalender_html() -> None:
                     for d in ex.dts:
                         exdates_local.add(to_local(d.dt, tz_vienna))
 
-                rule = rrulestr(rrule_prop.to_ical().decode(), dtstart=start_local)
                 # leicht nach vorne ziehen, damit Events, die am Sonntag 24h laufen, montags erscheinen
                 search_start = start_of_week_local_dt - pad
                 search_end = end_of_week_local_dt
 
-                for occ_start_local in rule.between(search_start, search_end, inc=True):
-                    occ_start_local = to_local(occ_start_local, tz_vienna)
-                    if occ_start_local in exdates_local:
-                        continue
-                    if (uid, occ_start_local) in overrides:
-                        continue
-                    add_occurrence(component, occ_start_local, occ_start_local + duration, summary_str)
+                for rule in build_rrules(rrule_prop, start_local, tz_vienna):
+                    for occ_start_local in rule.between(search_start, search_end, inc=True):
+                        occ_start_local = to_local(occ_start_local, tz_vienna)
+                        if occ_start_local in exdates_local:
+                            continue
+                        if (uid, occ_start_local) in overrides:
+                            continue
+                        add_occurrence(component, occ_start_local, occ_start_local + duration, summary_str)
             else:
                 # Einzeltermin
                 add_occurrence(component, start_local, end_local, summary_str)
