@@ -1,0 +1,571 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Regressionstests für .github/workflows/erstelle_kalender.py.
+
+Jeder Test baut eine präparierte ICS-Datei, lässt das Skript daraus die
+Wochenübersicht für eine feste Woche erzeugen und liest die Termine pro Tag
+aus dem erzeugten HTML zurück.
+
+Ausführen (aus dem Repo-Wurzelverzeichnis, mit den Paketversionen aus dem Workflow):
+    python -m unittest discover -s tests -v
+"""
+
+from __future__ import annotations
+
+import contextlib
+import html
+import importlib.util
+import io
+import os
+import re
+import tempfile
+import unittest
+from datetime import datetime
+from pathlib import Path
+from unittest import mock
+from zoneinfo import ZoneInfo
+
+SKRIPT = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "erstelle_kalender.py"
+
+_spec = importlib.util.spec_from_file_location("erstelle_kalender", SKRIPT)
+kalender = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(kalender)
+
+WIEN = ZoneInfo("Europe/Vienna")
+
+# Mittwoch, 02.12.2026 (Winterzeit) → angezeigte Woche Mo 30.11. – Fr 04.12.2026
+JETZT = datetime(2026, 12, 2, 12, 0, tzinfo=WIEN)
+TAGE = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag"]
+
+
+def ics(*vevents: str) -> bytes:
+    zeilen = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//snapshots//test//DE"]
+    for ev in vevents:
+        zeilen.append("BEGIN:VEVENT")
+        zeilen.extend(z.strip() for z in ev.strip().splitlines() if z.strip())
+        zeilen.append("END:VEVENT")
+    zeilen.append("END:VCALENDAR")
+    return ("\r\n".join(zeilen) + "\r\n").encode("utf-8")
+
+
+class _Antwort:
+    def __init__(self, content: bytes):
+        self.content = content
+        self.status_code = 200
+
+    def raise_for_status(self) -> None:
+        pass
+
+
+def erzeuge(content: bytes, jetzt: datetime = JETZT) -> tuple[dict[str, list[tuple[str, str]]], str]:
+    """Führt das Skript aus; liefert Termine je Wochentag als (Zeit, Titel) und die Fehlerausgabe."""
+    stderr = io.StringIO()
+    with tempfile.TemporaryDirectory() as tmp:
+        alt = os.getcwd()
+        os.chdir(tmp)
+        try:
+            with mock.patch.dict(os.environ, {"ICS_URL": "https://example.invalid/kalender.ics"}), \
+                 mock.patch.object(kalender.requests, "get", return_value=_Antwort(content)), \
+                 contextlib.redirect_stderr(stderr), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                kalender.erstelle_kalender_html(jetzt=jetzt)
+            seite = Path(kalender.OUTPUT_HTML_FILE).read_text(encoding="utf-8")
+        finally:
+            os.chdir(alt)
+
+    tage: dict[str, list[tuple[str, str]]] = {}
+    for block in seite.split('<article class="day')[1:]:
+        name = re.search(r'class="day-name">([^<]+)<', block).group(1)
+        termine = re.findall(
+            r'<h3 class="event-time">([^<]*)</h3><div class="event-body"><div class="summary">([^<]*)</div>',
+            block,
+        )
+        tage[name] = [(html.unescape(z), html.unescape(t)) for z, t in termine]
+    return tage, stderr.getvalue()
+
+
+class KalenderTestBasis(unittest.TestCase):
+    def assertWoche(self, tage: dict, erwartet: dict) -> None:
+        """erwartet: Wochentag → Liste (Zeit, Titel); nicht genannte Tage müssen leer sein."""
+        for tag in TAGE:
+            self.assertEqual(sorted(tage.get(tag, [])), sorted(erwartet.get(tag, [])), msg=tag)
+
+
+# ------------------------------------------------------------------------------------
+# Neu: Serien in der Zeitzone des DTSTART expandieren
+# ------------------------------------------------------------------------------------
+
+class SerieInDtstartZone(KalenderTestBasis):
+    UTC_SERIE = """
+        UID:utc-serie@test
+        DTSTART:20260601T080000Z
+        DTEND:20260601T090000Z
+        RRULE:FREQ=WEEKLY;BYDAY=MO,TU
+        SUMMARY:Küchendienst UTC
+    """
+
+    def test_utc_serie_bleibt_auf_utc_zeit(self):
+        # Sommer 08:00 UTC = 10:00 Wien; im Winter 08:00 UTC = 09:00 Wien
+        tage, _ = erzeuge(ics(self.UTC_SERIE))
+        self.assertWoche(tage, {
+            "Montag": [("09:00 – 10:00", "Küchendienst UTC")],
+            "Dienstag": [("09:00 – 10:00", "Küchendienst UTC")],
+        })
+
+    def test_utc_serie_override_ueber_zeitumstellung_ohne_doppelte(self):
+        override = """
+            UID:utc-serie@test
+            RECURRENCE-ID:20261201T080000Z
+            DTSTART:20261201T120000Z
+            DTEND:20261201T130000Z
+            SUMMARY:Küchendienst UTC verschoben
+        """
+        tage, _ = erzeuge(ics(self.UTC_SERIE, override))
+        self.assertWoche(tage, {
+            "Montag": [("09:00 – 10:00", "Küchendienst UTC")],
+            "Dienstag": [("13:00 – 14:00", "Küchendienst UTC verschoben")],
+        })
+
+    def test_utc_serie_override_vor_serie_in_datei(self):
+        override = """
+            UID:utc-serie@test
+            RECURRENCE-ID:20261201T080000Z
+            DTSTART:20261201T120000Z
+            DTEND:20261201T130000Z
+            SUMMARY:Küchendienst UTC verschoben
+        """
+        tage, _ = erzeuge(ics(override, self.UTC_SERIE))
+        self.assertEqual(tage["Dienstag"], [("13:00 – 14:00", "Küchendienst UTC verschoben")])
+
+    def test_utc_serie_abgesagtes_vorkommen(self):
+        absage = """
+            UID:utc-serie@test
+            RECURRENCE-ID:20261201T080000Z
+            DTSTART:20261201T080000Z
+            DTEND:20261201T090000Z
+            STATUS:CANCELLED
+            SUMMARY:Küchendienst UTC
+        """
+        tage, _ = erzeuge(ics(self.UTC_SERIE, absage))
+        self.assertWoche(tage, {"Montag": [("09:00 – 10:00", "Küchendienst UTC")]})
+
+    def test_utc_serie_exdate_in_utc(self):
+        serie = self.UTC_SERIE.replace("SUMMARY:", "EXDATE:20261130T080000Z\nSUMMARY:")
+        tage, _ = erzeuge(ics(serie))
+        self.assertWoche(tage, {"Dienstag": [("09:00 – 10:00", "Küchendienst UTC")]})
+
+    def test_utc_serie_mit_until(self):
+        serie = self.UTC_SERIE.replace("BYDAY=MO,TU", "BYDAY=MO,TU;UNTIL=20261130T080000Z")
+        tage, _ = erzeuge(ics(serie))
+        self.assertWoche(tage, {"Montag": [("09:00 – 10:00", "Küchendienst UTC")]})
+
+    def test_tzid_serie_behaelt_ortszeit(self):
+        serie = """
+            UID:wien-serie@test
+            DTSTART;TZID=Europe/Vienna:20260601T100000
+            DTEND;TZID=Europe/Vienna:20260601T110000
+            RRULE:FREQ=WEEKLY;BYDAY=MO
+            SUMMARY:Materialausgabe Wien
+        """
+        tage, _ = erzeuge(ics(serie))
+        self.assertWoche(tage, {"Montag": [("10:00 – 11:00", "Materialausgabe Wien")]})
+
+    def test_tzid_serie_override_ueber_zeitumstellung(self):
+        serie = """
+            UID:wien-serie@test
+            DTSTART;TZID=Europe/Vienna:20260601T100000
+            DTEND;TZID=Europe/Vienna:20260601T110000
+            RRULE:FREQ=WEEKLY;BYDAY=MO
+            SUMMARY:Materialausgabe Wien
+        """
+        override = """
+            UID:wien-serie@test
+            RECURRENCE-ID:20261130T090000Z
+            DTSTART;TZID=Europe/Vienna:20261130T150000
+            DTEND;TZID=Europe/Vienna:20261130T160000
+            SUMMARY:Materialausgabe Wien verschoben
+        """
+        tage, _ = erzeuge(ics(serie, override))
+        self.assertWoche(tage, {"Montag": [("15:00 – 16:00", "Materialausgabe Wien verschoben")]})
+
+    def test_andere_zeitzone_behaelt_dortige_ortszeit(self):
+        # New York stellt am 01.11.2026 um, Wien am 25.10.2026; im Dezember 09:00 EST = 15:00 Wien
+        serie = """
+            UID:ny-serie@test
+            DTSTART;TZID=America/New_York:20260601T090000
+            DTEND;TZID=America/New_York:20260601T100000
+            RRULE:FREQ=WEEKLY;BYDAY=TH
+            SUMMARY:Küchendienst New York
+        """
+        tage, _ = erzeuge(ics(serie))
+        self.assertWoche(tage, {"Donnerstag": [("15:00 – 16:00", "Küchendienst New York")]})
+
+
+# ------------------------------------------------------------------------------------
+# Neu: EXDATE mit VALUE=DATE
+# ------------------------------------------------------------------------------------
+
+class ExdateAlsDatum(KalenderTestBasis):
+    def test_exdate_datum_schliesst_tag_aus(self):
+        serie = """
+            UID:taeglich@test
+            DTSTART;TZID=Europe/Vienna:20261102T100000
+            DTEND;TZID=Europe/Vienna:20261102T110000
+            RRULE:FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR
+            EXDATE;VALUE=DATE:20261202
+            SUMMARY:Materialausgabe
+        """
+        tage, _ = erzeuge(ics(serie))
+        eintrag = [("10:00 – 11:00", "Materialausgabe")]
+        self.assertWoche(tage, {"Montag": eintrag, "Dienstag": eintrag, "Donnerstag": eintrag, "Freitag": eintrag})
+
+    def test_exdate_datum_schliesst_alle_vorkommen_des_tages_aus(self):
+        serie = """
+            UID:zweimal-taeglich@test
+            DTSTART;TZID=Europe/Vienna:20261102T100000
+            DTEND;TZID=Europe/Vienna:20261102T110000
+            RRULE:FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=10,14
+            EXDATE;VALUE=DATE:20261201,20261203
+            SUMMARY:Küchendienst
+        """
+        tage, _ = erzeuge(ics(serie))
+        zwei = [("10:00 – 11:00", "Küchendienst"), ("14:00 – 15:00", "Küchendienst")]
+        self.assertWoche(tage, {"Montag": zwei, "Mittwoch": zwei, "Freitag": zwei})
+
+    def test_exdate_datum_bei_utc_serie(self):
+        serie = """
+            UID:utc-taeglich@test
+            DTSTART:20260601T080000Z
+            DTEND:20260601T090000Z
+            RRULE:FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR
+            EXDATE;VALUE=DATE:20261204
+            SUMMARY:Küchendienst
+        """
+        tage, _ = erzeuge(ics(serie))
+        eintrag = [("09:00 – 10:00", "Küchendienst")]
+        self.assertWoche(tage, {"Montag": eintrag, "Dienstag": eintrag, "Mittwoch": eintrag, "Donnerstag": eintrag})
+
+    def test_exdate_zeitpunkt_weiterhin_exakt(self):
+        serie = """
+            UID:zweimal-taeglich@test
+            DTSTART;TZID=Europe/Vienna:20261102T100000
+            DTEND;TZID=Europe/Vienna:20261102T110000
+            RRULE:FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=10,14
+            EXDATE;TZID=Europe/Vienna:20261202T140000
+            SUMMARY:Küchendienst
+        """
+        tage, _ = erzeuge(ics(serie))
+        zwei = [("10:00 – 11:00", "Küchendienst"), ("14:00 – 15:00", "Küchendienst")]
+        self.assertWoche(tage, {
+            "Montag": zwei, "Dienstag": zwei, "Mittwoch": [("10:00 – 11:00", "Küchendienst")],
+            "Donnerstag": zwei, "Freitag": zwei,
+        })
+
+
+# ------------------------------------------------------------------------------------
+# Neu: Overrides erben CLASS der Serie
+# ------------------------------------------------------------------------------------
+
+class OverrideErbtKlasse(KalenderTestBasis):
+    def _serie(self, klasse: str) -> str:
+        zeile = f"CLASS:{klasse}" if klasse else ""
+        return f"""
+            UID:klasse@test
+            DTSTART;TZID=Europe/Vienna:20261105T140000
+            DTEND;TZID=Europe/Vienna:20261105T150000
+            RRULE:FREQ=WEEKLY;BYDAY=TH
+            {zeile}
+            SUMMARY:Küchendienst Serie
+        """
+
+    OVERRIDE = """
+        UID:klasse@test
+        RECURRENCE-ID;TZID=Europe/Vienna:20261203T140000
+        DTSTART;TZID=Europe/Vienna:20261203T150000
+        DTEND;TZID=Europe/Vienna:20261203T160000
+        SUMMARY:Küchendienst Serie geändert
+    """
+
+    def test_override_ohne_class_einer_privaten_serie_wird_nie_angezeigt(self):
+        for klasse in ("PRIVATE", "CONFIDENTIAL", "private"):
+            for reihenfolge in ("serie_zuerst", "override_zuerst"):
+                with self.subTest(klasse=klasse, reihenfolge=reihenfolge):
+                    teile = [self._serie(klasse), self.OVERRIDE]
+                    if reihenfolge == "override_zuerst":
+                        teile.reverse()
+                    tage, _ = erzeuge(ics(*teile))
+                    self.assertWoche(tage, {})
+
+    def test_override_einer_oeffentlichen_serie_wird_angezeigt(self):
+        for klasse in ("", "PUBLIC"):
+            with self.subTest(klasse=klasse):
+                tage, _ = erzeuge(ics(self._serie(klasse), self.OVERRIDE))
+                self.assertWoche(tage, {"Donnerstag": [("15:00 – 16:00", "Küchendienst Serie geändert")]})
+
+    def test_override_mit_eigenem_private_wird_nicht_angezeigt(self):
+        override = self.OVERRIDE.replace("SUMMARY:", "CLASS:PRIVATE\nSUMMARY:")
+        tage, _ = erzeuge(ics(self._serie(""), override))
+        self.assertWoche(tage, {})
+
+
+# ------------------------------------------------------------------------------------
+# Neu: keine Termininhalte in Fehlermeldungen (Logs sind öffentlich)
+# ------------------------------------------------------------------------------------
+
+class KeineInhalteImLog(unittest.TestCase):
+    GEHEIM = "Küchendienst GEHEIMER-TITEL"
+
+    def _termine(self) -> bytes:
+        return ics(
+            f"""
+            UID:eins@test
+            DTSTART;TZID=Europe/Vienna:20261201T100000
+            DTEND;TZID=Europe/Vienna:20261201T110000
+            SUMMARY:{self.GEHEIM}
+            LOCATION:GEHEIMER-ORT
+            """,
+            f"""
+            UID:zwei@test
+            DTSTART;TZID=Europe/Vienna:20261102T100000
+            DTEND;TZID=Europe/Vienna:20261102T110000
+            RRULE:FREQ=WEEKLY;BYDAY=MO,TU
+            SUMMARY:{self.GEHEIM}
+            """,
+            f"""
+            UID:zwei@test
+            RECURRENCE-ID;TZID=Europe/Vienna:20261130T100000
+            DTSTART;TZID=Europe/Vienna:20261130T120000
+            DTEND;TZID=Europe/Vienna:20261130T130000
+            SUMMARY:{self.GEHEIM}
+            """,
+        )
+
+    def test_fehler_bei_terminen_nennen_nur_nummern(self):
+        fehler = ValueError(f"{self.GEHEIM} GEHEIMER-ORT")
+        with mock.patch.object(kalender, "add_event_local", side_effect=fehler):
+            _, log = erzeuge(self._termine())
+        self.assertIn("Termin Nr. 1", log)
+        self.assertIn("Termin Nr. 2", log)
+        self.assertIn("Termin Nr. 3 (geänderter Einzeltermin", log)
+        self.assertNotIn("GEHEIM", log)
+
+    def test_parserfehler_nennt_keinen_inhalt(self):
+        stderr = io.StringIO()
+        with mock.patch.dict(os.environ, {"ICS_URL": "https://example.invalid/kalender.ics"}), \
+             mock.patch.object(kalender.requests, "get", return_value=_Antwort(b"GEHEIMER-INHALT ohne ICS")), \
+             contextlib.redirect_stderr(stderr), contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                kalender.erstelle_kalender_html(jetzt=JETZT)
+        self.assertIn("Fehler beim Parsen", stderr.getvalue())
+        self.assertNotIn("GEHEIM", stderr.getvalue())
+
+
+# ------------------------------------------------------------------------------------
+# Regression: bisheriges Verhalten
+# ------------------------------------------------------------------------------------
+
+class Regression(KalenderTestBasis):
+    def test_filter_nur_gewuenschte_titel(self):
+        tage, _ = erzeuge(ics(
+            """
+            UID:a@test
+            DTSTART;TZID=Europe/Vienna:20261130T080000
+            DTEND;TZID=Europe/Vienna:20261130T090000
+            SUMMARY:KÜCHENDIENST Team A
+            """,
+            """
+            UID:b@test
+            DTSTART;TZID=Europe/Vienna:20261130T100000
+            DTEND;TZID=Europe/Vienna:20261130T110000
+            SUMMARY:Teammeeting
+            """,
+            """
+            UID:c@test
+            DTSTART;VALUE=DATE:20261201
+            DTEND;VALUE=DATE:20261202
+            SUMMARY:Materialausgabe Lager
+            """,
+        ))
+        self.assertWoche(tage, {
+            "Montag": [("08:00 – 09:00", "KÜCHENDIENST Team A")],
+            "Dienstag": [("Ganztägig", "Materialausgabe Lager")],
+        })
+
+    def test_privater_einzeltermin_wird_nicht_angezeigt(self):
+        tage, _ = erzeuge(ics(
+            """
+            UID:p@test
+            DTSTART;TZID=Europe/Vienna:20261130T080000
+            DTEND;TZID=Europe/Vienna:20261130T090000
+            CLASS:PRIVATE
+            SUMMARY:Küchendienst privat
+            """,
+            """
+            UID:v@test
+            DTSTART;TZID=Europe/Vienna:20261201T080000
+            DTEND;TZID=Europe/Vienna:20261201T090000
+            CLASS:CONFIDENTIAL
+            SUMMARY:Küchendienst vertraulich
+            """,
+        ))
+        self.assertWoche(tage, {})
+
+    def test_ganztagsserie_mit_until_als_datum(self):
+        tage, _ = erzeuge(ics(
+            """
+            UID:ganztag@test
+            DTSTART;VALUE=DATE:20261102
+            DTEND;VALUE=DATE:20261103
+            RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR;UNTIL=20261202
+            SUMMARY:Küchendienst ganztägig
+            """,
+        ))
+        eintrag = [("Ganztägig", "Küchendienst ganztägig")]
+        self.assertWoche(tage, {"Montag": eintrag, "Mittwoch": eintrag})
+
+    def test_floating_serie_mit_until_ohne_zone(self):
+        tage, _ = erzeuge(ics(
+            """
+            UID:floating@test
+            DTSTART:20261102T070000
+            DTEND:20261102T073000
+            RRULE:FREQ=DAILY;UNTIL=20261201T070000
+            SUMMARY:Materialausgabe früh
+            """,
+        ))
+        eintrag = [("07:00 – 07:30", "Materialausgabe früh")]
+        self.assertWoche(tage, {"Montag": eintrag, "Dienstag": eintrag})
+
+    def test_serie_mit_until_in_utc(self):
+        tage, _ = erzeuge(ics(
+            """
+            UID:until-utc@test
+            DTSTART;TZID=Europe/Vienna:20261102T100000
+            DTEND;TZID=Europe/Vienna:20261102T110000
+            RRULE:FREQ=DAILY;UNTIL=20261202T090000Z
+            SUMMARY:Küchendienst
+            """,
+        ))
+        eintrag = [("10:00 – 11:00", "Küchendienst")]
+        self.assertWoche(tage, {"Montag": eintrag, "Dienstag": eintrag, "Mittwoch": eintrag})
+
+    def test_serie_mit_count(self):
+        tage, _ = erzeuge(ics(
+            """
+            UID:count@test
+            DTSTART;TZID=Europe/Vienna:20261127T100000
+            DTEND;TZID=Europe/Vienna:20261127T110000
+            RRULE:FREQ=DAILY;COUNT=5
+            SUMMARY:Küchendienst
+            """,
+        ))
+        eintrag = [("10:00 – 11:00", "Küchendienst")]
+        self.assertWoche(tage, {"Montag": eintrag, "Dienstag": eintrag})
+
+    def test_abgesagter_einzeltermin(self):
+        tage, _ = erzeuge(ics(
+            """
+            UID:abgesagt@test
+            DTSTART;TZID=Europe/Vienna:20261130T100000
+            DTEND;TZID=Europe/Vienna:20261130T110000
+            STATUS:CANCELLED
+            SUMMARY:Küchendienst
+            """,
+        ))
+        self.assertWoche(tage, {})
+
+    def test_abgesagtes_vorkommen_einer_serie(self):
+        for reihenfolge in ("serie_zuerst", "absage_zuerst"):
+            with self.subTest(reihenfolge=reihenfolge):
+                teile = [
+                    """
+                    UID:serie@test
+                    DTSTART;TZID=Europe/Vienna:20261102T100000
+                    DTEND;TZID=Europe/Vienna:20261102T110000
+                    RRULE:FREQ=WEEKLY;BYDAY=MO,TU
+                    SUMMARY:Materialausgabe
+                    """,
+                    """
+                    UID:serie@test
+                    RECURRENCE-ID;TZID=Europe/Vienna:20261201T100000
+                    DTSTART;TZID=Europe/Vienna:20261201T100000
+                    DTEND;TZID=Europe/Vienna:20261201T110000
+                    STATUS:CANCELLED
+                    SUMMARY:Materialausgabe
+                    """,
+                ]
+                if reihenfolge == "absage_zuerst":
+                    teile.reverse()
+                tage, _ = erzeuge(ics(*teile))
+                self.assertWoche(tage, {"Montag": [("10:00 – 11:00", "Materialausgabe")]})
+
+    def test_verschobenes_vorkommen_einer_serie(self):
+        tage, _ = erzeuge(ics(
+            """
+            UID:serie@test
+            DTSTART;TZID=Europe/Vienna:20261102T100000
+            DTEND;TZID=Europe/Vienna:20261102T110000
+            RRULE:FREQ=WEEKLY;BYDAY=MO
+            SUMMARY:Materialausgabe
+            """,
+            """
+            UID:serie@test
+            RECURRENCE-ID;TZID=Europe/Vienna:20261130T100000
+            DTSTART;TZID=Europe/Vienna:20261202T130000
+            DTEND;TZID=Europe/Vienna:20261202T140000
+            SUMMARY:Materialausgabe verschoben
+            """,
+        ))
+        self.assertWoche(tage, {"Mittwoch": [("13:00 – 14:00", "Materialausgabe verschoben")]})
+
+    def test_vorkommen_aus_vorwoche_in_diese_woche_verschoben(self):
+        tage, _ = erzeuge(ics(
+            """
+            UID:serie@test
+            DTSTART;TZID=Europe/Vienna:20261102T100000
+            DTEND;TZID=Europe/Vienna:20261102T110000
+            RRULE:FREQ=WEEKLY;BYDAY=MO
+            SUMMARY:Materialausgabe
+            """,
+            """
+            UID:serie@test
+            RECURRENCE-ID;TZID=Europe/Vienna:20261123T100000
+            DTSTART;TZID=Europe/Vienna:20261203T100000
+            DTEND;TZID=Europe/Vienna:20261203T110000
+            SUMMARY:Materialausgabe nachgeholt
+            """,
+        ))
+        self.assertWoche(tage, {
+            "Montag": [("10:00 – 11:00", "Materialausgabe")],
+            "Donnerstag": [("10:00 – 11:00", "Materialausgabe nachgeholt")],
+        })
+
+    def test_mehrtaegiger_termin_endet_um_mitternacht(self):
+        tage, _ = erzeuge(ics(
+            """
+            UID:mehrtaegig@test
+            DTSTART;TZID=Europe/Vienna:20261130T180000
+            DTEND;TZID=Europe/Vienna:20261202T000000
+            SUMMARY:Küchendienst Inventur
+            """,
+        ))
+        self.assertWoche(tage, {
+            "Montag": [("Start: 18:00", "Küchendienst Inventur")],
+            "Dienstag": [("Ganztägig", "Küchendienst Inventur")],
+        })
+
+    def test_titel_wird_html_escaped(self):
+        tage, _ = erzeuge(ics(
+            """
+            UID:escape@test
+            DTSTART;TZID=Europe/Vienna:20261130T080000
+            DTEND;TZID=Europe/Vienna:20261130T090000
+            SUMMARY:Küchendienst <b>A&B</b>
+            """,
+        ))
+        self.assertEqual(tage["Montag"], [("08:00 – 09:00", "Küchendienst <b>A&B</b>")])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -19,6 +19,7 @@ Repo und Pages sind **öffentlich**, ebenso die Action-Logs.
 - `.github/workflows/erstelle_kalender.py` – ICS → HTML (`public/calendar/index.html`)
 - `.github/workflows/repo-keepalive.yml` – wöchentlich; leerer Commit, wenn `main` ≥ 45 Tage still ist
   (GitHub deaktiviert geplante Workflows nach 60 Tagen ohne Aktivität)
+- `tests/test_erstelle_kalender.py` – Regressionstests für das Kalender-Skript (präparierte ICS je Fall)
 
 Secrets: `PHANTOMJS_URL_470`, `PHANTOMJS_URL_166`, `PHANTOMJS_URL_287`, `ICS_CALENDAR_URL`.
 
@@ -35,10 +36,23 @@ Secrets: `PHANTOMJS_URL_470`, `PHANTOMJS_URL_166`, `PHANTOMJS_URL_287`, `ICS_CAL
 
 ## Technische Hinweise
 
-- Zeitzone fest `Europe/Vienna`. RRULE-`UNTIL` wird in `build_rrules()` selbst nach UTC umgerechnet,
+- Anzeige-Zeitzone fest `Europe/Vienna`. RRULE-`UNTIL` wird in `build_rrules()` selbst nach UTC umgerechnet,
   weil dateutil sonst Ganztags-/Floating-Serien mit Enddatum ablehnt (früherer Bug: Serien fehlten still).
-- Fehlermeldungen dürfen **keine Secret-URLs** enthalten (öffentliche Logs): keine Exception-Texte von
-  `requests` ausgeben, curl für Secret-URLs ohne `-S`.
+- Serien werden **in der Zeitzone ihres DTSTART** expandiert (`serien_start()`, RFC 5545): eine UTC-Serie
+  bleibt auf derselben UTC-Zeit (in Wien nach der Zeitumstellung 1 h verschoben), eine TZID-Serie behält
+  ihre Ortszeit. Erst die einzelnen Vorkommen werden nach Wien umgerechnet. Ganztägige und „floating“
+  Termine gelten als Wiener Zeit. Früher wurde in Wiener Ortszeit expandiert → UTC-Serien 1 h falsch und
+  verschobene Einzeltermine (RECURRENCE-ID) doppelt.
+- Overrides werden über (UID, Zeitpunkt der RECURRENCE-ID) zugeordnet; verglichen wird der Zeitpunkt,
+  nicht die Uhrzeit-Schreibweise, daher auch zonenübergreifend korrekt.
+- `EXDATE;VALUE=DATE` schließt **alle Vorkommen an diesem Kalendertag** (Wiener Datum) aus;
+  EXDATE mit Uhrzeit nur genau dieses Vorkommen.
+- Geänderte Einzeltermine **erben CLASS der Serie** über die UID: Overrides einer Serie mit
+  `CLASS:PRIVATE`/`CONFIDENTIAL` werden nie angezeigt, auch ohne eigenes CLASS.
+- Fehlermeldungen dürfen **keine Secret-URLs und keine Termininhalte** enthalten (öffentliche Logs):
+  keine Exception-Texte von `requests` oder des ICS-Parsers ausgeben, nur den Fehlertyp; Termine nur über
+  ihre laufende Nummer in der ICS-Datei benennen („Termin Nr. 3“), nie Titel, Ort o. Ä.;
+  curl für Secret-URLs ohne `-S`.
 - Paketversionen sind im Workflow fest (`requests`, `icalendar`, `python-dateutil`); Python 3.11.
 - Fehlerverhalten: Kalender nicht erstellbar → veröffentlichter Stand wird übernommen. Snapshot nicht ladbar
   → altes Bild bleibt (`::warning::`). Pages-Deploy wird bei Fehler nach 60 s einmal wiederholt.
@@ -51,11 +65,23 @@ Cron steht deshalb auf `7,22,37,52 * * * *`, also abseits der vollen/halben Stun
 Wirklich zuverlässig nur mit externem Auslöser, z. B. cron-job.org →
 `POST /repos/workplaceat/snapshots/actions/workflows/snapshots.yml/dispatches` mit `{"ref":"main"}`
 und einem fine-grained Token (nur dieses Repo, Actions: Read & Write). Noch nicht eingerichtet.
+Die neuen Cron-Zeiten sind seit 02.12.2026, 17:11 UTC auf `main`; ihre Wirkung ist noch nicht bewertet.
+Dafür nur geplante Läufe ab diesem Zeitpunkt zählen (mindestens eine Woche abwarten):
+`gh api "repos/workplaceat/snapshots/actions/runs?event=schedule&per_page=100"`.
 
 ## Testen
 
-Keine Tests im Repo. Bewährt: das Kalender-Skript lokal mit präparierter ICS ausführen und
-`requests.get` mocken (`ICS_URL` setzen). Den Workflow mit `actionlint` prüfen und `safe_fetch.sh`
+Kalender-Skript: Regressionstests in `tests/` (nur Standardbibliothek, `unittest`; laufen auch mit pytest).
+Jeder Test baut eine präparierte ICS, mockt `requests.get` und erzeugt die Woche 30.11.–04.12.2026
+über `erstelle_kalender_html(jetzt=...)`. Ausführen mit den Paketversionen aus dem Workflow:
+
+```bash
+pip install requests==2.34.2 icalendar==7.3.2 python-dateutil==4.0.0
+python -m unittest discover -s tests -v
+```
+
+Neue Fälle (Serienlogik, Filter) immer als Test ergänzen. Die Tests laufen nicht automatisch in CI.
+Den Workflow mit `actionlint` prüfen und `safe_fetch.sh`
 aus dem YAML extrahieren und gegen `python3 -m http.server` testen. Die Snapshot-HTML-Ausgabe muss
 byte-identisch bleiben.
 

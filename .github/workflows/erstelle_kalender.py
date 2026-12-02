@@ -47,10 +47,23 @@ def _normalisieren(text: str) -> str:
 _BEGRIFFE_NORMALISIERT = tuple(_normalisieren(b) for b in ANZUZEIGENDE_BEGRIFFE)
 
 
-def soll_angezeigt_werden(component) -> bool:
-    """Filter: nur gewünschte Titel, nie private/vertrauliche Termine."""
+def ist_ausgeblendete_klasse(component) -> bool:
     klasse = str(component.get("class") or "").strip().upper()
-    if klasse in AUSGEBLENDETE_KLASSEN:
+    return klasse in AUSGEBLENDETE_KLASSEN
+
+
+def soll_angezeigt_werden(component, ausgeblendete_uids: set[str] | frozenset[str] = frozenset()) -> bool:
+    """
+    Filter: nur gewünschte Titel, nie private/vertrauliche Termine.
+
+    ausgeblendete_uids: UIDs von Serien mit CLASS:PRIVATE/CONFIDENTIAL. Geänderte
+    Einzeltermine (RECURRENCE-ID) tragen oft kein eigenes CLASS und erben die Klasse
+    der Serie über die UID.
+    """
+    if ist_ausgeblendete_klasse(component):
+        return False
+    uid = str(component.get("uid") or "").strip()
+    if uid and uid in ausgeblendete_uids:
         return False
     titel = _normalisieren(str(component.get("summary") or ""))
     return any(begriff in titel for begriff in _BEGRIFFE_NORMALISIERT)
@@ -83,9 +96,28 @@ def is_all_day_component(component) -> bool:
     return isinstance(v, date) and not isinstance(v, datetime)
 
 
-def build_rrules(rrule_prop, start_local: datetime, tz_local: ZoneInfo) -> list:
+def serien_start(dt_raw: date | datetime, tz_local: ZoneInfo) -> datetime:
+    """
+    DTSTART für die Expansion einer Serie, in der Zeitzone des DTSTART.
+
+    Laut RFC 5545 wird eine Serie in der Zeitzone ihres DTSTART expandiert: Eine Serie
+    in UTC bleibt über die Zeitumstellung hinweg auf derselben UTC-Zeit (in Wien also
+    eine Stunde verschoben), eine Serie mit TZID behält ihre Ortszeit. Erst die
+    einzelnen Vorkommen werden danach nach Europe/Vienna umgerechnet.
+    - DATE (Ganztag) und "floating" Zeiten (ohne Zone) gelten als lokale Zeit.
+    """
+    if isinstance(dt_raw, datetime):
+        if dt_raw.tzinfo is None:
+            return dt_raw.replace(tzinfo=tz_local)
+        return dt_raw
+    return datetime.combine(dt_raw, time.min, tzinfo=tz_local)
+
+
+def build_rrules(rrule_prop, start: datetime) -> list:
     """
     Baut dateutil-Regeln aus RRULE-Properties.
+
+    start ist der Serienbeginn in der Zeitzone des DTSTART (siehe serien_start).
 
     dateutil verlangt bei zeitzonenbehaftetem DTSTART ein UNTIL in UTC. Laut RFC 5545
     ist UNTIL bei Ganztagsserien aber ein reines Datum, bei "floating" Terminen eine
@@ -101,14 +133,15 @@ def build_rrules(rrule_prop, start_local: datetime, tz_local: ZoneInfo) -> list:
                 values = recur.pop(key)
                 until_raw = values[0] if isinstance(values, list) else values
 
-        rule = rrulestr(recur.to_ical().decode(), dtstart=start_local)
+        rule = rrulestr(recur.to_ical().decode(), dtstart=start)
         if until_raw is not None:
             if isinstance(until_raw, datetime):
-                until_local = to_local(until_raw, tz_local)
+                # UNTIL ohne Zone gilt in der Zeitzone des Serienbeginns
+                until_aware = until_raw if until_raw.tzinfo else until_raw.replace(tzinfo=start.tzinfo)
             else:
                 # Datum: UNTIL ist inklusive → bis Tagesende
-                until_local = datetime.combine(until_raw, time.max, tzinfo=tz_local)
-            rule = rule.replace(until=until_local.astimezone(timezone.utc))
+                until_aware = datetime.combine(until_raw, time.max, tzinfo=start.tzinfo)
+            rule = rule.replace(until=until_aware.astimezone(timezone.utc))
         rules.append(rule)
     return rules
 
@@ -428,7 +461,8 @@ footer.foot {{
 
 # ------------------------------------ Hauptlogik -------------------------------------
 
-def erstelle_kalender_html() -> None:
+def erstelle_kalender_html(jetzt: datetime | None = None) -> None:
+    """jetzt: nur für Tests, sonst die aktuelle Zeit in Europe/Vienna."""
     ics_url = os.getenv("ICS_URL")
     if not ics_url:
         print("Fehler: Die Environment-Variable 'ICS_URL' ist nicht gesetzt!", file=sys.stderr)
@@ -461,11 +495,13 @@ def erstelle_kalender_html() -> None:
     try:
         cal = Calendar.from_ical(content)
     except Exception as e:
-        print(f"Fehler beim Parsen der ICS-Datei: {type(e).__name__}: {e}", file=sys.stderr)
+        # Nur den Fehlertyp ausgeben: der Fehlertext kann Kalenderinhalte enthalten,
+        # und die Action-Logs sind öffentlich.
+        print(f"Fehler beim Parsen der ICS-Datei ({type(e).__name__})", file=sys.stderr)
         sys.exit(2)
 
     tz_vienna = ZoneInfo("Europe/Vienna")
-    now_local = datetime.now(tz_vienna)
+    now_local = jetzt.astimezone(tz_vienna) if jetzt else datetime.now(tz_vienna)
 
     # Woche in lokaler Zeit (Mo 00:00 – Fr 23:59:59)
     start_of_week_local_dt = now_local.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=now_local.weekday())
@@ -484,6 +520,16 @@ def erstelle_kalender_html() -> None:
 
     # Overrides (RECURRENCE-ID) vorab sammeln
     vevents = list(cal.walk("VEVENT"))
+
+    # UIDs privater/vertraulicher Serien: deren Overrides erben die Klasse
+    ausgeblendete_uids: set[str] = set()
+    for component in vevents:
+        if component.get("recurrence-id"):
+            continue
+        uid = str(component.get("uid") or "").strip()
+        if uid and ist_ausgeblendete_klasse(component):
+            ausgeblendete_uids.add(uid)
+
     overrides: Dict[tuple[str, datetime], Any] = {}
     for component in vevents:
         rec_id_prop = component.get("recurrence-id")
@@ -502,7 +548,7 @@ def erstelle_kalender_html() -> None:
             return
         if dedup_key in dedup_keys:
             return
-        if not soll_angezeigt_werden(component):
+        if not soll_angezeigt_werden(component, ausgeblendete_uids):
             return
         dedup_keys.add(dedup_key)
         add_event_local(
@@ -516,8 +562,9 @@ def erstelle_kalender_html() -> None:
             uid if uid else None,
         )
 
-    for component in vevents:
-        summary_str = ""
+    # Fehlermeldungen nennen nur die laufende Nummer des Termins in der ICS-Datei,
+    # nie Titel oder andere Inhalte (die Action-Logs sind öffentlich).
+    for termin_nr, component in enumerate(vevents, start=1):
         try:
             # Titel + Ort
             raw_summary = str(component.get("summary") or "Ohne Titel")
@@ -590,22 +637,30 @@ def erstelle_kalender_html() -> None:
             # Wiederholungen (RRULE)
             rrule_prop = component.get("rrule")
             if rrule_prop:
-                # EXDATE sammeln
+                # EXDATE sammeln: Zeitpunkte exakt, reine Datumswerte (VALUE=DATE)
+                # schließen alle Vorkommen an diesem Kalendertag (Wiener Zeit) aus.
                 exdates_local: set[datetime] = set()
+                exdate_tage: set[date] = set()
                 ex_prop = component.get("exdate")
                 ex_list = ex_prop if isinstance(ex_prop, list) else ([ex_prop] if ex_prop else [])
                 for ex in ex_list:
                     for d in ex.dts:
-                        exdates_local.add(to_local(d.dt, tz_vienna))
+                        if isinstance(d.dt, datetime):
+                            exdates_local.add(to_local(d.dt, tz_vienna))
+                        else:
+                            exdate_tage.add(d.dt)
 
                 # leicht nach vorne ziehen, damit Events, die am Sonntag 24h laufen, montags erscheinen
                 search_start = start_of_week_local_dt - pad
                 search_end = end_of_week_local_dt
 
-                for rule in build_rrules(rrule_prop, start_local, tz_vienna):
-                    for occ_start_local in rule.between(search_start, search_end, inc=True):
-                        occ_start_local = to_local(occ_start_local, tz_vienna)
+                # In der Zeitzone des DTSTART expandieren, Vorkommen danach nach Wien umrechnen
+                for rule in build_rrules(rrule_prop, serien_start(dtstart_raw, tz_vienna)):
+                    for occ_start in rule.between(search_start, search_end, inc=True):
+                        occ_start_local = to_local(occ_start, tz_vienna)
                         if occ_start_local in exdates_local:
+                            continue
+                        if occ_start_local.date() in exdate_tage:
                             continue
                         if (uid, occ_start_local) in overrides:
                             continue
@@ -625,10 +680,10 @@ def erstelle_kalender_html() -> None:
                     add_occurrence(component, r_local, r_local + duration, summary_str)
 
         except Exception as e:
-            print(f"Fehler beim Verarbeiten eines Termins ('{summary_str}'): {e}", file=sys.stderr)
+            print(f"Fehler beim Verarbeiten von Termin Nr. {termin_nr} ({type(e).__name__})", file=sys.stderr)
 
+    termin_nummern = {id(c): nr for nr, c in enumerate(vevents, start=1)}
     for override_component in overrides.values():
-        summary_str = ""
         try:
             status = str(override_component.get("status") or "").strip().upper()
             if status == "CANCELLED":
@@ -655,7 +710,8 @@ def erstelle_kalender_html() -> None:
             add_occurrence(override_component, occ_start_local, occ_end_local, summary_str)
         except Exception as e:
             print(
-                f"Fehler beim Verarbeiten eines Override-Termins ('{summary_str}'): {e}",
+                f"Fehler beim Verarbeiten von Termin Nr. {termin_nummern.get(id(override_component), '?')} "
+                f"(geänderter Einzeltermin, {type(e).__name__})",
                 file=sys.stderr,
             )
 
