@@ -1,0 +1,4 @@
+__pycache__/
+*.pyc
+/public/
+/safe_fetch.sh
