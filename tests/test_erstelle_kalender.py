@@ -555,7 +555,7 @@ class Regression(KalenderTestBasis):
             "Dienstag": [("Ganztägig", "Küchendienst Inventur")],
         })
 
-    def test_logo_eingebettet_ohne_fremdes_cdn(self):
+    def test_logo_eingebettet_und_auto_refresh(self):
         stderr = io.StringIO()
         with tempfile.TemporaryDirectory() as tmp:
             alt = os.getcwd()
@@ -570,6 +570,8 @@ class Regression(KalenderTestBasis):
                 os.chdir(alt)
         self.assertIn('<img src="data:image/svg+xml;base64,', seite)
         self.assertNotIn("cdn.riverty.design", seite)
+        # Seite lädt sich wie die Snapshot-Seiten alle 30 Minuten selbst neu
+        self.assertEqual(seite.count('<meta http-equiv="refresh" content="1800">'), 1)
 
     def test_titel_wird_html_escaped(self):
         tage, _ = erzeuge(ics(

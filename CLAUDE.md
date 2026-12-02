@@ -68,6 +68,8 @@ Secrets: `PHANTOMJS_URL_470`, `PHANTOMJS_URL_166`, `PHANTOMJS_URL_287`, `ICS_CAL
   veröffentlichte Seite komplett online. Snapshot nicht ladbar
   → altes Bild bleibt (`::warning::`). Pages-Deploy wird bei Fehler nach 60 s einmal wiederholt.
 - Am Wochenende zeigt der Kalender die vergangene Woche (bisher so akzeptiert).
+- Alle Seiten (Snapshots und Kalender) laden sich per `<meta http-equiv="refresh" content="1800">` alle
+  30 Minuten selbst neu, unabhängig davon, ob EasySignage neu lädt.
 
 ## Bekanntes Problem: unregelmäßige Läufe
 
@@ -103,5 +105,5 @@ byte-identisch bleiben.
 ## Offene Punkte aus dem Audit (Dezember 2026, niedrige Priorität)
 
 - Snapshot-Prüfung nur über Dateityp und Größe ≥ 20 KB: Eine als PNG gerenderte Fehler- oder Login-Seite
-  würde das gute Bild ersetzen.
-- Kalenderseite hat kein Auto-Refresh. Unkritisch, solange EasySignage die Seite selbst neu lädt (prüfen).
+  würde das gute Bild ersetzen. Bleibt bewusst so (Entscheidung des Nutzers); die Snapshots werden später
+  ohnehin umgebaut.
