@@ -10,14 +10,16 @@ from __future__ import annotations
 
 import math
 
-SONNE = "#F7A21B"
-WOLKE = "#FFFFFF"
-WOLKE_HINTEN = "#AFC0D3"
-REGEN = "#6EC1FF"
-SCHNEE = "#FFFFFF"
-BLITZ = "#FFD43B"
-MOND = "#F4E3A1"
-NEBEL = "#C9D4E0"
+from .farben import AKTIV as _F
+
+SONNE = _F.sonne
+WOLKE = _F.wolke
+WOLKE_HINTEN = _F.wolke_hinten
+REGEN = _F.regen
+SCHNEE = _F.schnee
+BLITZ = _F.blitz
+MOND = _F.mond
+NEBEL = _F.nebel
 
 # Wolke: unten flach von x=30 bis 72, Gesamtbreite etwa 14–87, Höhe etwa 30–80
 _WOLKE_PFAD = "M30 80H72A15 15 0 0 0 74 50.2A22 22 0 1 0 32 46A17 17 0 0 0 30 80Z"

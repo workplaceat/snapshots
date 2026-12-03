@@ -46,18 +46,18 @@ def tag_spalte(t: Tag, heute, symbol_px: int) -> str:
 
 
 # CSS für stunden_spalte() und tag_spalte(); Breiten setzt die jeweilige Seite
-CSS = """
-.std, .tag { display: flex; flex-direction: column; align-items: center; margin: 0 10px; }
-.std-zeit { font-size: 34px; font-weight: 700; }
-.std-sym { margin: 10px 0 6px; }
-.std-temp { font-size: 52px; font-weight: 700; }
-.std-regen { font-size: 26px; margin-top: 8px; white-space: nowrap; }
-.tag .balken { width: 100%; font-size: 40px; height: 62px; line-height: 62px; }
-.tag-datum { font-size: 26px; font-weight: 400; color: #B8C6D6; margin-left: 6px; }
-.tag-sym { margin: 18px 0 8px; }
-.tag-temp { white-space: nowrap; }
-.tag-temp .tmin { font-size: 36px; margin-right: 24px; }
-.tag-temp .tmax { font-size: 54px; font-weight: 700; }
-.tag-regen { font-size: 26px; margin-top: 12px; white-space: nowrap; }
-.std-regen svg, .tag-regen svg { vertical-align: -3px; margin-right: 6px; }
+CSS = f"""
+.std, .tag {{ display: flex; flex-direction: column; align-items: center; margin: 0 10px; }}
+.std-zeit {{ font-size: 34px; font-weight: 700; }}
+.std-sym {{ margin: 10px 0 6px; }}
+.std-temp {{ font-size: 52px; font-weight: 700; }}
+.std-regen {{ font-size: 26px; margin-top: 8px; white-space: nowrap; }}
+.tag .balken {{ width: 100%; font-size: 40px; height: 62px; line-height: 62px; }}
+.tag-datum {{ font-size: 26px; font-weight: 400; color: {layout.F.kopf_titel}; margin-left: 6px; }}
+.tag-sym {{ margin: 18px 0 8px; }}
+.tag-temp {{ white-space: nowrap; }}
+.tag-temp .tmin {{ font-size: 36px; margin-right: 24px; }}
+.tag-temp .tmax {{ font-size: 54px; font-weight: 700; }}
+.tag-regen {{ font-size: 26px; margin-top: 12px; white-space: nowrap; }}
+.std-regen svg, .tag-regen svg {{ vertical-align: -3px; margin-right: 6px; }}
 """

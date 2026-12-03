@@ -30,7 +30,7 @@ sys.path.insert(0, str(WORKFLOWS))
 
 import erstelle_wetter  # noqa: E402
 from wetter import format as fmt  # noqa: E402
-from wetter import layout, modell, symbole, wettercodes  # noqa: E402
+from wetter import farben, layout, modell, symbole, wettercodes  # noqa: E402
 from wetter.quellen import abruf, geosphere, metno  # noqa: E402
 from wetter.seiten import SEITEN  # noqa: E402
 
@@ -316,6 +316,24 @@ class SeitenTest(unittest.TestCase):
         self.assertEqual(code, 3)
         self.assertIn("RuntimeError", err)
         self.assertNotIn("geheim", err)
+
+
+class FarbenTest(unittest.TestCase):
+    """Firmenfarben: Kopfzeile in Vanguard wie beim Kalender, Fläche und Symbole aus dem aktiven Schema."""
+
+    def test_seiten_in_firmenfarben(self):
+        w = wetter()
+        for name, modul in SEITEN.items():
+            seite = modul.html(w)
+            self.assertIn(f"background: {farben.VANGUARD}", seite, name)
+            self.assertIn(f"background: {farben.AKTIV.hintergrund}", seite, name)
+            self.assertNotIn("#2C4159", seite, name)  # alte Widget-Farbe
+
+    def test_schemata_vollstaendig(self):
+        for schema in (farben.HELL, farben.DUNKEL):
+            for wert in vars(schema).values():
+                self.assertRegex(wert, r"^(#[0-9A-Fa-f]{6}|rgba\(.+\))$")
+        self.assertIn(farben.AKTIV, (farben.HELL, farben.DUNKEL))
 
 
 class AbrufTest(unittest.TestCase):

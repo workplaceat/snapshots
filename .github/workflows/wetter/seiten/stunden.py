@@ -19,9 +19,9 @@ CSS = teile.CSS + f"""
 .stunden {{ display: flex; justify-content: center; padding-top: 90px; }}
 .stunden .std {{ width: 138px; margin: 0 7px; }}
 .std-balken {{ height: {BALKEN_HOEHE}px; width: 64px; margin-top: 18px; position: relative;
-  background: rgba(255,255,255,.07); }}
+  background: {layout.F.leer}; }}
 .std-balken .fuell {{ position: absolute; left: 0; right: 0; bottom: 0; background: {layout.REGEN}; }}
-.std.neuer-tag {{ border-left: 2px dashed rgba(255,255,255,.35); padding-left: 8px; }}
+.std.neuer-tag {{ border-left: 2px dashed {layout.F.trenner}; padding-left: 8px; }}
 .std-tag {{ font-size: 22px; height: 28px; }}
 """
 
