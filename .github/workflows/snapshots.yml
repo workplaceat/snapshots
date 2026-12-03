@@ -19,20 +19,29 @@ concurrency:
 jobs:
   # Eigener Job, damit Chrome (ohne Sandbox, führt den Code der Quellseiten aus) nie im selben Job läuft wie
   # der Deploy: Hier gibt es keine Deploy-Rechte, kein anderes Secret und nichts, was später veröffentlicht
-  # würde, außer den fertig geprüften Bildern. Der Job lässt den Lauf nie scheitern (siehe Schritt R4).
+  # würde, außer den fertig geprüften Bildern. Der Render-Schritt scheitert nie (siehe R4). Scheitert ein
+  # anderer Schritt (etwa der Checkout oder ein Zeitlimit), läuft der Build-Job trotzdem und veröffentlicht;
+  # GitHub zeigt den Lauf dann aber als fehlgeschlagen an.
   rendern:
     name: Snapshots rendern
     runs-on: ubuntu-latest   # mit vorinstalliertem Google Chrome
-    timeout-minutes: 10
+    # Jeder Schritt hat ein eigenes Zeitlimit, zusammen weniger als das Limit des Jobs. Ein Schritt-Limit endet
+    # als Fehlschlag, und nach einem gescheiterten Render-Job läuft der Build-Job weiter. Ob er das auch täte,
+    # wenn der Job selbst in sein Limit liefe, ist nicht dokumentiert – in den eigenen Schritten kommt es so
+    # nicht dazu (für „Set up job“ und „Complete job“ gibt es kein eigenes Limit; ob die Nacharbeiten der
+    # Actions das Limit ihres Schritts erben, ist nicht dokumentiert).
+    timeout-minutes: 20
 
     steps:
       - name: R1. Repository auschecken
+        timeout-minutes: 3
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Kein Zugangstoken im Arbeitsverzeichnis: Der Browser führt den Code der Quellseiten aus.
           persist-credentials: false
 
       - name: R2. Python-Umgebung einrichten
+        timeout-minutes: 3
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.11'
@@ -40,6 +49,7 @@ jobs:
       - name: R3. Playwright installieren
         # Nur Playwright und seine Abhängigkeit (feste Versionen aus requirements.txt). Scheitert das, rendert
         # Schritt R4 nichts (Warnung „Playwright ist nicht verfügbar“), und die Bilder kommen vom Dienst.
+        timeout-minutes: 3
         shell: bash
         run: |
           set -uo pipefail
@@ -55,7 +65,9 @@ jobs:
         # stehen nur diesem einen Schritt zur Verfügung und erscheinen nie im Log.
         # Der Schritt lässt den Lauf nie scheitern: Fehlt danach das Bild einer Seite, nimmt
         # safe_fetch.sh im Build-Job (Schritte 7–9) den Screenshot-Dienst als Ersatz (er bleibt dafür
-        # dauerhaft bestehen).
+        # dauerhaft bestehen). Das Skript endet durch „timeout 300“ unten von selbst; das Limit des Schritts
+        # greift deshalb nie und steht nur da, damit jeder Schritt eines hat.
+        timeout-minutes: 6
         shell: bash
         env:
           SNAPSHOT_URL_470: ${{ secrets.SNAPSHOT_URL_470 }}
@@ -77,6 +89,7 @@ jobs:
       - name: R5. Bilder an den Build-Job weitergeben
         # Nur die fertig geprüften PNGs (im Fehlerfall gibt es keine Datei). Artefakte eines öffentlichen Repos
         # kann jeder angemeldete Nutzer laden: hier also nie Logs, Seiteninhalte oder Fehlerbilder.
+        timeout-minutes: 3
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: snapshots-bilder
@@ -152,7 +165,9 @@ jobs:
       - name: 6. Selbst gerenderte Bilder übernehmen
         # Aus dem Job „rendern“ (nur Bilder, die das Skript geprüft hat). Fehlt das Artefakt, weil keine Seite
         # gerendert wurde oder der Job scheiterte, nehmen die Schritte 7–9 von selbst den Screenshot-Dienst.
+        # Das gilt auch, wenn der Download hängt: Nach dem Zeitlimit geht es ohne die Bilder weiter.
         continue-on-error: true
+        timeout-minutes: 3
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: snapshots-bilder

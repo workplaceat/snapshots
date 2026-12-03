@@ -33,6 +33,10 @@ def _chunk(typ: bytes, daten: bytes) -> bytes:
     return struct.pack(">I", len(daten)) + typ + daten + struct.pack(">I", zlib.crc32(typ + daten))
 
 
+# So endet jedes vollständige PNG (Abschnitt IEND). safe_fetch.sh übernimmt ein Bild nur mit diesem Ende.
+PNG_ENDE = _chunk(b"IEND", b"")
+
+
 def png_aus_zeilen(breite: int, zeilen: list[bytes], stufe: int = 6) -> bytes:
     """RGB-PNG aus fertigen Pixelzeilen (je breite*3 Bytes). stufe: Kompression (0 = keine, große Datei)."""
     roh = b"".join(b"\x00" + z for z in zeilen)
@@ -40,7 +44,7 @@ def png_aus_zeilen(breite: int, zeilen: list[bytes], stufe: int = 6) -> bytes:
         b"\x89PNG\r\n\x1a\n"
         + _chunk(b"IHDR", struct.pack(">IIBBBBB", breite, len(zeilen), 8, 2, 0, 0, 0))
         + _chunk(b"IDAT", zlib.compress(roh, stufe))
-        + _chunk(b"IEND", b"")
+        + PNG_ENDE
     )
 
 

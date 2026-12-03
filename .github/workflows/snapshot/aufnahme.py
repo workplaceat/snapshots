@@ -3,8 +3,9 @@
 Aufnahme: eine Seite laden, auf den fertigen Beitrag warten, fotografieren.
 
 Übernommen wird ein Bild nur, wenn wirklich der Beitrag gerendert wurde: keine Fehlerseite, keine
-Umleitung, keine Bot-Abfrage, keine gescheiterten Bilder oder Schriften. Alles andere endet in einem
-Fehlschlag mit festem Kurzcode; im Fehlerfall wird weder Bild noch Seiteninhalt gespeichert.
+Umleitung, keine Bot-Abfrage, keine gescheiterte Anfrage nach einem Bild oder einer Schrift (was dabei
+nicht auffällt, steht in netz.py). Alles andere endet in einem Fehlschlag mit festem Kurzcode; im
+Fehlerfall wird weder Bild noch Seiteninhalt gespeichert.
 
 seite_aufnehmen() ist der Ablauf, die Funktionen davor sind seine Schritte.
 """

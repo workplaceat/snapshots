@@ -6,8 +6,8 @@ Tests für den Workflow-Schritt „5b. Wetterseiten erstellen“ in snapshots.ym
 Das Skript läuft so, wie der Workflow es aufruft, in einem Arbeitsverzeichnis, in dem der
 Abruf bei GeoSphere immer scheitert.
 Ein lokaler HTTP-Server spielt die veröffentlichte Seite (BASE_URL). Geprüft wird
-das Fehlerverhalten: veröffentlichten Stand übernehmen, Platzhalter nur beim
-Erstlauf (404), sonst Abbruch. Benötigt bash und curl.
+das Fehlerverhalten: veröffentlichten Stand übernehmen (nur vollständig angekommen),
+Platzhalter nur beim Erstlauf (404), sonst Abbruch. Benötigt bash und curl.
 """
 
 from __future__ import annotations
@@ -41,10 +41,25 @@ def schritt_aus_workflow() -> list[str]:
 
 class _Handler(http.server.SimpleHTTPRequestHandler):
     fehler: set[str] = set()
+    halb: dict[str, int] = {}   # Pfadteil → wie oft die Übertragung dort noch mittendrin abbricht
+    abrufe: list[str] = []      # alle angefragten Pfade
 
     def do_GET(self):  # noqa: N802
+        _Handler.abrufe.append(self.path)
         if any(f in self.path for f in self.fehler):
             self.send_error(500)
+            return
+        teil = next((t for t, rest in self.halb.items() if t in self.path and rest > 0), None)
+        if teil:
+            # Die Übertragung bricht mittendrin ab: Status 200 und die volle Länge im Kopf, dann nur die
+            # halbe Seite.
+            _Handler.halb[teil] -= 1
+            inhalt = Path(self.translate_path(self.path)).read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(inhalt)))
+            self.end_headers()
+            self.wfile.write(inhalt[:len(inhalt) // 2])
             return
         super().do_GET()
 
@@ -68,7 +83,7 @@ class WetterSchrittTest(unittest.TestCase):
         # "Veröffentlichte Seite"
         self.web = tmp / "web"
         (self.web / "base").mkdir(parents=True)
-        _Handler.fehler = set()
+        _Handler.fehler, _Handler.halb, _Handler.abrufe = set(), {}, []
         handler = functools.partial(_Handler, directory=str(self.web))
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -133,6 +148,40 @@ class WetterSchrittTest(unittest.TestCase):
         r = self.ausfuehren()
         self.assertEqual(r.returncode, 1)
         self.assertIn("::error::", r.stdout)
+
+    # ---- die veröffentlichte Seite kommt nur zum Teil an ----
+
+    def lange_seiten_veroeffentlichen(self) -> str:
+        """Alle Seiten so lang, dass auch die erste Hälfte das Merkmal einer Wetterseite trägt."""
+        for name in SEITEN:
+            self.veroeffentlichen(name, GUELTIG.format(name=name) + "<!-- " + "x" * 2000 + " -->")
+        woche = (self.web / "base" / "wetter" / "woche" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('class="wetter"', woche[:len(woche) // 2])
+        return woche
+
+    def abrufe(self, name: str) -> int:
+        return sum(1 for pfad in _Handler.abrufe if f"/wetter/{name}/" in pfad)
+
+    def test_abgebrochene_uebertragung_wird_wiederholt(self):
+        # Bricht die Übertragung ab, meldet curl trotzdem den Status 200. Die halbe Seite darf nicht als
+        # „vorheriger Stand“ wieder veröffentlicht werden: Der nächste Versuch holt die ganze.
+        woche = self.lange_seiten_veroeffentlichen()
+        _Handler.halb = {"/wetter/woche/": 1}
+        r = self.ausfuehren()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.seite("woche"), woche)
+        self.assertEqual(self.abrufe("woche"), 2)
+
+    def test_dauerhaft_abgebrochene_uebertragung_bricht_ab(self):
+        # Wie bei einem Serverfehler: lieber kein Deploy als eine halbe Seite auf dem TV
+        self.lange_seiten_veroeffentlichen()
+        _Handler.halb = {"/wetter/woche/": 99}
+        r = self.ausfuehren()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("::error::Wetterseite woche", r.stdout)
+        self.assertFalse((self.arbeit / "public" / "wetter" / "woche" / "index.html").exists())
+        self.assertFalse((self.arbeit / "public" / "wetter" / ".alt.html").exists())
+        self.assertEqual(self.abrufe("woche"), 3)
 
 
 if __name__ == "__main__":

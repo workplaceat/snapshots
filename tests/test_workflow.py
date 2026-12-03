@@ -100,7 +100,8 @@ class WorkflowSchritt(unittest.TestCase):
 
     def test_aufruf_des_skripts(self):
         _, _, argumente = self.schritt(0)
-        self.assertIn("python", argumente)
+        # Das Zeitlimit: Ein hängendes Skript endet nach 300 s (und 15 s später endgültig), nicht erst mit dem Job
+        self.assertEqual(argumente[:3], ["--kill-after=15", "300", "python"])
         self.assertIn(".github/workflows/erstelle_snapshot.py", argumente)
         ziel = argumente[argumente.index("--ziel") + 1]
         self.assertTrue(ziel.endswith("/tmp/snapshots"), ziel)
@@ -213,6 +214,26 @@ class WorkflowSchritt(unittest.TestCase):
         am_render_schritt = sorted(name for name, orte in gefunden.items() if RENDER_SCHRITT in orte)
         self.assertEqual(am_render_schritt, sorted(f"SNAPSHOT_URL_{kennung[:3]}" for kennung in KENNUNGEN))
 
+    def test_jedes_secret_kommt_unter_dem_namen_an_den_der_schritt_liest(self):
+        # Ein vertippter Name ließe keinen Lauf scheitern: Der Kalender bliebe (mit Warnung) auf dem
+        # veröffentlichten Stand stehen, der Vergleich mit dem Dienst entfiele ohne jede Meldung, und dass der
+        # Dienst als Ersatz fehlt, fiele erst auf, wenn er gebraucht wird (eine leere Adresse heißt für
+        # safe_fetch.sh „kein Dienst“).
+        text = WORKFLOW.read_text(encoding="utf-8")
+        erwartet = {"ICS_URL": "ICS_CALENDAR_URL"}
+        for kennung in KENNUNGEN:
+            erwartet[f"URL_{kennung[:3]}"] = f"PHANTOMJS_URL_{kennung[:3]}"
+            erwartet[f"SNAPSHOT_URL_{kennung[:3]}"] = f"SNAPSHOT_URL_{kennung[:3]}"
+        zuweisungen = dict(re.findall(r"^\s+([A-Za-z0-9_]+): \$\{\{ secrets\.([A-Za-z0-9_]+) \}\}\s*$", text, flags=re.M))
+        self.assertEqual(zuweisungen, erwartet)
+        self.assertEqual(len(re.findall(r"\bsecrets\b", text)), len(erwartet))
+        # Den Namen ICS_URL liest das Kalender-Skript; die Namen URL_… und SNAPSHOT_URL_… prüfen
+        # test_snapshot_schritte_nehmen_das_gerenderte_bild und test_aufruf_des_skripts an den Aufrufen.
+        dateien = [WORKFLOW.parent / "erstelle_kalender.py", *sorted((WORKFLOW.parent / "kalender").glob("*.py"))]
+        kalender = "".join(d.read_text(encoding="utf-8") for d in dateien)
+        self.assertTrue(re.search(r"""(getenv\(|environ\.get\(|environ\[)["']ICS_URL["']""", kalender),
+                        "das Kalender-Skript liest ICS_URL nicht mehr")
+
     def test_kein_anderer_workflow_bekommt_ein_secret(self):
         # Die Prüfung oben gilt nur für snapshots.yml. Ein zweiter Workflow mit den Adressen (etwa ein
         # vergessener Probelauf) fiele ihr nicht auf – deshalb darf kein anderer überhaupt ein Secret nennen.
@@ -265,6 +286,12 @@ def job_text(name: str) -> str:
     return "\n".join(zeilen[start:ende])
 
 
+def schritte(job: str) -> dict[str, str]:
+    """Die Schritte eines Jobs in snapshots.yml: Name → Text des Schritts (bis zum nächsten Schritt)."""
+    teile = re.split(r"^      - name: ", job_text(job), flags=re.M)[1:]
+    return {teil.splitlines()[0].strip(): teil for teil in teile}
+
+
 class Jobs(unittest.TestCase):
     """
     Chrome läuft ohne Sandbox und führt den Code der Quellseiten aus. Deshalb rendert ein eigener Job ohne
@@ -292,13 +319,58 @@ class Jobs(unittest.TestCase):
         build = job_text("build-and-publish")
         self.assertIn("    needs: rendern", build)
         self.assertIn("    if: ${{ !cancelled() }}", build)
-        self.assertRegex(job_text("rendern"), r"timeout-minutes: \d+")
-        # Der Download darf scheitern (kein Bild gerendert); dann nimmt safe_fetch.sh den Dienst
-        download = build[build.index("uses: actions/download-artifact@") - 400:]
-        download = download[:download.index("- name: 7.")]
-        self.assertIn("continue-on-error: true", download)
+        # Der Download darf scheitern (kein Bild gerendert); dann nimmt safe_fetch.sh den Dienst. Auch ein
+        # hängender Download hält den Lauf nicht auf: Nach dem Zeitlimit des Schritts geht es ohne Bilder weiter.
+        download = schritte("build-and-publish")["6. Selbst gerenderte Bilder übernehmen"]
+        self.assertIn("uses: actions/download-artifact@", download)
+        self.assertIn("\n        continue-on-error: true\n", download)
+        self.assertRegex(download, r"\n        timeout-minutes: [1-5]\n")
         self.assertIn("name: snapshots-bilder", download)
         self.assertIn("path: ${{ runner.temp }}/snapshots\n", download + "\n")
+
+    def test_nur_download_und_erster_deploy_duerfen_scheitern(self):
+        # Kalender, Wetterseiten und Snapshots brechen den Lauf bewusst ab, wenn weder ein neuer noch der
+        # veröffentlichte Stand zu haben ist: Ein Deploy ohne sie ersetzte die Seite auf dem TV durch einen 404
+        # oder ein gutes Bild durch den Platzhalter. Ein „continue-on-error“ an einem dieser Schritte oder an
+        # einem Job höbe das stillschweigend auf. Scheitern dürfen nur der Download der Bilder (dann springt
+        # der Dienst ein) und der erste Deploy (Schritt 14 wiederholt ihn).
+        duerfen = [name for job in ("rendern", "build-and-publish")
+                   for name, text in schritte(job).items() if "continue-on-error" in re.sub(r"#.*", "", text)]
+        self.assertEqual(duerfen, ["6. Selbst gerenderte Bilder übernehmen", "12. Auf GitHub Pages deployen"])
+        ohne_kommentare = re.sub(r"#.*", "", WORKFLOW.read_text(encoding="utf-8"))
+        self.assertEqual(ohne_kommentare.count("continue-on-error"), len(duerfen))
+        wiederholung = schritte("build-and-publish")["14. Deploy wiederholen"]
+        self.assertIn("\n        if: steps.deployment.outcome == 'failure'\n", wiederholung)
+        self.assertIn("uses: actions/deploy-pages@", wiederholung)
+
+    def test_jeder_schritt_im_render_job_hat_ein_zeitlimit(self):
+        # Nach einem gescheiterten Render-Job läuft der Build-Job weiter (if: !cancelled()). Ob er das auch täte,
+        # wenn der Render-Job selbst in sein Zeitlimit liefe, ist nicht dokumentiert. Deshalb hat jeder Schritt
+        # ein eigenes Limit (dann scheitert nur der Schritt), und zusammen bleiben sie unter dem Limit des Jobs.
+        kopf = job_text("rendern").partition("\n    steps:\n")[0]
+        job_limit = re.findall(r"^    timeout-minutes: (\d+)$", kopf, flags=re.M)
+        self.assertEqual(len(job_limit), 1)
+        limits = {}
+        for name, text in schritte("rendern").items():
+            gefunden = re.findall(r"^        timeout-minutes: ([1-9]\d*)$", text, flags=re.M)
+            self.assertEqual(len(gefunden), 1, f"{name}: genau ein Zeitlimit erwartet")
+            limits[name] = int(gefunden[0])
+        self.assertEqual(len(limits), 5, "neuer Schritt im Job „rendern“? Dann die Zahl hier bewusst anpassen")
+        # schritte() kennt nur Schritte mit Namen: Einer ohne Namen entginge der Prüfung oben
+        rumpf = job_text("rendern").partition("\n    steps:\n")[2]
+        self.assertEqual(len(re.findall(r"^      -(?: |$)", rumpf, flags=re.M)), len(limits),
+                         "im Job „rendern“ hat ein Schritt keinen Namen")
+        self.assertLess(sum(limits.values()), int(job_limit[0]))
+        # Der Render-Schritt endet durch „timeout --kill-after=15 300“ von selbst, bevor sein Limit greift
+        self.assertGreater(limits[RENDER_SCHRITT] * 60, 300 + 15)
+
+    def test_kein_workflow_nutzt_einen_cache(self):
+        # Einen Cache darf jeder Job schreiben, auch der Render-Job, in dem Chrome den Code der Quellseiten
+        # ausführt. Läse ihn später der Build-Job (mit Deploy-Rechten) oder ein anderer Workflow, wäre die
+        # Trennung der Jobs umgangen. Deshalb gibt es in keinem Workflow einen Cache.
+        for datei in sorted(WORKFLOW.parent.glob("*.y*ml")):
+            ohne_kommentare = re.sub(r"#.*", "", datei.read_text(encoding="utf-8"))
+            self.assertNotRegex(ohne_kommentare, r"(?i)cache", f"{datei.name} nutzt einen Cache")
 
     def test_weitergegeben_werden_nur_die_bilder(self):
         # Artefakte eines öffentlichen Repos kann jeder angemeldete Nutzer laden
