@@ -19,6 +19,7 @@ CSS = """
 .j-temp { width: 600px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .j-gefuehlt { font-size: 46px; font-weight: 700; }
 .j-wert { font-size: 230px; font-weight: 700; line-height: 1; margin: 24px 0 30px; }
+.j-wert.lang { font-size: 180px; }  /* „°C“ soll nicht an die Tagesspalten stoßen */
 .j-wert .einheit { font-size: 90px; vertical-align: top; position: relative; top: 26px; margin-left: 6px; }
 .j-details { font-size: 34px; line-height: 1.5; text-align: center; }
 .j-tage { flex: 1; display: flex; flex-direction: column; justify-content: center; }
@@ -37,12 +38,15 @@ CSS = """
 def _details(w: Wetter) -> str:
     a = w.aktuell
     heute = w.tage_ab_heute(1)[0]
-    zeilen = [f"Wind {fmt.km_h(a.wind)} · Böen {fmt.km_h(a.boeen)}"]
+    zeilen = []
+    wind = [f"{name} {fmt.km_h(wert)}" for name, wert in (("Wind", a.wind), ("Böen", a.boeen)) if wert is not None]
+    if wind:
+        zeilen.append(" · ".join(wind))
     if a.feuchte is not None:
         zeilen.append(f"Luftfeuchte {fmt.prozent(a.feuchte)}")
     zeilen.append(f"Niederschlag heute {fmt.millimeter(heute.niederschlag)}")
     if not a.gemessen:
-        zeilen.append("Messstation ausgefallen – Werte der Vorhersage")
+        zeilen += ["Messstation ausgefallen:", "Werte aus der Vorhersage"]
     return "<br>".join(zeilen)
 
 
@@ -70,7 +74,8 @@ def html(w: Wetter) -> str:
         "</div>"
         '<div class="j-temp">'
         f'<div class="j-gefuehlt">{gefuehlt}</div>'
-        f'<div class="j-wert">{fmt.ganzzahl(a.temperatur)}<span class="einheit">°C</span></div>'
+        f'<div class="{teile.wert_klasse("j-wert", a.temperatur)}">{fmt.ganzzahl(a.temperatur)}'
+        '<span class="einheit">°C</span></div>'
         f'<div class="j-details gedaempft">{_details(w)}</div>'
         "</div>"
         f'<div class="j-tage">{tage_html}</div>'

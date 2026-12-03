@@ -130,7 +130,11 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
   Inline-SVG); feste 1920×1080. Kopf zeigt „Stand hh:mm Uhr“ (Zeit der Messung), damit Veraltetes auffällt.
 - Grenzen: GeoSphere 240 Anfragen/h (ein Lauf braucht zwei), MET Norway 20/s (ein Lauf braucht eine).
 - Die APIs sind aus Cloud-Sessions nicht erreichbar (Proxy); Beispieldaten in `tests/daten/wien-2026-12-03/`.
-- Tests: `tests/test_wetter.py`, `tests/test_wetter_workflow.py` (Bash-Teil von Schritt 5b gegen lokalen Server).
+- Tests: `tests/test_wetter.py`, `tests/test_wetter_workflow.py` (Bash-Teil von Schritt 5b gegen lokalen Server),
+  `tests/test_wetterlagen.py`: jede Seite mit jeder Wetterlage aus `tests/wetterlagen.py` (alle 32 Codes, Nacht,
+  Hitze/Kälte, Starkregen, Station/Wind/MET ausgefallen). Vorschau zum Ansehen im Browser:
+  `python tests/wetterlagen.py ZIEL` (schreibt `ZIEL/<wetterlage>/<seite>.html`). Nach Layout-Änderungen die
+  Vorschau im Browser auf Überlauf prüfen (dreistellige Temperaturen, längster Text „Schweres Gewitter mit Schneeregen“).
 
 ## Testen
 

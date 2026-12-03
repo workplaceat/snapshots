@@ -15,6 +15,10 @@ MINUS = "−"  # echtes Minuszeichen, gleich breit wie das Plus, besser lesbar a
 STRICH = "–"      # für fehlende Werte
 
 
+# Mengen darunter werden als „0 mm“ angezeigt
+KEIN_NIEDERSCHLAG = 0.05
+
+
 def runden(wert: float) -> int:
     """Kaufmännisch runden (0,5 von null weg), ohne „−0“."""
     r = int(math.floor(abs(wert) + 0.5))
@@ -45,7 +49,7 @@ def millimeter(wert: Optional[float]) -> str:
     """0,4 mm / 12 mm (unter 10 mm eine Nachkommastelle)"""
     if wert is None:
         return STRICH
-    if wert < 0.05:
+    if wert < KEIN_NIEDERSCHLAG:
         return "0 mm"
     if wert < 10:
         return f"{wert:.1f}".replace(".", ",") + " mm"

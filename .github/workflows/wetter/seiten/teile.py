@@ -13,6 +13,11 @@ def niederschlag(menge: float | None, tropfen_px: int) -> str:
 
 
 
+def wert_klasse(basis: str, temperatur: float | None) -> str:
+    """CSS-Klasse für die große Temperatur; dreistellig (z. B. „−24“) zusätzlich „lang“ (kleinere Schrift)."""
+    return f"{basis} lang" if len(fmt.ganzzahl(temperatur)) >= 3 else basis
+
+
 def tag_symbol(tag: Tag, groesse: int) -> str:
     return symbole.svg(wettercodes.symbol(tag.code), groesse, layout.HINTERGRUND)
 

@@ -57,8 +57,8 @@ def _mond(cx: float, cy: float, r: float) -> str:
     )
 
 
-def _tropfen(anzahl: int, farbe: str = REGEN, y: float = 78) -> str:
-    xs = {2: (40, 58), 3: (34, 50, 66), 4: (30, 44, 58, 72)}[anzahl]
+def _tropfen(anzahl: int, farbe: str = REGEN, y: float = 78, xs: tuple[float, ...] = ()) -> str:
+    xs = xs or {2: (40, 58), 3: (34, 50, 66), 4: (30, 44, 58, 72)}[anzahl]
     return "".join(
         f'<line x1="{x}" y1="{y}" x2="{x - 5}" y2="{y + 13}" stroke="{farbe}" stroke-linecap="round" '
         f'vector-effect="non-scaling-stroke"/>'
@@ -97,6 +97,11 @@ def _blitz() -> str:
     )
 
 
+def _himmel(art: str) -> str:
+    """Sonne (bei Tag) oder Mond (bei Nacht) hinter einer Schauerwolke."""
+    return _mond(30, 27, 13) if art.endswith("_nacht") else _sonne(30, 26, 12)
+
+
 def _inhalt(art: str, hg: str) -> str:
     """Zeichnung je Symbol-Art (hg = Hintergrundfarbe, damit Wolken Sonne/Mond verdecken)."""
     oben = -12  # Wolke nach oben, wenn darunter Niederschlag gezeichnet wird
@@ -120,20 +125,33 @@ def _inhalt(art: str, hg: str) -> str:
         return _wolke(hg, 0, oben) + _tropfen(3)
     if art == "starkregen":
         return _wolke(hg, 0, oben) + _tropfen(4)
-    if art == "schauer":
-        return _sonne(30, 26, 12) + _wolke(hg, 6, oben + 4, 0.92) + _tropfen(3)
+    if art in ("schauer", "schauer_nacht"):
+        return _himmel(art) + _wolke(hg, 6, oben + 4, 0.92) + _tropfen(3)
+    if art in ("schneeschauer", "schneeschauer_nacht"):
+        return _himmel(art) + _wolke(hg, 6, oben + 4, 0.92) + _flocken((34, 50, 66))
     if art == "schneeregen":
         return _wolke(hg, 0, oben) + _tropfen(2) + _flocke(66, 88)
+    if art == "schnee_leicht":
+        return _wolke(hg, 0, oben) + _flocken((40, 60))
     if art == "schnee":
         return _wolke(hg, 0, oben) + _flocken((32, 50, 68))
+    if art == "schnee_stark":
+        return _wolke(hg, 0, oben) + _flocken((26, 42, 58, 74))
+    # Gewitter: Blitz in der Mitte, Niederschlag links und rechts davon
     if art == "gewitter":
-        return _wolke(hg, 0, oben - 2) + _blitz()
+        return _wolke(hg, 0, oben - 2) + _blitz() + _tropfen(2, xs=(32, 76))
+    if art == "gewitter_schneeregen":
+        return _wolke(hg, 0, oben - 2) + _blitz() + _tropfen(1, xs=(32,)) + _flocke(76, 86)
+    if art == "gewitter_schnee":
+        return _wolke(hg, 0, oben - 2) + _blitz() + _flocke(30, 84) + _flocke(76, 86)
     return _wolke(hg)
 
 
 ARTEN = (
     "sonnig", "nacht", "heiter", "teilweise_bewoelkt", "nacht_wolke", "bedeckt", "nebel",
-    "niesel", "regen", "starkregen", "schauer", "schneeregen", "schnee", "gewitter",
+    "niesel", "regen", "starkregen", "schauer", "schauer_nacht", "schneeregen",
+    "schnee_leicht", "schnee", "schnee_stark", "schneeschauer", "schneeschauer_nacht",
+    "gewitter", "gewitter_schneeregen", "gewitter_schnee",
 )
 
 

@@ -35,31 +35,34 @@ CODES: dict[int, Wetterlage] = {
     11: _l("Schneeregen", "schneeregen"),
     12: _l("Schneeregen", "schneeregen"),
     13: _l("Schneeregen", "schneeregen"),
-    14: _l("Leichter Schneefall", "schnee"),
+    14: _l("Leichter Schneefall", "schnee_leicht"),
     15: _l("Schneefall", "schnee"),
-    16: _l("Starker Schneefall", "schnee"),
+    16: _l("Starker Schneefall", "schnee_stark"),
     17: _l("Regenschauer", "schauer"),
     18: _l("Regenschauer", "schauer"),
     19: _l("Starke Regenschauer", "starkregen"),
     20: _l("Schneeregenschauer", "schneeregen"),
     21: _l("Schneeregenschauer", "schneeregen"),
     22: _l("Schneeregenschauer", "schneeregen"),
-    23: _l("Schneeschauer", "schnee"),
-    24: _l("Schneeschauer", "schnee"),
-    25: _l("Starke Schneeschauer", "schnee"),
+    23: _l("Schneeschauer", "schneeschauer"),
+    24: _l("Schneeschauer", "schneeschauer"),
+    25: _l("Starke Schneeschauer", "schnee_stark"),
     26: _l("Gewitter", "gewitter"),
     27: _l("Gewitter", "gewitter"),
     28: _l("Schweres Gewitter", "gewitter"),
-    29: _l("Gewitter mit Schneeregen", "gewitter"),
-    30: _l("Schweres Gewitter mit Schneeregen", "gewitter"),
-    31: _l("Gewitter mit Schnee", "gewitter"),
-    32: _l("Schweres Gewitter mit Schnee", "gewitter"),
+    29: _l("Gewitter mit Schneeregen", "gewitter_schneeregen"),
+    30: _l("Schweres Gewitter mit Schneeregen", "gewitter_schneeregen"),
+    31: _l("Gewitter mit Schnee", "gewitter_schnee"),
+    32: _l("Schweres Gewitter mit Schnee", "gewitter_schnee"),
 }
 
 UNBEKANNT = Wetterlage("–", "–", "bedeckt")
 
 # Nachts wird die Sonne durch den Mond ersetzt
-_NACHT_SYMBOL = {"sonnig": "nacht", "heiter": "nacht_wolke", "teilweise_bewoelkt": "nacht_wolke"}
+_NACHT_SYMBOL = {
+    "sonnig": "nacht", "heiter": "nacht_wolke", "teilweise_bewoelkt": "nacht_wolke",
+    "schauer": "schauer_nacht", "schneeschauer": "schneeschauer_nacht",
+}
 
 
 def lage(code: int) -> Wetterlage:

@@ -28,6 +28,8 @@ CSS = teile.CSS + f"""
 
 def _spalte(s, heute, erster_neuer_tag: bool) -> str:
     menge = s.niederschlag or 0.0
+    if menge < fmt.KEIN_NIEDERSCHLAG:  # wird als „0 mm“ angezeigt → kein Balken
+        menge = 0.0
     hoehe = round(BALKEN_HOEHE * max(0.0, min(menge, VOLL_MM)) / VOLL_MM)
     tag = fmt.tagesname(s.zeit.date(), heute) if s.zeit.date() != heute and erster_neuer_tag else "&nbsp;"
     klasse = "std neuer-tag" if erster_neuer_tag and s.zeit.date() != heute else "std"
