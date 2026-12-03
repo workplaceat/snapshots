@@ -16,9 +16,10 @@ Ein Modul je Aufgabe (jeweils mit eigener Beschreibung am Dateianfang):
     browser         Chrome starten und nach einem Absturz neu starten
     ablauf          vom Aufruf bis zum Exit-Code
 
-Abhängigkeiten laufen nur in eine Richtung: ablauf → aufnahme/browser → netz/pruefungen/adresse →
-waechter → ausgabe/kurzcode/einstellungen. Playwright wird erst in ablauf.ausfuehren() geladen, nachdem
-Log und Umgebung abgeschottet sind. Beides prüft tests/test_snapshot_module.py (Klasse Aufbau).
+Abhängigkeiten laufen nur in eine Richtung: ablauf → aufnahme/browser →
+netz/pruefungen/adresse/abschottung → waechter → ausgabe/kurzcode/einstellungen. Playwright wird erst in
+ablauf.ausfuehren() geladen, nachdem Log und Umgebung abgeschottet sind. Beides prüft
+tests/test_snapshot_module.py (Klasse Aufbau).
 
 Geheimhaltung (Repo, Pages und Action-Logs sind öffentlich, die Adressen der Quellseiten nicht):
 

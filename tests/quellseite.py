@@ -24,7 +24,7 @@ import time
 import unittest
 from pathlib import Path
 
-from hilfen import png_aus_zeilen
+from hilfen import freier_geschlossener_port, png_aus_zeilen
 
 FOTO_FARBE = (200, 40, 40)     # oberer Streifen des Fotos (einfarbig, damit exakt prüfbar)
 BLOCK_FARBE = (10, 120, 200)   # Farbfläche im Textbereich – nur bei voller Deckkraft exakt
@@ -70,7 +70,7 @@ const basis = location.pathname.replace(/\\/$/, '');
 const laden = () => fetch(basis + '/daten').then(r => { if (!r.ok) throw new Error('daten'); return r.json(); }).then(d => {
   // Skript der Seite hängt in einer Endlosschleife: Die Seite antwortet dann auf nichts mehr
   if (d.blockiertNachMs) setTimeout(() => { for (;;) {} }, d.blockiertNachMs);
-  if (d.fremdesBild) { new Image().src = d.fremdesBild; }
+  if (d.weiteresBild) { new Image().src = d.weiteresBild; }
   if (d.leer) return;
   if (d.schriftKaputt) {
     // Eine Schrift für den Titel, deren Datei zwar ankommt, aber unbrauchbar ist
@@ -265,8 +265,11 @@ class Quellseite(http.server.BaseHTTPRequestHandler):
                 "schriftKaputt": modus == "schrift-kaputt",
                 "blockiertNachMs": 300 if modus == "blockiert" else 0,
                 # anderer Rechnername (localhost statt 127.0.0.1), dort gibt es die Datei nicht
-                "fremdesBild": f"http://localhost:{port}/GEHEIM/ok/gibt-es-nicht.png" if modus == "fremd404" else "",
+                "weiteresBild": f"http://localhost:{port}/GEHEIM/ok/gibt-es-nicht.png" if modus == "fremd404" else "",
             }
+            if modus == "bild-verweigert":
+                # derselbe Rechner, aber ein Port, auf dem niemand lauscht: Die Verbindung wird abgelehnt
+                daten["weiteresBild"] = f"http://127.0.0.1:{freier_geschlossener_port()}/GEHEIM/ok/foto.png"
             return self.senden(200, "application/json; charset=utf-8", json.dumps(daten).encode())
         if rest == "foto.png":
             if modus == "foto404":

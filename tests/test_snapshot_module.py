@@ -36,14 +36,35 @@ from snapshot.netz import Netz  # noqa: E402
 PAKET = WORKFLOWS / "snapshot"
 
 
+_STUMM = -1   # Dateinummer, auf die das Modul ausgabe während dieser Tests schreibt (siehe setUpModule)
+
+
+def setUpModule():
+    """
+    Kein Modultest schreibt ins echte Log: Was nicht über aufgefangen() gelesen wird, geht ins Leere.
+    Im Testlauf auf GitHub wäre eine Zeile „::add-mask::…“ sonst ein echtes Kommando an den Runner – die
+    Beispielwerte der Tests stünden im öffentlichen Protokoll (es sähe nach einer misslungenen Maskierung
+    aus) und würden dort von da an maskiert, auch in den Fehlertexten anderer Tests.
+    """
+    global _STUMM
+    _STUMM = os.open(os.devnull, os.O_WRONLY)
+    ausgabe.kanal_setzen(_STUMM)
+
+
+def tearDownModule():
+    ausgabe.kanal_setzen(1)
+    os.close(_STUMM)
+
+
 def aufgefangen(aktion) -> str:
     """Führt aktion() aus und liefert, was dabei über ausgabe.sag()/melde() ins Log geschrieben wurde."""
     lesen, schreiben = os.pipe()
+    vorher = ausgabe._kanal
     ausgabe.kanal_setzen(schreiben)
     try:
         aktion()
     finally:
-        ausgabe.kanal_setzen(1)
+        ausgabe.kanal_setzen(vorher)
         os.close(schreiben)
     with os.fdopen(lesen, "rb") as strom:
         return strom.read().decode("utf-8")
@@ -193,15 +214,44 @@ class Ausgabe(GeheimeWerteZuruecksetzen):
         self.assertEqual(text, "::add-mask::wert-mit-100%25\n")
         self.assertEqual(aufgefangen(lambda: ausgabe.sag("a mit leerzeichen b")), "a ‹verborgen› b\n")
 
+    def test_modultests_schreiben_nicht_ins_echte_log(self):
+        # siehe setUpModule(): Auf GitHub liest der Runner stdout und stderr des Testlaufs mit
+        aufgefangen(lambda: None)   # auch nach dem Auffangen geht nichts ins echte Log
+        with mock.patch.object(ausgabe, "IN_ACTIONS", True), mock.patch.object(os, "write", wraps=os.write) as schreibt:
+            ausgabe.verbergen("ein-beispielwert")
+            ausgabe.melde("warning", "nur ein Test")
+        self.assertEqual({aufruf.args[0] for aufruf in schreibt.call_args_list}, {_STUMM})
+        self.assertNotIn(_STUMM, (-1, 0, 1, 2))
+
 
 class Kurzcode(unittest.TestCase):
     def test_netzcode_nimmt_nur_den_code(self):
         text = "Page.goto: net::ERR_CONNECTION_REFUSED at https://beispiel.invalid/GEHEIM\nCall log: ..."
         self.assertEqual(kurzcode.netzcode(text), "ERR_CONNECTION_REFUSED")
+        self.assertEqual(kurzcode.netzcode("net::ERR_FAILED"), "ERR_FAILED")   # so meldet Chrome eine Anfrage
         self.assertIsNone(kurzcode.netzcode("Timeout 30000ms exceeded at https://beispiel.invalid/GEHEIM"))
         self.assertIsNone(kurzcode.netzcode("net::err_klein"))
         self.assertIsNone(kurzcode.netzcode(None))
         self.assertIsNone(kurzcode.netzcode(b"net::ERR_FAILED"))
+
+    def test_netzcode_liest_nichts_aus_der_adresse(self):
+        # Der Code steht am Anfang der Meldung, die Adresse der Seite weiter hinten. Sähe ein Stück der
+        # Adresse wie ein Code aus, stünde es sonst im Kurzcode – und damit im öffentlichen Log.
+        for text in (
+            'Page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to '
+            '"https://beispiel.invalid/GEHEIM/net::ERR_AUS_DER_ADRESSE/x", waiting until "load"\n',
+            'Page.goto: Download is starting\nCall log:\n  - navigating to '
+            '"https://beispiel.invalid/GEHEIM/x?y=net::ERR_AUS_DER_ADRESSE", waiting until "load"\n',
+            "Page.goto: Navigation to https://beispiel.invalid/net::ERR_AUS_DER_ADRESSE interrupted",
+            "Fehler bei https://beispiel.invalid/?x=net::ERR_AUS_DER_ADRESSE",
+            " net::ERR_NICHT_AM_ANFANG",
+            "https://beispiel.invalid/GEHEIM: net::ERR_NACH_EINER_ADRESSE",
+        ):
+            with self.subTest(text=text):
+                self.assertIsNone(kurzcode.netzcode(text))
+        # Der echte Code vorn zählt, auch wenn die Adresse dahinter wie ein zweiter aussieht
+        text = "Page.goto: net::ERR_ABORTED at https://beispiel.invalid/net::ERR_AUS_DER_ADRESSE"
+        self.assertEqual(kurzcode.netzcode(text), "ERR_ABORTED")
 
     def test_typname_ist_nur_der_typ(self):
         self.assertEqual(kurzcode.typname(ValueError("https://beispiel.invalid/GEHEIM")), "ValueError")
@@ -290,6 +340,26 @@ class NetzTest(unittest.TestCase):
                 with self.assertRaises(Fehlschlag) as fehler:
                     netz.pruefen()
                 self.assertEqual(fehler.exception.grund, erwartet)
+
+    def test_kopfzeilen_allein_machen_eine_antwort_nicht_zum_fehlschlag(self):
+        # Bewusst so (siehe „Bekannte Grenzen“ in CLAUDE.md): Eine Prüfung allein an den Kopfzeilen beanstandete
+        # auch, was die Seite gar nicht stört. Chrome erkennt ein Rasterbild (PNG, JPEG) am Inhalt, auch wenn der
+        # Server es als Text beschriftet; ein verborgener Platzhalter wie <img src="#"> fragt die Adresse der Seite selbst als Bild
+        # an und bekommt die Seite (Status 200, text/html); ein Zählpixel darf leer sein.
+        foto = f"{self.EIGEN}/foto.png"
+        for anfrage, status, kopf in (
+            (_Anfrage(foto), 200, {"content-type": "image/png", "content-length": "51234"}),
+            (_Anfrage(foto), 200, {}),
+            (_Anfrage(foto), 200, {"content-type": "text/plain"}),                 # echtes Bild, falsch beschriftet
+            (_Anfrage(self.EIGEN), 200, {"content-type": "text/html; charset=utf-8"}),             # Platzhalter
+            (_Anfrage(f"{self.EIGEN}/zaehler.gif"), 200, {"content-type": "image/gif", "content-length": "0"}),
+            (_Anfrage(foto), 302, {"content-type": "text/plain", "content-length": "0"}),   # Umleitung zum Bild
+            (_Anfrage(foto), 204, {}),
+        ):
+            with self.subTest(status=status, kopf=kopf):
+                netz = Netz("beispiel.invalid")
+                netz.antwort(_Antwort(anfrage, status, kopf))
+                netz.pruefen()
 
     def test_fehlerstatus_unwichtiger_anfragen_ist_kein_problem(self):
         self.netz.antwort(_Antwort(_Anfrage(f"{self.EIGEN}/zaehler", "ping"), 500))

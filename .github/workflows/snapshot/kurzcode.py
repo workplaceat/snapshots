@@ -26,13 +26,17 @@ def typname(exc: BaseException) -> str:
     return re.sub(r"[^A-Za-z0-9_]", "", type(exc).__name__) or "Fehler"
 
 
-_NETZCODE = re.compile(r"net::(ERR_[A-Z0-9_]{3,40})")
+# Der Code steht am Anfang der Meldung, bei Playwright hinter dem Namen des Aufrufs („Page.goto: “).
+_NETZCODE = re.compile(r"(?:[A-Za-z_.]+: )?net::(ERR_[A-Z0-9_]{3,40})")
 
 
 def netzcode(text: object) -> str | None:
     """
     Der Fehlercode von Chrome aus einem Fehlertext (z. B. ERR_CONNECTION_REFUSED) – nur dieses eine Wort
-    in festem Format, nie der übrige Text. None, wenn keiner enthalten ist.
+    in festem Format, nie der übrige Text. None, wenn die Meldung nicht mit einem Code beginnt.
+
+    Gelesen wird nur der Anfang der Meldung: Weiter hinten nennt sie die Adresse der Seite, und ein Stück
+    davon, das wie ein Code aussieht, darf nie als Kurzcode ins Log.
     """
-    treffer = _NETZCODE.search(text if isinstance(text, str) else "")
+    treffer = _NETZCODE.match(text if isinstance(text, str) else "")
     return treffer.group(1) if treffer else None

@@ -6,6 +6,12 @@ Nur das schützt vor einem Bild ohne Foto: Das Foto ist ein CSS-Hintergrund, dem
 an, ob es schon geladen ist (siehe pruefungen.BEREIT_JS). Fotografiert wird erst, wenn keine wichtige
 Anfrage mehr unterwegs ist und eine kurze Zeit Ruhe war. Bewusst selbst gezählt und nicht Playwrights
 „networkidle“: Das meldet nur die erste ruhige halbe Sekunde und bemerkt spätere Anfragen nicht mehr.
+
+Grenze: Als gescheitert gilt nur eine Anfrage, die mit einem Status ab 400 beantwortet wird oder gar nicht
+ankommt (Netzfehler, abgebrochene Übertragung, sofern die Antwort ihre Länge nennt oder stückweise kommt).
+Eine Antwort mit einem Status darunter, die kein brauchbares Bild ist (Fehler- oder Anmeldeseite, leere oder
+beschädigte Datei), fällt hier nicht auf: Die Seite wird dann ohne Foto fotografiert, siehe „Bekannte
+Grenzen“ in CLAUDE.md.
 """
 
 from __future__ import annotations

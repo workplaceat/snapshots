@@ -23,11 +23,14 @@ wetter_erstellen() {
 
 # Übernimmt die veröffentlichte Seite $1. Rückgabe 0: übernommen oder noch nie veröffentlicht (404),
 # 1: unklar.
+# Es zählt nur eine vollständig angekommene Antwort: Bricht die Übertragung ab, nennt curl trotzdem den
+# Status 200, und schon der Anfang der Seite trägt das Merkmal class="wetter". Dann folgen weitere Versuche
+# (--retry-all-errors); scheitern auch sie, gilt die Seite als unklar.
 seite_uebernehmen() {
   local seite="$1" code
   mkdir -p "public/wetter/${seite}"
-  code="$(curl -sSL --connect-timeout 10 --max-time 30 --retry 2 --retry-delay 2 \
-            -w '%{http_code}' "${BASE_URL}/wetter/${seite}/index.html" -o "${ALT}" || true)"
+  code="$(curl -sSL --connect-timeout 10 --max-time 30 --retry 2 --retry-delay 2 --retry-all-errors \
+            -w '%{http_code}' "${BASE_URL}/wetter/${seite}/index.html" -o "${ALT}")" || code="abgebrochen"
   if [ "${code}" = "200" ] && grep -q 'class="wetter"' "${ALT}"; then
     mv -f "${ALT}" "public/wetter/${seite}/index.html"
     return 0

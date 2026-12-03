@@ -6,7 +6,8 @@ Erzeugt die Snapshot-Bilder direkt auf dem GitHub-Runner – ohne externen Scree
 Jede Quellseite wird im vorinstallierten Chrome geöffnet (über Playwright). Sobald der Beitrag
 vollständig zu sehen ist (Text, Schrift und Bild fertig eingeblendet, Netzwerk ruhig), wird ein
 Bild in 1920×1080 gespeichert. Übernommen wird es nur, wenn wirklich der Beitrag gerendert wurde:
-keine Fehlerseite, keine Umleitung, keine Bot-Abfrage, keine fehlgeschlagenen Bilder oder Schriften.
+keine Fehlerseite, keine Umleitung, keine Bot-Abfrage, keine gescheiterte Anfrage nach einem Bild
+oder einer Schrift.
 
 Aufruf:
     python .github/workflows/erstelle_snapshot.py --ziel VERZEICHNIS ID=VARIABLE [ID=VARIABLE ...]

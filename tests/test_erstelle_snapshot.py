@@ -18,7 +18,6 @@ Lokal kann SNAPSHOT_CHROME_PFAD auf eine Chrome-/Chromium-Datei zeigen.
 from __future__ import annotations
 
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -30,7 +29,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # die Hilfsmodule liegen neben den Tests
 import quellseite
-from hilfen import SKRIPT, WURZEL, freier_geschlossener_port, png_groesse, png_pixel, skript_lauf, skript_umgebung
+from hilfen import (
+    PNG_ENDE, SKRIPT, WURZEL, freier_geschlossener_port, png_groesse, png_pixel, skript_lauf, skript_umgebung,
+)
 from quellseite import BLOCK_FARBE, FOTO_FARBE, PUNKT_BLOCK, PUNKT_FOTO
 
 # ---------------------------------------------------------------------------
@@ -61,6 +62,7 @@ SZENARIEN = {
     "s-daten500": "daten500",
     "s-foto404": "foto404",
     "s-fremd404": "fremd404",
+    "s-verweigert": "bild-verweigert",
     "s-umleitung": "umleitung",
     "s-nicht-da": "nicht-da",
     "s-zu": None,        # Port, auf dem niemand lauscht
@@ -115,6 +117,8 @@ class Rendern(quellseite.MitServer):
         daten = self.bild(kennung)
         self.assertEqual(png_groesse(daten), (1920, 1080))
         self.assertGreaterEqual(len(daten), 20000)
+        # safe_fetch.sh übernimmt nur ein Bild, das so endet (sonst gälte es als abgeschnitten)
+        self.assertTrue(daten.endswith(PNG_ENDE), "das Bild endet nicht mit dem Schlussabschnitt eines PNG")
         foto_pixel, block_pixel = png_pixel(daten, [PUNKT_FOTO, PUNKT_BLOCK])
         self.assertEqual(foto_pixel, FOTO_FARBE, "Foto fehlt oder ist nicht voll eingeblendet")
         self.assertEqual(block_pixel, BLOCK_FARBE, "Text ist nicht voll eingeblendet")
@@ -233,6 +237,10 @@ class Rendern(quellseite.MitServer):
 
     def test_fehler_auf_fremdem_rechner_wird_als_fremd_gemeldet(self):
         self.gescheitert("s-fremd404", "ressource_image_404_fremd")
+
+    def test_gescheiterte_anfrage_nennt_den_fehlercode_von_chrome(self):
+        # So meldet Chrome eine Anfrage, die nicht ankommt („net::ERR_…“). Nur dieser Code steht im Kurzcode.
+        self.gescheitert("s-verweigert", "ressource_image_ERR_CONNECTION_REFUSED_eigen")
 
     def test_umleitung_auf_anderen_rechner(self):
         self.gescheitert("s-umleitung", "umleitung")
@@ -426,15 +434,8 @@ class RendernGrenzen(quellseite.MitServer):
         self.assertTrue((ziel / "s-a.png").is_file())
         self.sauber(ausgabe)
         self.assertNotIn("SEND>", ausgabe)
-        self.assertEqual(self.zeilen_ohne_meldung(ausgabe), [], "nur die eigenen Zeilen des Skripts dürfen erscheinen")
-
-    @staticmethod
-    def zeilen_ohne_meldung(ausgabe: str) -> list[str]:
-        """Zeilen, die nicht vom Skript selbst stammen (es schreibt nur „Chrome …“ und „Snapshot …“)."""
-        eigene = re.compile(r"^(Chrome [0-9.]+, Playwright [0-9.]+, Start \d+ ms(, Abbild [A-Za-z0-9._ -]+)?(, ohne Wächter)?\."
-                            r"|Snapshot [0-9a-z-]+: selbst gerendert \(.*\)\."
-                            r"|::(notice|warning)::Snapshots?[ :].*)$")
-        return [z for z in ausgabe.splitlines() if not eigene.match(z)]
+        # Dass nur die eigenen Zeilen des Skripts erscheinen, prüft schon self.lauf() (hilfen.EIGENE_ZEILE):
+        # Eine Zeile des Treibers oder des Browsers ließe den Aufruf scheitern.
 
     def treiber_ersatz(self, weiter: bool = True) -> Path:
         """
@@ -484,8 +485,7 @@ class RendernGrenzen(quellseite.MitServer):
         self.assertTrue((ersatz.parent / "gestartet").is_file(), "der Ersatz-Treiber wurde nicht benutzt")
         self.assertTrue((ziel / "s-a.png").is_file())
         self.assertTrue((ziel / "s-b.png").is_file())
-        self.sauber(ausgabe)
-        self.assertEqual(self.zeilen_ohne_meldung(ausgabe), [])
+        self.sauber(ausgabe)   # eine fremde Zeile (das Kennwort des Ersatz-Treibers) ließe schon self.lauf() scheitern
         namen = (ersatz.parent / "namen").read_text(encoding="utf-8").split()
         self.assertIn("PLAYWRIGHT_NODEJS_PATH", namen)   # die Aufzeichnung selbst funktioniert
         for name in ("T_A", "T_B", *entfernt):
