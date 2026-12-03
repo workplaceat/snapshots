@@ -120,7 +120,7 @@ def _inhalt(art: str, hg: str) -> str:
         return _wolke(hg, 0, oben) + _tropfen(4)
     if art == "schauer":
         return _sonne(30, 26, 12) + _wolke(hg, 6, oben + 4, 0.92) + _tropfen(3)
-    if art == "eisregen":
+    if art == "schneeregen":
         return _wolke(hg, 0, oben) + _tropfen(2) + _flocke(66, 88)
     if art == "schnee":
         return _wolke(hg, 0, oben) + _flocken((32, 50, 68))
@@ -131,7 +131,7 @@ def _inhalt(art: str, hg: str) -> str:
 
 ARTEN = (
     "sonnig", "nacht", "heiter", "teilweise_bewoelkt", "nacht_wolke", "bedeckt", "nebel",
-    "niesel", "regen", "starkregen", "schauer", "eisregen", "schnee", "gewitter",
+    "niesel", "regen", "starkregen", "schauer", "schneeregen", "schnee", "gewitter",
 )
 
 

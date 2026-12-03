@@ -1,7 +1,9 @@
 """
-WMO-Wettercodes (wie von Open-Meteo geliefert) → deutscher Text und Symbol-Art.
+Wettercodes → deutscher Text und Symbol-Art.
 
-Quelle der Codes: https://open-meteo.com/en/docs (Abschnitt „WMO Weather interpretation codes“).
+Grundlage sind die Symbolcodes der GeoSphere Austria (Parameter `sy`, Codes 1–32, aus
+„Hilfestellung_DE_nwp-ensemble-v2-1h-1km.pdf“ auf data.hub.geosphere.at). MET Norway
+wird in quellen/metno.py auf dieselben Codes abgebildet.
 """
 
 from __future__ import annotations
@@ -20,34 +22,38 @@ def _l(text: str, symbol: str, nacht: str | None = None) -> Wetterlage:
 
 
 CODES: dict[int, Wetterlage] = {
-    0: _l("Sonnig", "sonnig", "Klar"),
-    1: _l("Überwiegend sonnig", "heiter", "Überwiegend klar"),
-    2: _l("Teilweise bewölkt", "teilweise_bewoelkt"),
-    3: _l("Bedeckt", "bedeckt"),
-    45: _l("Nebel", "nebel"),
-    48: _l("Nebel mit Reif", "nebel"),
-    51: _l("Leichter Nieselregen", "niesel"),
-    53: _l("Nieselregen", "niesel"),
-    55: _l("Starker Nieselregen", "niesel"),
-    56: _l("Gefrierender Nieselregen", "eisregen"),
-    57: _l("Starker gefrierender Nieselregen", "eisregen"),
-    61: _l("Leichter Regen", "regen"),
-    63: _l("Regen", "regen"),
-    65: _l("Starker Regen", "starkregen"),
-    66: _l("Gefrierender Regen", "eisregen"),
-    67: _l("Starker gefrierender Regen", "eisregen"),
-    71: _l("Leichter Schneefall", "schnee"),
-    73: _l("Schneefall", "schnee"),
-    75: _l("Starker Schneefall", "schnee"),
-    77: _l("Schneegriesel", "schnee"),
-    80: _l("Leichte Regenschauer", "schauer"),
-    81: _l("Regenschauer", "schauer"),
-    82: _l("Heftige Regenschauer", "starkregen"),
-    85: _l("Leichte Schneeschauer", "schnee"),
-    86: _l("Schneeschauer", "schnee"),
-    95: _l("Gewitter", "gewitter"),
-    96: _l("Gewitter mit Hagel", "gewitter"),
-    99: _l("Schweres Gewitter mit Hagel", "gewitter"),
+    1: _l("Sonnig", "sonnig", "Klar"),
+    2: _l("Überwiegend sonnig", "heiter", "Überwiegend klar"),
+    3: _l("Teilweise bewölkt", "teilweise_bewoelkt"),
+    4: _l("Stark bewölkt", "bedeckt"),
+    5: _l("Bedeckt", "bedeckt"),
+    6: _l("Nebel", "nebel"),
+    7: _l("Hochnebel", "bedeckt"),
+    8: _l("Leichter Regen", "niesel"),
+    9: _l("Regen", "regen"),
+    10: _l("Starker Regen", "starkregen"),
+    11: _l("Schneeregen", "schneeregen"),
+    12: _l("Schneeregen", "schneeregen"),
+    13: _l("Schneeregen", "schneeregen"),
+    14: _l("Leichter Schneefall", "schnee"),
+    15: _l("Schneefall", "schnee"),
+    16: _l("Starker Schneefall", "schnee"),
+    17: _l("Regenschauer", "schauer"),
+    18: _l("Regenschauer", "schauer"),
+    19: _l("Starke Regenschauer", "starkregen"),
+    20: _l("Schneeregenschauer", "schneeregen"),
+    21: _l("Schneeregenschauer", "schneeregen"),
+    22: _l("Schneeregenschauer", "schneeregen"),
+    23: _l("Schneeschauer", "schnee"),
+    24: _l("Schneeschauer", "schnee"),
+    25: _l("Starke Schneeschauer", "schnee"),
+    26: _l("Gewitter", "gewitter"),
+    27: _l("Gewitter", "gewitter"),
+    28: _l("Schweres Gewitter", "gewitter"),
+    29: _l("Gewitter mit Schneeregen", "gewitter"),
+    30: _l("Schweres Gewitter mit Schneeregen", "gewitter"),
+    31: _l("Gewitter mit Schnee", "gewitter"),
+    32: _l("Schweres Gewitter mit Schnee", "gewitter"),
 }
 
 UNBEKANNT = Wetterlage("–", "–", "bedeckt")

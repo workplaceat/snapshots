@@ -1,6 +1,6 @@
 """
 Seite „Nächste Stunden“: die kommenden 12 Stunden als Spalten, darunter die
-Regenwahrscheinlichkeit als Balken.
+Niederschlagsmenge als Balken.
 """
 
 from __future__ import annotations
@@ -12,7 +12,8 @@ from . import teile
 
 TITEL = "Die nächsten 12 Stunden"
 ANZAHL = 12
-BALKEN_HOEHE = 220  # px für 100 %
+BALKEN_HOEHE = 220  # px für VOLL_MM
+VOLL_MM = 4.0       # ab dieser Menge pro Stunde ist der Balken voll (kräftiger Regen)
 
 CSS = teile.CSS + f"""
 .stunden {{ display: flex; justify-content: center; padding-top: 90px; }}
@@ -26,8 +27,8 @@ CSS = teile.CSS + f"""
 
 
 def _spalte(s, heute, erster_neuer_tag: bool) -> str:
-    wkt = s.regen_wkt or 0
-    hoehe = round(BALKEN_HOEHE * max(0.0, min(wkt, 100.0)) / 100)
+    menge = s.niederschlag or 0.0
+    hoehe = round(BALKEN_HOEHE * max(0.0, min(menge, VOLL_MM)) / VOLL_MM)
     tag = fmt.tagesname(s.zeit.date(), heute) if s.zeit.date() != heute and erster_neuer_tag else "&nbsp;"
     klasse = "std neuer-tag" if erster_neuer_tag and s.zeit.date() != heute else "std"
     return (
@@ -37,7 +38,7 @@ def _spalte(s, heute, erster_neuer_tag: bool) -> str:
         f'<div class="std-sym">{teile.stunden_symbol(s, 100)}</div>'
         f'<div class="std-temp">{fmt.grad(s.temperatur)}</div>'
         f'<div class="std-balken"><div class="fuell" style="height:{hoehe}px"></div></div>'
-        f'<div class="std-regen">{teile.niederschlag(s.regen_wkt, None, 22)}</div>'
+        f'<div class="std-regen">{teile.niederschlag(s.niederschlag, 22)}</div>'
         "</div>"
     )
 

@@ -89,11 +89,8 @@ jobs:
 
       - name: 5b. Wetterseiten erstellen
         # Eigener Schritt, unabhängig von Kalender und Snapshots (siehe erstelle_wetter.py).
-        # Daten von Open-Meteo; ist das Secret OPEN_METEO_API_KEY gesetzt, wird der Abo-Zugang
-        # genutzt. Der Key erscheint nie im Log.
+        # Daten von GeoSphere Austria und MET Norway (frei, ohne Schlüssel).
         shell: bash
-        env:
-          OPEN_METEO_API_KEY: ${{ secrets.OPEN_METEO_API_KEY }}
         run: |
           set -uo pipefail
           SKRIPT=.github/workflows/erstelle_wetter.py

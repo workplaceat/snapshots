@@ -62,8 +62,9 @@ class WetterSchrittTest(unittest.TestCase):
         ziel = self.arbeit / ".github" / "workflows"
         shutil.copytree(REPO / ".github" / "workflows", ziel,
                         ignore=shutil.ignore_patterns("__pycache__", "*.yml"))
-        with open(ziel / "wetter" / "quelle.py", "a", encoding="utf-8") as f:
-            f.write("\n\ndef lade(*args, **kwargs):\n    raise AbrufFehler('Test: kein Netz')\n")
+        with open(ziel / "wetter" / "quellen" / "geosphere.py", "a", encoding="utf-8") as f:
+            f.write("\n\nfrom .abruf import AbrufFehler\n\n"
+                    "def lade_vorhersage(*args, **kwargs):\n    raise AbrufFehler('Test: kein Netz')\n")
         # "Veröffentlichte Seite"
         self.web = tmp / "web"
         (self.web / "base").mkdir(parents=True)
@@ -88,7 +89,7 @@ class WetterSchrittTest(unittest.TestCase):
         pfad.write_text(inhalt, encoding="utf-8")
 
     def ausfuehren(self) -> subprocess.CompletedProcess:
-        env = dict(os.environ, BASE_URL=self.base, OPEN_METEO_API_KEY="",
+        env = dict(os.environ, BASE_URL=self.base,
                    PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}")
         return subprocess.run(["bash", "-c", schritt_aus_workflow()], cwd=self.arbeit, env=env,
                               capture_output=True, text=True, timeout=120)

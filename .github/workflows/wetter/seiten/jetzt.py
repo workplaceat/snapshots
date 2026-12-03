@@ -31,18 +31,18 @@ CSS = """
 .j-tag-rechts { flex: 1; display: flex; flex-direction: column; align-items: center; }
 .j-tag-rechts .regen-zeile { font-size: 26px; margin-top: 4px; }
 .regen-zeile svg, .std-regen svg, .tag-regen svg { vertical-align: -3px; margin-right: 6px; }
-.regen-zeile .menge { margin-left: 10px; }
 """
 
 
 def _details(w: Wetter) -> str:
     a = w.aktuell
     heute = w.tage_ab_heute(1)[0]
-    zeilen = [
-        f"Wind {fmt.km_h(a.wind)} · Böen {fmt.km_h(a.boeen)}",
-        f"Luftfeuchte {fmt.prozent(a.feuchte)}",
-        f"Heute {fmt.grad(heute.min)} bis {fmt.grad(heute.max)}",
-    ]
+    zeilen = [f"Wind {fmt.km_h(a.wind)} · Böen {fmt.km_h(a.boeen)}"]
+    if a.feuchte is not None:
+        zeilen.append(f"Luftfeuchte {fmt.prozent(a.feuchte)}")
+    zeilen.append(f"Niederschlag heute {fmt.millimeter(heute.niederschlag)}")
+    if not a.gemessen:
+        zeilen.append("Messstation ausgefallen – Werte der Vorhersage")
     return "<br>".join(zeilen)
 
 
@@ -58,7 +58,7 @@ def html(w: Wetter) -> str:
         f'<div class="j-tag-temp"><span class="tmin gedaempft">{fmt.grad(t.min)}</span>'
         f'<span class="tmax">{fmt.grad(t.max)}</span></div></div>'
         f'<div class="j-tag-rechts">{teile.tag_symbol(t, 110)}'
-        f'<div class="regen-zeile">{teile.niederschlag(t.regen_wkt, t.niederschlag, 24)}</div></div>'
+        f'<div class="regen-zeile">{teile.niederschlag(t.niederschlag, 24)}</div></div>'
         "</div>"
         for t in tage
     )

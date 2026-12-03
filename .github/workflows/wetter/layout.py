@@ -23,7 +23,7 @@ REGEN = "#6EC1FF"
 # veröffentlichten Stand nur, wenn er dieses Merkmal enthält.
 MERKMAL = 'class="wetter"'
 
-QUELLE = "Wetterdaten: Open-Meteo.com (CC BY 4.0) · Modelle: GeoSphere Austria, ECMWF"
+QUELLE = "Datenquelle: GeoSphere Austria – data.hub.geosphere.at · MET Norway – api.met.no (CC BY 4.0)"
 
 _CSS = f"""
 * {{ box-sizing: border-box; }}

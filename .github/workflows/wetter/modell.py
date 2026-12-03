@@ -1,28 +1,77 @@
 """
-Prüft die Antwort von Open-Meteo und wandelt sie in einfache Datenobjekte um.
+Datenobjekte der Wetterseiten und das Zusammenführen der Quellen.
 
-Alle Zeiten sind Wiener Ortszeit (die API liefert sie mit timezone=Europe/Vienna
-ohne Zonenangabe). Fehlt etwas Wesentliches oder sind Werte unplausibel, wird
-DatenFehler ausgelöst: Dann bleibt im Workflow die zuletzt veröffentlichte Seite.
+Alle Zeiten sind zeitzonenbewusst in Wiener Ortszeit (Europe/Vienna).
+
+- Aktuell: Messwerte der Station (GeoSphere), Wettersymbol aus der Vorhersage
+- Stunden: Vorhersagemodell der GeoSphere (etwa 2,5 Tage)
+- Tage: aus den GeoSphere-Stunden, solange sie den Tag abdecken, danach MET Norway
+
+Fehlt Wesentliches oder sind Werte unplausibel, wird DatenFehler ausgelöst: Dann
+bleibt im Workflow die zuletzt veröffentlichte Seite.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
-from datetime import date, datetime
-from typing import Any, Optional
+import math
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
+from typing import Iterable, Optional
+from zoneinfo import ZoneInfo
 
-# Plausible Grenzen (°C); außerhalb davon ist die Antwort fehlerhaft
+WIEN = ZoneInfo("Europe/Vienna")
+
+# Plausible Grenzen (°C); außerhalb davon ist eine Antwort fehlerhaft
 MIN_TEMP = -45.0
 MAX_TEMP = 50.0
 
-# So viele Tage und Stunden brauchen die Seiten mindestens
-MIN_TAGE = 7
-MIN_STUNDEN = 36
+# So viel brauchen die Seiten mindestens
+MIN_STUNDEN = 12
+MIN_TAGE = 3
+
+# Messwerte, die älter sind, gelten als ausgefallen (dann Werte aus der Vorhersage)
+MAX_ALTER_MESSUNG = timedelta(hours=2)
+
+# Ein Tag wird aus den GeoSphere-Stunden gebildet, wenn sie ihn bis mindestens zu
+# dieser Uhrzeit abdecken (der Abend fehlt beim letzten Vorhersagetag oft)
+GEOSPHERE_TAG_BIS = time(18, 0)
+
+# Wettercodes (GeoSphere-Symbolcodes, siehe wettercodes.py) bis hier: nur Bewölkung/Nebel
+NUR_WOLKEN = 7
 
 
 class DatenFehler(Exception):
-    """Antwort unvollständig oder unplausibel (Meldung ohne Inhalte der Antwort)."""
+    """Antwort unvollständig oder unplausibel (Meldung nennt nur das Feld, keine Werte)."""
+
+
+@dataclass(frozen=True)
+class Messung:
+    zeit: datetime
+    temperatur: float
+    feuchte: Optional[float]
+    wind: Optional[float]     # km/h
+    boeen: Optional[float]    # km/h
+
+
+@dataclass(frozen=True)
+class Stunde:
+    zeit: datetime
+    temperatur: float
+    code: int
+    ist_tag: bool
+    niederschlag: Optional[float]  # mm in der Stunde bis `zeit`
+    wind: Optional[float] = None   # km/h
+    boeen: Optional[float] = None  # km/h
+
+
+@dataclass(frozen=True)
+class Tag:
+    datum: date
+    code: int
+    max: float
+    min: float
+    niederschlag: Optional[float]
+    quelle: str
 
 
 @dataclass(frozen=True)
@@ -35,30 +84,7 @@ class Aktuell:
     wind: Optional[float]
     boeen: Optional[float]
     feuchte: Optional[float]
-    niederschlag: Optional[float]
-
-
-@dataclass(frozen=True)
-class Stunde:
-    zeit: datetime
-    temperatur: float
-    code: int
-    ist_tag: bool
-    regen_wkt: Optional[float]
-    niederschlag: Optional[float]
-
-
-@dataclass(frozen=True)
-class Tag:
-    datum: date
-    code: int
-    max: float
-    min: float
-    niederschlag: Optional[float]
-    regen_wkt: Optional[float]
-    sonnenaufgang: Optional[datetime]
-    sonnenuntergang: Optional[datetime]
-    wind_max: Optional[float]
+    gemessen: bool  # False: Station ausgefallen, Werte aus der Vorhersage
 
 
 @dataclass(frozen=True)
@@ -69,11 +95,11 @@ class Wetter:
 
     @property
     def stand(self) -> datetime:
-        """Zeitpunkt der aktuellen Werte (wird auf den Seiten als „Stand“ gezeigt)."""
+        """Zeitpunkt der aktuellen Werte (auf den Seiten als „Stand“ gezeigt)."""
         return self.aktuell.zeit
 
     def naechste_stunden(self, anzahl: int) -> tuple[Stunde, ...]:
-        """Die nächsten Stunden nach dem Stand (Stand 13:45 → ab 14:00)."""
+        """Die nächsten Stunden nach dem Stand (Stand 14:10 → ab 15:00)."""
         return tuple([s for s in self.stunden if s.zeit > self.stand][:anzahl])
 
     def tage_ab_heute(self, anzahl: int) -> tuple[Tag, ...]:
@@ -81,154 +107,167 @@ class Wetter:
         return tuple([t for t in self.tage if t.datum >= heute][:anzahl])
 
 
-# ------------------------------------------------------------------ Hilfen
+# ------------------------------------------------------------------ Prüfhilfen
 
-def _zahl(wert: Any, pflicht: bool, feld: str) -> Optional[float]:
+def zahl(wert, feld: str, pflicht: bool = False) -> Optional[float]:
     if wert is None:
         if pflicht:
             raise DatenFehler(f"Wert fehlt ({feld})")
         return None
-    if isinstance(wert, bool) or not isinstance(wert, (int, float)):
+    if isinstance(wert, bool) or not isinstance(wert, (int, float)) or math.isnan(wert):
         raise DatenFehler(f"Kein Zahlenwert ({feld})")
     return float(wert)
 
 
-def _temperatur(wert: Any, feld: str, pflicht: bool = True) -> Optional[float]:
-    t = _zahl(wert, pflicht, feld)
+def temperatur(wert, feld: str, pflicht: bool = True) -> Optional[float]:
+    t = zahl(wert, feld, pflicht)
     if t is not None and not (MIN_TEMP <= t <= MAX_TEMP):
         raise DatenFehler(f"Unplausible Temperatur ({feld})")
     return t
 
 
-def _code(wert: Any, feld: str) -> int:
-    c = _zahl(wert, True, feld)
-    return int(c)  # type: ignore[arg-type]
-
-
-def _zeit(wert: Any, feld: str, pflicht: bool = True) -> Optional[datetime]:
-    if wert is None and not pflicht:
-        return None
+def zeitpunkt(wert, feld: str) -> datetime:
+    """ISO-Zeit mit Zonenangabe (z. B. 2026-12-03T13:00+00:00 oder ...Z) → Wiener Ortszeit."""
     try:
-        return datetime.fromisoformat(str(wert))
+        z = datetime.fromisoformat(str(wert).replace("Z", "+00:00"))
     except ValueError:
         raise DatenFehler(f"Ungültige Zeitangabe ({feld})") from None
+    if z.tzinfo is None:
+        raise DatenFehler(f"Zeitangabe ohne Zone ({feld})")
+    return z.astimezone(WIEN)
 
 
-def _block(daten: dict, name: str) -> dict:
-    block = daten.get(name)
-    if not isinstance(block, dict):
-        raise DatenFehler(f"Abschnitt fehlt ({name})")
-    return block
+def km_h(m_s: Optional[float]) -> Optional[float]:
+    return None if m_s is None else m_s * 3.6
 
 
-def _spalten(block: dict, name: str, felder: tuple[str, ...]) -> int:
-    zeiten = block.get("time")
-    if not isinstance(zeiten, list):
-        raise DatenFehler(f"Zeitreihe fehlt ({name})")
-    for feld in felder:
-        werte = block.get(feld)
-        if not isinstance(werte, list) or len(werte) != len(zeiten):
-            raise DatenFehler(f"Zeitreihe unvollständig ({name}.{feld})")
-    return len(zeiten)
+# ------------------------------------------------------------------ Berechnungen
+
+def gefuehlte_temperatur(temp: float, wind_km_h: Optional[float]) -> float:
+    """
+    Windchill (Formel des kanadischen/US-Wetterdienstes), gilt bis 10 °C und ab 5 km/h.
+    Sonst die gemessene Temperatur.
+    """
+    if wind_km_h is None or temp > 10 or wind_km_h < 5:
+        return temp
+    v = wind_km_h ** 0.16
+    return 13.12 + 0.6215 * temp - 11.37 * v + 0.3965 * temp * v
 
 
-# ------------------------------------------------------------------ Einlesen
+def tagescode(werte: Iterable[tuple[int, bool]]) -> Optional[int]:
+    """
+    Wettercode für das Tagessymbol aus (Code, ist_tag)-Paaren eines Tages.
 
-def _aktuell(daten: dict) -> Aktuell:
-    a = _block(daten, "current")
+    - Niederschlag oder Gewitter (Code > 7) irgendwann am Tag → der stärkste davon.
+    - Sonst die Bewölkung bei Tageslicht (unterer Median, im Zweifel das freundlichere Symbol).
+    So macht eine einzelne bedeckte Nachtstunde aus einem sonnigen Tag kein „bedeckt“.
+    """
+    werte = list(werte)
+    if not werte:
+        return None
+    wetter = [c for c, _ in werte if c > NUR_WOLKEN]
+    if wetter:
+        return max(wetter)
+    hell = sorted(c for c, tag in werte if tag) or sorted(c for c, _ in werte)
+    return hell[(len(hell) - 1) // 2]
+
+
+def _naechste_stunde(stunden: tuple[Stunde, ...], zeit: datetime) -> Optional[Stunde]:
+    if not stunden:
+        return None
+    return min(stunden, key=lambda s: abs((s.zeit - zeit).total_seconds()))
+
+
+def _aktuell(messung: Optional[Messung], stunden: tuple[Stunde, ...], jetzt: datetime) -> Aktuell:
+    if messung is not None and jetzt - messung.zeit <= MAX_ALTER_MESSUNG:
+        bezug = _naechste_stunde(stunden, messung.zeit)
+        if bezug is None:
+            raise DatenFehler("Keine Vorhersagestunden")
+        return Aktuell(
+            zeit=messung.zeit,
+            temperatur=messung.temperatur,
+            gefuehlt=gefuehlte_temperatur(messung.temperatur, messung.wind),
+            code=bezug.code,
+            ist_tag=bezug.ist_tag,
+            wind=messung.wind,
+            boeen=messung.boeen,
+            feuchte=messung.feuchte,
+            gemessen=True,
+        )
+    # Station ausgefallen: Werte der Vorhersage für die laufende Stunde
+    bezug = _naechste_stunde(stunden, jetzt)
+    if bezug is None or abs(bezug.zeit - jetzt) > timedelta(hours=1):
+        raise DatenFehler("Weder Messwerte noch passende Vorhersage für jetzt")
+    zeit = jetzt.replace(second=0, microsecond=0)
+    zeit = zeit.replace(minute=zeit.minute - zeit.minute % 10)
     return Aktuell(
-        zeit=_zeit(a.get("time"), "current.time"),  # type: ignore[arg-type]
-        temperatur=_temperatur(a.get("temperature_2m"), "current.temperature_2m"),  # type: ignore[arg-type]
-        gefuehlt=_temperatur(a.get("apparent_temperature"), "current.apparent_temperature", pflicht=False),
-        code=_code(a.get("weather_code"), "current.weather_code"),
-        ist_tag=bool(a.get("is_day", 1)),
-        wind=_zahl(a.get("wind_speed_10m"), False, "current.wind_speed_10m"),
-        boeen=_zahl(a.get("wind_gusts_10m"), False, "current.wind_gusts_10m"),
-        feuchte=_zahl(a.get("relative_humidity_2m"), False, "current.relative_humidity_2m"),
-        niederschlag=_zahl(a.get("precipitation"), False, "current.precipitation"),
+        zeit=zeit,
+        temperatur=bezug.temperatur,
+        gefuehlt=gefuehlte_temperatur(bezug.temperatur, bezug.wind),
+        code=bezug.code,
+        ist_tag=bezug.ist_tag,
+        wind=bezug.wind,
+        boeen=bezug.boeen,
+        feuchte=None,
+        gemessen=False,
     )
 
 
-def _stunden(daten: dict) -> tuple[Stunde, ...]:
-    h = _block(daten, "hourly")
-    n = _spalten(h, "hourly", ("temperature_2m", "weather_code"))
-    opt = {f: h.get(f) if isinstance(h.get(f), list) and len(h.get(f)) == n else [None] * n
-           for f in ("precipitation_probability", "precipitation", "is_day")}
-    stunden = []
-    for i in range(n):
-        temp = _temperatur(h["temperature_2m"][i], "hourly.temperature_2m", pflicht=False)
-        code = h["weather_code"][i]
-        if temp is None or code is None:
-            # Am Ende der Vorhersage fehlen manchmal Werte → diese Stunden weglassen
-            continue
-        ist_tag = opt["is_day"][i]
-        stunden.append(Stunde(
-            zeit=_zeit(h["time"][i], "hourly.time"),  # type: ignore[arg-type]
-            temperatur=temp,
-            code=_code(code, "hourly.weather_code"),
-            ist_tag=True if ist_tag is None else bool(ist_tag),
-            regen_wkt=_zahl(opt["precipitation_probability"][i], False, "hourly.precipitation_probability"),
-            niederschlag=_zahl(opt["precipitation"][i], False, "hourly.precipitation"),
-        ))
-    return tuple(stunden)
-
-
-def _tage(daten: dict) -> tuple[Tag, ...]:
-    d = _block(daten, "daily")
-    n = _spalten(d, "daily", ("weather_code", "temperature_2m_max", "temperature_2m_min"))
-    opt_felder = ("precipitation_sum", "precipitation_probability_max", "sunrise", "sunset", "wind_speed_10m_max")
-    opt = {f: d.get(f) if isinstance(d.get(f), list) and len(d.get(f)) == n else [None] * n for f in opt_felder}
+def _tage_aus_stunden(stunden: tuple[Stunde, ...], aktuell: Aktuell) -> list[Tag]:
+    """Tage, die die GeoSphere-Stunden (ab jetzt) bis mindestens GEOSPHERE_TAG_BIS abdecken."""
+    heute = aktuell.zeit.date()
+    nach_datum: dict[date, list[Stunde]] = {}
+    for s in stunden:
+        if s.zeit > aktuell.zeit:
+            nach_datum.setdefault(s.zeit.date(), []).append(s)
     tage = []
-    for i in range(n):
-        if d["weather_code"][i] is None or d["temperature_2m_max"][i] is None or d["temperature_2m_min"][i] is None:
-            continue
+    if heute not in nach_datum:
+        # Kurz vor Mitternacht gibt es für heute keine Stunden mehr: nur der aktuelle Wert
+        tage.append(Tag(datum=heute, code=aktuell.code, max=aktuell.temperatur, min=aktuell.temperatur,
+                        niederschlag=None, quelle="GeoSphere Austria"))
+    for datum in sorted(nach_datum):
+        teil = nach_datum[datum]
+        letzte = max(s.zeit for s in teil)
+        if letzte.time() < GEOSPHERE_TAG_BIS and letzte.date() == datum:
+            break  # Tag nicht abgedeckt → ab hier MET Norway
+        erste = min(s.zeit for s in teil)
+        if datum != heute and erste.time() > time(1, 0):
+            break
+        temps = [s.temperatur for s in teil]
+        if datum == heute:
+            temps.append(aktuell.temperatur)  # restlicher Tag inkl. jetzt
+        mengen = [s.niederschlag for s in teil if s.niederschlag is not None]
+        code = tagescode((s.code, s.ist_tag) for s in teil)
+        if datum == heute and code is None:
+            code = aktuell.code
         tage.append(Tag(
-            datum=_zeit(d["time"][i], "daily.time").date(),  # type: ignore[union-attr]
-            code=_code(d["weather_code"][i], "daily.weather_code"),
-            max=_temperatur(d["temperature_2m_max"][i], "daily.temperature_2m_max"),  # type: ignore[arg-type]
-            min=_temperatur(d["temperature_2m_min"][i], "daily.temperature_2m_min"),  # type: ignore[arg-type]
-            niederschlag=_zahl(opt["precipitation_sum"][i], False, "daily.precipitation_sum"),
-            regen_wkt=_zahl(opt["precipitation_probability_max"][i], False, "daily.precipitation_probability_max"),
-            sonnenaufgang=_zeit(opt["sunrise"][i], "daily.sunrise", pflicht=False),
-            sonnenuntergang=_zeit(opt["sunset"][i], "daily.sunset", pflicht=False),
-            wind_max=_zahl(opt["wind_speed_10m_max"][i], False, "daily.wind_speed_10m_max"),
+            datum=datum, code=code, max=max(temps), min=min(temps),  # type: ignore[arg-type]
+            niederschlag=round(sum(mengen), 1) if mengen else None, quelle="GeoSphere Austria",
         ))
-    return tuple(tage)
+    return tage
 
 
-# Codes 0–3 beschreiben nur die Bewölkung; ab 45 (Nebel, Regen, Schnee, Gewitter) „Wetter“
-_NUR_WOLKEN = 3
-
-
-def tagescode(tag: Tag, stunden: tuple[Stunde, ...]) -> int:
+def zusammenfuehren(
+    messung: Optional[Messung],
+    stunden: tuple[Stunde, ...],
+    weitere_tage: tuple[Tag, ...] = (),
+    jetzt: Optional[datetime] = None,
+) -> Wetter:
     """
-    Wettercode für das Tagessymbol.
-
-    Open-Meteo liefert pro Tag den „schwersten“ Code des ganzen Tages. Eine einzige
-    bedeckte Nachtstunde macht so aus einem sonnigen Tag „bedeckt“. Deshalb:
-    - Niederschlag, Nebel, Gewitter (Code > 3) irgendwann am Tag → der schwerste davon.
-    - Sonst die Bewölkung der Stunden bei Tageslicht (Median).
-    Ohne Stundenwerte für den Tag bleibt der Code von Open-Meteo.
+    Baut das Wetter-Objekt aus Messung (darf fehlen), GeoSphere-Stunden und den Tagen
+    von MET Norway (dürfen fehlen; dann nur die von GeoSphere abgedeckten Tage).
     """
-    des_tages = [s for s in stunden if s.zeit.date() == tag.datum]
-    if not des_tages:
-        return tag.code
-    wetter = [s.code for s in des_tages if s.code > _NUR_WOLKEN]
-    if wetter:
-        return max(wetter)
-    hell = sorted(s.code for s in des_tages if s.ist_tag) or sorted(s.code for s in des_tages)
-    return hell[(len(hell) - 1) // 2]  # unterer Median: im Zweifel das freundlichere Symbol
+    jetzt = (jetzt or datetime.now(WIEN)).astimezone(WIEN)
+    stunden = tuple(sorted(stunden, key=lambda s: s.zeit))
+    aktuell = _aktuell(messung, stunden, jetzt)
+    tage = _tage_aus_stunden(stunden, aktuell)
+    belegt = {t.datum for t in tage}
+    letzter = max(belegt) if belegt else aktuell.zeit.date() - timedelta(days=1)
+    tage += [t for t in sorted(weitere_tage, key=lambda t: t.datum) if t.datum > letzter]
 
-
-def einlesen(daten: Any) -> Wetter:
-    """Wandelt die JSON-Antwort in ein Wetter-Objekt um und prüft sie."""
-    if not isinstance(daten, dict):
-        raise DatenFehler("Antwort ist kein JSON-Objekt")
-    stunden = _stunden(daten)
-    tage = tuple(replace(t, code=tagescode(t, stunden)) for t in _tage(daten))
-    wetter = Wetter(aktuell=_aktuell(daten), stunden=stunden, tage=tage)
-    if len(wetter.tage_ab_heute(MIN_TAGE)) < MIN_TAGE:
-        raise DatenFehler("Zu wenige Vorhersagetage")
+    wetter = Wetter(aktuell=aktuell, stunden=stunden, tage=tuple(tage))
     if len(wetter.naechste_stunden(MIN_STUNDEN)) < MIN_STUNDEN:
         raise DatenFehler("Zu wenige Vorhersagestunden")
+    if len(wetter.tage_ab_heute(MIN_TAGE)) < MIN_TAGE:
+        raise DatenFehler("Zu wenige Vorhersagetage")
     return wetter

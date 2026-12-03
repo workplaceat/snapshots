@@ -99,26 +99,32 @@ Ersetzt das Wetter-Widget von EasySignage (dessen Werte für Wien oft falsch war
 durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächste 12 h), `woche/` (7 Tage),
 `uebersicht/` (alles auf einen Blick); dazu die Linkliste `public/wetter/index.html`.
 
-- Code modular in `.github/workflows/wetter/` (`quelle` → `modell` → `seiten/<seite>.py`, dazu `wettercodes`,
-  `symbole`, `format`, `layout`); Einstieg `.github/workflows/erstelle_wetter.py`, Workflow-Schritt **5b**
-  (eigener Schritt, unabhängig von Kalender und Snapshots). Neue Seite = neues Modul in `seiten/` + Eintrag in
-  `SEITEN`; der Workflow liest die Liste über `erstelle_wetter.py --liste`.
-- Daten: Open-Meteo, Modell `geosphere_seamless` (GeoSphere Austria C-LAEF 1 km, danach ECMWF), Wien
-  Stephansplatz, Zeitzone `Europe/Vienna`. Quellenangabe (CC BY 4.0) steht in der Fußzeile jeder Seite.
-  **Lizenz:** Die freie API ist laut Bedingungen nur für nicht-kommerzielle Nutzung. Optionales Secret
-  `OPEN_METEO_API_KEY` → Abo-Endpunkt `customer-api.open-meteo.com`; ohne Secret die freie API.
+- Code modular in `.github/workflows/wetter/`: `quellen/` (`geosphere`, `metno`, gemeinsamer `abruf`) →
+  `modell.zusammenfuehren()` → `seiten/<seite>.py`; dazu `wettercodes`, `symbole`, `format`, `layout`.
+  Einstieg `.github/workflows/erstelle_wetter.py`, Workflow-Schritt **5b** (eigener Schritt, ohne Secrets).
+  Neue Seite = neues Modul in `seiten/` + Eintrag in `SEITEN`; der Workflow liest die Liste über
+  `erstelle_wetter.py --liste`.
+- **Datenquellen (Entscheidung des Nutzers, 03.12.2026):** Open-Meteo wurde verworfen (freie API nur
+  nicht-kommerziell). Stattdessen frei und auch kommerziell nutzbar (CC BY 4.0, Quellenangabe in der Fußzeile):
+  - GeoSphere Austria: aktuelle Werte von der Messstation Wien Innere Stadt (11034, Ersatz Hohe Warte 11035),
+    Stunden und die ersten Tage aus dem Modell `nwp-v2-1h-1km` (1 km, etwa 61 h ab Modelllauf). Ein Tag kommt
+    von GeoSphere, solange die Stunden ihn bis 18 Uhr abdecken (meist heute bis übermorgen).
+  - MET Norway (`locationforecast/2.0/complete`, 6-Stunden-Blöcke) für die restlichen Tage der Woche.
+    Verlangt einen User-Agent mit Kontakt: nur die Repo-Adresse, keine Personendaten.
+- Wettercodes sind die GeoSphere-Symbolcodes `sy` 1–32 (Liste aus der „Hilfestellung“-PDF zum Datensatz);
+  MET-Symbole werden darauf abgebildet (`metno.symbolcode()`). Keine Regenwahrscheinlichkeit verfügbar → die
+  Seiten zeigen Niederschlagsmengen (mm). „Gefühlt“ = Windchill aus Messwerten (ab 5 km/h, bis 10 °C).
+- Tagessymbol: Niederschlag/Gewitter des Tages haben Vorrang, sonst der Median der Bewölkung bei Tageslicht
+  (`modell.tagescode()`), damit eine bedeckte Nachtstunde nicht jeden Tag „bedeckt“ macht.
+- Fehlerverhalten: Ohne GeoSphere-Vorhersage (oder unplausibel) → je Seite veröffentlichten Stand übernehmen
+  (nur mit Merkmal `class="wetter"`); HTTP 404 (Erstlauf) → Platzhalter; sonst Abbruch des Laufs. Fallen nur
+  Messstation (oder Messung älter als 2 h) oder MET Norway aus → `::warning::`, Seiten trotzdem (Werte aus der
+  Vorhersage bzw. Woche kürzer). Meldungen nur mit Fehlertyp, ohne Traceback.
 - Für Tizen 4.0 (≈ Chromium 56): kein JavaScript, kein CSS-Grid, kein `gap`, keine externen Abrufe (Symbole als
-  Inline-SVG); feste 1920×1080. `tests/test_wetter.py` prüft das.
-- Tagessymbol nicht direkt aus Open-Meteos `daily.weather_code` (das ist der „schwerste“ Code des ganzen Tages,
-  eine bedeckte Nachtstunde macht sonst jeden Tag „bedeckt“): Niederschlag/Nebel/Gewitter des Tages haben
-  Vorrang, sonst der Median der Bewölkung bei Tageslicht (`modell.tagescode()`).
-- Kopf zeigt „Stand hh:mm Uhr“ (Zeitpunkt der aktuellen Werte), damit ein veralteter Stand auf dem TV erkennbar
-  ist.
-- Fehlerverhalten wie beim Kalender: Daten nicht ladbar/unplausibel → je Seite veröffentlichten Stand übernehmen
-  (nur mit Merkmal `class="wetter"`); HTTP 404 (Erstlauf) → Platzhalter; sonst Abbruch des Laufs.
-  Meldungen ohne API-Key und ohne Traceback.
-- Tests: `tests/test_wetter.py` (echte Antwort vom 03.12.2026 in `tests/daten/`), `tests/test_wetter_workflow.py`
-  (Bash-Teil von Schritt 5b gegen lokalen HTTP-Server).
+  Inline-SVG); feste 1920×1080. Kopf zeigt „Stand hh:mm Uhr“ (Zeit der Messung), damit Veraltetes auffällt.
+- Grenzen: GeoSphere 240 Anfragen/h (ein Lauf braucht zwei), MET Norway 20/s (ein Lauf braucht eine).
+- Die APIs sind aus Cloud-Sessions nicht erreichbar (Proxy); Beispieldaten in `tests/daten/wien-2026-12-03/`.
+- Tests: `tests/test_wetter.py`, `tests/test_wetter_workflow.py` (Bash-Teil von Schritt 5b gegen lokalen Server).
 
 ## Testen
 

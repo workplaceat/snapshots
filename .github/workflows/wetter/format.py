@@ -45,6 +45,8 @@ def millimeter(wert: Optional[float]) -> str:
     """0,4 mm / 12 mm (unter 10 mm eine Nachkommastelle)"""
     if wert is None:
         return STRICH
+    if wert < 0.05:
+        return "0 mm"
     if wert < 10:
         return f"{wert:.1f}".replace(".", ",") + " mm"
     return f"{runden(wert)} mm"

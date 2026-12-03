@@ -7,12 +7,17 @@ Ausgabe:
   public/wetter/<seite>/index.html   je Seite (jetzt, stunden, woche, uebersicht)
   public/wetter/index.html           Linkliste
 
-Datenquelle: Open-Meteo (Modell GeoSphere Austria). Mit Environment-Variable
-OPEN_METEO_API_KEY wird der Endpunkt für Abo-Kunden verwendet.
+Datenquellen (frei, CC BY 4.0, auch kommerziell nutzbar):
+  GeoSphere Austria – Messstation Wien Innere Stadt (aktuell) und Modell mit 1 km
+  Auflösung (Stunden, die nächsten etwa 2,5 Tage)
+  MET Norway – die weiteren Tage der 7-Tage-Vorschau
+Fallen Messstation oder MET Norway aus, entstehen die Seiten trotzdem (mit Warnung).
+Ohne GeoSphere-Vorhersage scheitert der Lauf (veröffentlichter Stand bleibt).
 
 Aufrufe:
   erstelle_wetter.py                  Daten laden, alle Seiten schreiben
-  erstelle_wetter.py --json DATEI     Daten aus einer Datei statt aus dem Netz (Tests, Vorschau)
+  erstelle_wetter.py --daten VERZ     Rohdaten aus messung.json, vorhersage.json, metno.json
+                                      statt aus dem Netz (Tests, Vorschau); --jetzt ZEIT dazu
   erstelle_wetter.py --platzhalter    nur fehlende Seiten durch einen Platzhalter ersetzen
                                       (erster Lauf ohne Daten, siehe snapshots.yml)
   erstelle_wetter.py --liste          Namen der Seiten ausgeben (eine pro Zeile, für snapshots.yml)
@@ -29,7 +34,11 @@ import os
 import sys
 from pathlib import Path
 
-from wetter import layout, modell, quelle
+from datetime import datetime
+
+from wetter import layout, modell
+from wetter.quellen import geosphere, metno
+from wetter.quellen.abruf import AbrufFehler
 from wetter.seiten import SEITEN
 
 AUSGABE = Path("public/wetter")
@@ -73,15 +82,54 @@ def platzhalter_schreiben(ziel: Path = AUSGABE) -> list[str]:
     return neu
 
 
-def daten_laden(json_datei: str | None) -> dict:
-    if json_datei:
-        return json.loads(Path(json_datei).read_text(encoding="utf-8"))
-    return quelle.lade(os.getenv("OPEN_METEO_API_KEY") or None)
+class _Datei:
+    """Rohdaten aus einem Verzeichnis statt aus dem Netz (Tests, Vorschau)."""
+
+    def __init__(self, verzeichnis: str):
+        self.verzeichnis = Path(verzeichnis)
+
+    def __call__(self, name: str):
+        def laden() -> dict:
+            pfad = self.verzeichnis / f"{name}.json"
+            if not pfad.exists():
+                raise AbrufFehler(f"{name}.json fehlt.")
+            return json.loads(pfad.read_text(encoding="utf-8"))
+        return laden
+
+
+def wetter_laden(verzeichnis: str | None = None, jetzt: datetime | None = None) -> modell.Wetter:
+    """
+    Lädt alle Quellen und führt sie zusammen. Nur die GeoSphere-Vorhersage ist Pflicht;
+    fallen Messstation oder MET Norway aus, gibt es eine Warnung im Workflow.
+    """
+    quelle = _Datei(verzeichnis) if verzeichnis else None
+    lade_vorhersage = quelle("vorhersage") if quelle else geosphere.lade_vorhersage
+    lade_messung = quelle("messung") if quelle else geosphere.lade_messung
+    lade_metno = quelle("metno") if quelle else metno.lade
+
+    stunden = geosphere.vorhersage_einlesen(lade_vorhersage())
+
+    messung = None
+    try:
+        messung = geosphere.messung_einlesen(lade_messung())
+        if messung is None:
+            print("::warning::Wetter: keine gültigen Messwerte der Station – Werte aus der Vorhersage.")
+    except (AbrufFehler, modell.DatenFehler) as e:
+        print(f"::warning::Wetter: Messwerte nicht verfügbar ({type(e).__name__}) – Werte aus der Vorhersage.")
+
+    weitere: tuple[modell.Tag, ...] = ()
+    try:
+        weitere = metno.einlesen(lade_metno())
+    except (AbrufFehler, modell.DatenFehler) as e:
+        print(f"::warning::Wetter: MET Norway nicht verfügbar ({type(e).__name__}) – Vorschau nur so weit wie GeoSphere.")
+
+    return modell.zusammenfuehren(messung, stunden, weitere, jetzt)
 
 
 def main(argv: list[str] | None = None) -> int:
     args = argparse.ArgumentParser(description=__doc__.splitlines()[1])
-    args.add_argument("--json", metavar="DATEI")
+    args.add_argument("--daten", metavar="VERZ")
+    args.add_argument("--jetzt", metavar="ZEIT", help="ISO-Zeit mit Zone, nur mit --daten")
     args.add_argument("--platzhalter", action="store_true")
     args.add_argument("--liste", action="store_true")
     args.add_argument("--ziel", default=str(AUSGABE))
@@ -98,9 +146,10 @@ def main(argv: list[str] | None = None) -> int:
             if neu:
                 print(f"::warning::Wetter: noch keine Seite veröffentlicht – Platzhalter für {', '.join(neu)}.")
             return 0
-        wetter = modell.einlesen(daten_laden(a.json))
+        jetzt = modell.zeitpunkt(a.jetzt, "--jetzt") if a.jetzt else None
+        wetter = wetter_laden(a.daten, jetzt)
         seiten_schreiben(wetter, ziel)
-    except quelle.AbrufFehler as e:
+    except AbrufFehler as e:
         print(f"Fehler: {e}", file=sys.stderr)
         return 2
     except modell.DatenFehler as e:
