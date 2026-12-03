@@ -205,13 +205,6 @@ main.container {{ padding: 16px 20px 8px; flex: 1; }}
 }}
 .event-body .meta {{ font-size: 16px; color: var(--muted); margin-top: 6px; }}
 
-.no-events {{
-  color: var(--muted);
-  text-align: center;
-  padding: 28px 16px 32px;
-  font-style: italic;
-}}
-
 footer.foot {{
   color: #6b7280; font-size: 13px; text-align: center; padding: 6px 0 12px;
   margin-top: auto;
@@ -255,22 +248,20 @@ footer.foot {{
             )
         )
 
-        if not events:
-            parts.append('<div class="no-events">–</div>')
-        else:
-            for ev in events:
-                loc_html = ""
-                if ev.get("location"):
-                    loc_html = f'<div class="meta">{html.escape(ev["location"])}</div>'
-                body_html = f'<div class="summary">{ev["summary"]}</div>{loc_html}'
-                parts.append(
-                    "".join(
-                        [
-                            f'<article class="event"><h3 class="event-time">{ev["time"]}</h3>',
-                            f'<div class="event-body">{body_html}</div></article>',
-                        ]
-                    )
+        # Tag ohne Termine bleibt leer (Wunsch des Nutzers, 03.12.2026)
+        for ev in events:
+            loc_html = ""
+            if ev.get("location"):
+                loc_html = f'<div class="meta">{html.escape(ev["location"])}</div>'
+            body_html = f'<div class="summary">{ev["summary"]}</div>{loc_html}'
+            parts.append(
+                "".join(
+                    [
+                        f'<article class="event"><h3 class="event-time">{ev["time"]}</h3>',
+                        f'<div class="event-body">{body_html}</div></article>',
+                    ]
                 )
+            )
 
         parts.append("</div></article>")
 

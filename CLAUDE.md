@@ -79,7 +79,7 @@ Workflow als `snapshots.yml` nennt überhaupt ein Secret. Beides prüfen Tests.
 
 - **Kalender zeigt nur Termine mit „Küchendienst“ oder „Materialausgabe“ im Titel**
   (`ANZUZEIGENDE_BEGRIFFE`); `CLASS:PRIVATE`/`CONFIDENTIAL` nie. Gefiltert wird nur nach Titel,
-  nicht danach, ob ganztägig.
+  nicht danach, ob ganztägig. Ein Tag ohne Termin bleibt leer (kein „–“, 03.12.2026).
 - **Keine Anzeige des Bildalters** auf den Snapshot-Seiten. Die Fußzeile „Kalender zuletzt aktualisiert am …“
   dient als Kontrolle, wann der Workflow zuletzt lief.
 - **Die Quellseiten („Input-Seiten“) werden über dieses Projekt nicht veröffentlicht.** Ihre Adressen und ihr
