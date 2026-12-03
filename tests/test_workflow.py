@@ -61,8 +61,10 @@ def runner_bash(block: str, ordner: Path, env: dict[str, str],
                           capture_output=True, text=True, timeout=60)
 
 
-RENDER_SCHRITT = "6. Snapshots direkt auf dem Runner rendern (Chrome)"
+RENDER_SCHRITT = "R4. Snapshots direkt auf dem Runner rendern (Chrome)"
 TESTS_WORKFLOW = WORKFLOW.parent / "tests.yml"
+BUILD_INSTALLATION = "3. Python-Abhängigkeiten installieren"
+RENDER_INSTALLATION = "R3. Playwright installieren"
 
 
 @unittest.skipUnless(shutil.which("bash"), "bash benötigt")
@@ -134,18 +136,19 @@ class WorkflowSchritt(unittest.TestCase):
                           "\n".join(zeilen[start:ende]))
 
     def test_checkout_hinterlegt_kein_zugangstoken(self):
-        # Der Render-Schritt startet einen Browser, der den Code der Quellseiten ausführt. Im
-        # Arbeitsverzeichnis liegt deshalb kein Zugangstoken (der Lauf braucht es auch nicht).
+        # Der Render-Job startet einen Browser, der den Code der Quellseiten ausführt. Im Arbeitsverzeichnis
+        # liegt deshalb kein Zugangstoken – bei keinem Checkout (der Lauf braucht es auch nicht).
         zeilen = WORKFLOW.read_text(encoding="utf-8").splitlines()
         orte = [i for i, z in enumerate(zeilen) if "uses: actions/checkout@" in z]
-        self.assertEqual(len(orte), 1)
-        ende = next(i for i in range(orte[0] + 1, len(zeilen)) if zeilen[i].lstrip().startswith("- name: "))
-        self.assertIn("persist-credentials: false", [z.strip() for z in zeilen[orte[0]:ende]])
+        self.assertEqual(len(orte), 2)   # je Job einer
+        for ort in orte:
+            ende = next(i for i in range(ort + 1, len(zeilen)) if zeilen[i].lstrip().startswith("- name: "))
+            self.assertIn("persist-credentials: false", [z.strip() for z in zeilen[ort:ende]])
 
-    def installation(self, modus: str) -> tuple[int, str, list[str]]:
+    def installation(self, schritt: str, modus: str) -> tuple[int, str, list[str]]:
         """
-        Führt Schritt 3 mit einem Ersatz-„pip“ aus. modus: „ok“, „immer“ (scheitert stets) oder „playwright“
-        (scheitert, solange Playwright in der Liste steht). Liefert (Exit-Code, Ausgabe, Paketlisten der Aufrufe).
+        Führt einen Installationsschritt mit einem Ersatz-„pip“ aus. modus: „ok“ oder „immer“ (scheitert stets).
+        Liefert (Exit-Code, Ausgabe, Paketnamen je Aufruf).
         """
         arbeit = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, arbeit, True)
@@ -158,37 +161,36 @@ class WorkflowSchritt(unittest.TestCase):
             DATEI="${{!#}}"
             N=$(( $(ls "{arbeit}"/aufruf-* 2>/dev/null | wc -l) + 1 ))
             cp "${{DATEI}}" "{arbeit}/aufruf-${{N}}"
-            case "{modus}" in
-              ok) exit 0 ;;
-              immer) exit 1 ;;
-              *) if grep -qi '^playwright==' "${{DATEI}}"; then exit 1; fi; exit 0 ;;
-            esac
+            [ "{modus}" = "ok" ]
         """), encoding="utf-8")
         (ersatz / "pip").chmod(0o755)
         env = dict(os.environ, PATH=f"{ersatz}{os.pathsep}{os.environ['PATH']}", RUNNER_TEMP=str(arbeit / "tmp"))
-        p = runner_bash(schritt_run_block("3. Python-Abhängigkeiten installieren"), arbeit, env)
-        listen = [d.read_text(encoding="utf-8") for d in sorted(arbeit.glob("aufruf-*"))]
+        p = runner_bash(schritt_run_block(schritt), arbeit, env)
+        listen = [[z.split("==")[0] for z in d.read_text(encoding="utf-8").splitlines() if z.strip() and not z.startswith("#")]
+                  for d in sorted(arbeit.glob("aufruf-*"))]
         return p.returncode, p.stdout + p.stderr, listen
 
-    def test_installation_im_normalfall(self):
-        code, ausgabe, listen = self.installation("ok")
+    def test_build_job_installiert_alles_ausser_playwright(self):
+        code, ausgabe, listen = self.installation(BUILD_INSTALLATION, "ok")
         self.assertEqual(code, 0, ausgabe)
-        self.assertEqual(listen, [(WURZEL / "requirements.txt").read_text(encoding="utf-8")])
+        self.assertEqual(listen, [["requests", "icalendar", "python-dateutil"]])
+
+    def test_build_job_ohne_pakete_bricht_ab(self):
+        # Ohne die Kalender-Pakete geht nichts: Der Lauf bricht hier ab, die veröffentlichte Seite bleibt
+        code, _, listen = self.installation(BUILD_INSTALLATION, "immer")
+        self.assertNotEqual(code, 0)
+        self.assertEqual(len(listen), 1)
+
+    def test_render_job_installiert_nur_playwright(self):
+        code, ausgabe, listen = self.installation(RENDER_INSTALLATION, "ok")
+        self.assertEqual(code, 0, ausgabe)
+        self.assertEqual(listen, [["playwright", "greenlet"]])
         self.assertNotIn("::warning::", ausgabe)
 
-    def test_playwright_nicht_installierbar_reisst_den_kalender_nicht_mit(self):
-        code, ausgabe, listen = self.installation("playwright")
+    def test_playwright_nicht_installierbar_laesst_den_lauf_nicht_scheitern(self):
+        code, ausgabe, _ = self.installation(RENDER_INSTALLATION, "immer")
         self.assertEqual(code, 0, ausgabe)
-        self.assertIn("::warning::Paketinstallation fehlgeschlagen", ausgabe)
-        self.assertEqual(len(listen), 2)
-        pakete = [z.split("==")[0] for z in listen[1].splitlines() if z.strip() and not z.startswith("#")]
-        self.assertEqual(pakete, ["requests", "icalendar", "python-dateutil"])
-
-    def test_installation_scheitert_ganz(self):
-        # Ohne die Kalender-Pakete geht nichts: Der Lauf bricht hier ab, die veröffentlichte Seite bleibt
-        code, _, listen = self.installation("immer")
-        self.assertNotEqual(code, 0)
-        self.assertEqual(len(listen), 2)
+        self.assertIn("::warning::Playwright konnte nicht installiert werden", ausgabe)
 
     def test_jedes_secret_steht_nur_an_seinem_schritt(self):
         # Der Browser im Render-Schritt führt den Code der Quellseiten aus und erbt die Umgebung seines
@@ -253,6 +255,81 @@ class WorkflowSchritt(unittest.TestCase):
             """)
         self.assertEqual(self.secrets_je_schritt(workflow), {
             "GANZ_OBEN": [None], "NUR_EINS": ["eins"], "DOPPELT": ["eins", "zwei"], "AM_JOB": [None]})
+
+
+def job_text(name: str) -> str:
+    """Der Text eines Jobs in snapshots.yml (von „  name:“ bis zum nächsten Job)."""
+    zeilen = WORKFLOW.read_text(encoding="utf-8").splitlines()
+    start = zeilen.index(f"  {name}:")
+    ende = next((i for i in range(start + 1, len(zeilen)) if re.match(r"^  [A-Za-z0-9_-]+:\s*$", zeilen[i])), len(zeilen))
+    return "\n".join(zeilen[start:ende])
+
+
+class Jobs(unittest.TestCase):
+    """
+    Chrome läuft ohne Sandbox und führt den Code der Quellseiten aus. Deshalb rendert ein eigener Job ohne
+    Deploy-Rechte und ohne andere Secrets; er gibt nur fertige PNGs weiter. Der Lauf darf am Rendern nie
+    scheitern: Fehlen die Bilder, nehmen die Schritte 7–9 den Screenshot-Dienst.
+    """
+
+    def test_nur_der_build_job_darf_deployen(self):
+        text = WORKFLOW.read_text(encoding="utf-8")
+        oben = text[:text.index("\njobs:")]
+        self.assertRegex(oben, r"\npermissions:\n  contents: read\n")
+        self.assertNotRegex(oben, r"pages:|id-token:")
+        self.assertNotRegex(job_text("rendern"), r"permissions:|pages:|id-token:|environment:")
+        build = job_text("build-and-publish")
+        self.assertIn("      pages: write", build)
+        self.assertIn("      id-token: write", build)
+
+    def test_render_schritt_liegt_im_render_job(self):
+        self.assertIn(f"- name: {RENDER_SCHRITT}", job_text("rendern"))
+        self.assertIn("uses: actions/deploy-pages@", job_text("build-and-publish"))
+        self.assertNotIn("deploy-pages", job_text("rendern"))
+        self.assertNotIn("upload-pages-artifact", job_text("rendern"))
+
+    def test_build_job_laeuft_auch_ohne_gerenderte_bilder(self):
+        build = job_text("build-and-publish")
+        self.assertIn("    needs: rendern", build)
+        self.assertIn("    if: ${{ !cancelled() }}", build)
+        self.assertRegex(job_text("rendern"), r"timeout-minutes: \d+")
+        # Der Download darf scheitern (kein Bild gerendert); dann nimmt safe_fetch.sh den Dienst
+        download = build[build.index("uses: actions/download-artifact@") - 400:]
+        download = download[:download.index("- name: 7.")]
+        self.assertIn("continue-on-error: true", download)
+        self.assertIn("name: snapshots-bilder", download)
+        self.assertIn("path: ${{ runner.temp }}/snapshots\n", download + "\n")
+
+    def test_weitergegeben_werden_nur_die_bilder(self):
+        # Artefakte eines öffentlichen Repos kann jeder angemeldete Nutzer laden
+        rendern = job_text("rendern")
+        upload = rendern[rendern.index("uses: actions/upload-artifact@"):]
+        self.assertIn("name: snapshots-bilder", upload)
+        self.assertIn("path: ${{ runner.temp }}/snapshots/*.png", upload)
+        self.assertIn("if-no-files-found: ignore", upload)
+        self.assertIn("retention-days: 1", upload)
+        self.assertEqual(rendern.count("uses: actions/upload-artifact@"), 1)
+        self.assertEqual(WORKFLOW.read_text(encoding="utf-8").count("actions/upload-artifact@"), 1)
+
+    def test_actions_sind_per_commit_gepinnt(self):
+        for zeile in WORKFLOW.read_text(encoding="utf-8").splitlines():
+            if "uses:" in zeile:
+                self.assertRegex(zeile, r"uses: [\w.-]+/[\w.-]+@[0-9a-f]{40} # v\d", zeile)
+
+    def test_schritte_5_und_5b_rufen_ihre_skripte(self):
+        # Die Logik steht in eigenen Skripten (modular), nicht als Bash im Workflow
+        self.assertEqual(schritt_run_block_einzeilig("5. Kalender-HTML erstellen"),
+                         "bash .github/workflows/kalender_schritt.sh")
+        self.assertEqual(schritt_run_block_einzeilig("5b. Wetterseiten erstellen"),
+                         "bash .github/workflows/wetter_schritt.sh")
+
+
+def schritt_run_block_einzeilig(name: str) -> str:
+    """Der einzeilige run-Eintrag des benannten Schritts."""
+    zeilen = WORKFLOW.read_text(encoding="utf-8").splitlines()
+    start = zeilen.index(f"      - name: {name}")
+    ende = next((i for i in range(start + 1, len(zeilen)) if zeilen[i].lstrip().startswith("- name: ")), len(zeilen))
+    return next(z.strip()[len("run: "):] for z in zeilen[start:ende] if z.strip().startswith("run: "))
 
 
 @unittest.skipUnless(shutil.which("bash"), "bash benötigt")

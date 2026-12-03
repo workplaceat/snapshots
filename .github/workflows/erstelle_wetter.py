@@ -23,7 +23,7 @@ Aufrufe:
   erstelle_wetter.py --liste          Namen der Seiten ausgeben (eine pro Zeile, für snapshots.yml)
 
 Exit-Codes: 0 ok, 2 Daten nicht abrufbar, 3 Daten fehlerhaft oder unerwarteter Fehler.
-Meldungen enthalten nie den API-Key oder einen Traceback (öffentliche Logs).
+Meldungen enthalten nur den Fehlertyp, nie Antworttexte oder einen Traceback (öffentliche Logs).
 """
 
 from __future__ import annotations

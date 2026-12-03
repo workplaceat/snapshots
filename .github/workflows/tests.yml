@@ -14,8 +14,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  kalender:
-    name: Kalender-Skript
+  tests:
+    name: Regressionstests
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

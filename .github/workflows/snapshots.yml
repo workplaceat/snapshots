@@ -7,10 +7,9 @@ on:
     - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
 
+# Nur Lesen; die Rechte für den Deploy bekommt allein der Job build-and-publish.
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -18,129 +17,44 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-and-publish:
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
-
-    # Secrets stehen bewusst nicht hier, sondern nur an dem Schritt, der sie braucht: So sieht sie
-    # weder eine fremde Action noch der Browser in Schritt 6, der den Code der Quellseiten ausführt.
-    env:
-      PROJECT_NAME: "Website"
+  # Eigener Job, damit Chrome (ohne Sandbox, führt den Code der Quellseiten aus) nie im selben Job läuft wie
+  # der Deploy: Hier gibt es keine Deploy-Rechte, kein anderes Secret und nichts, was später veröffentlicht
+  # würde, außer den fertig geprüften Bildern. Der Job lässt den Lauf nie scheitern (siehe Schritt R4).
+  rendern:
+    name: Snapshots rendern
+    runs-on: ubuntu-latest   # mit vorinstalliertem Google Chrome
+    timeout-minutes: 10
 
     steps:
-      - name: 1. Repository auschecken
+      - name: R1. Repository auschecken
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Kein Zugangstoken im Arbeitsverzeichnis hinterlegen: Der Lauf braucht es nicht, und der
-          # Browser in Schritt 6 führt den Code der Quellseiten aus.
+          # Kein Zugangstoken im Arbeitsverzeichnis: Der Browser führt den Code der Quellseiten aus.
           persist-credentials: false
 
-      - name: 2. Python-Umgebung einrichten
+      - name: R2. Python-Umgebung einrichten
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.11'
 
-      - name: 3. Python-Abhängigkeiten installieren
-        # Feste, im Betrieb erprobte Versionen (keine ungeprüften Updates), siehe requirements.txt.
-        # Lässt sich Playwright einmal nicht installieren, darf das den Kalender nicht mitreißen:
-        # Dann werden die übrigen Pakete allein installiert, und die Snapshots nehmen den Ersatzweg.
+      - name: R3. Playwright installieren
+        # Nur Playwright und seine Abhängigkeit (feste Versionen aus requirements.txt). Scheitert das, rendert
+        # Schritt R4 nichts (Warnung „Playwright ist nicht verfügbar“), und die Bilder kommen vom Dienst.
         shell: bash
         run: |
           set -uo pipefail
-          if pip install -r requirements.txt; then
-            exit 0
+          grep -i -E '^(playwright|greenlet)==' requirements.txt > "${RUNNER_TEMP}/requirements-rendern.txt"
+          if ! pip install -r "${RUNNER_TEMP}/requirements-rendern.txt"; then
+            echo "::warning::Playwright konnte nicht installiert werden – Snapshots über den Ersatzweg."
           fi
-          echo "::warning::Paketinstallation fehlgeschlagen – zweiter Versuch ohne Playwright (Snapshots über den Ersatzweg)."
-          grep -v -i -E '^(playwright|greenlet)==' requirements.txt > "${RUNNER_TEMP}/requirements-ohne-playwright.txt"
-          pip install -r "${RUNNER_TEMP}/requirements-ohne-playwright.txt"
+          exit 0
 
-      - name: 4. Verzeichnisse vorbereiten und BASE_URL setzen
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p public/470-842-351 public/166-544-332 public/287-953-334 public/calendar
-          : > public/.nojekyll
-          echo "TS=$(date -u +%Y%m%d%H%M%S)" >> "$GITHUB_ENV"
-          OWNER_LOWER="$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')"
-          REPO_NAME="${GITHUB_REPOSITORY#*/}"
-          REPO_LOWER="$(echo "${REPO_NAME}" | tr '[:upper:]' '[:lower:]')"
-          if [ "${REPO_LOWER}" = "${OWNER_LOWER}.github.io" ]; then
-            echo "BASE_URL=https://${OWNER_LOWER}.github.io" >> "$GITHUB_ENV"
-          else
-            echo "BASE_URL=https://${OWNER_LOWER}.github.io/${REPO_NAME}" >> "$GITHUB_ENV"
-          fi
-
-      - name: 5. Kalender-HTML erstellen
-        shell: bash
-        env:
-          ICS_URL: ${{ secrets.ICS_CALENDAR_URL }}
-        run: |
-          set -uo pipefail
-          if python .github/workflows/erstelle_kalender.py; then
-            exit 0
-          fi
-          # ICS-Quelle nicht erreichbar: veröffentlichten Stand behalten, damit die
-          # Snapshots trotzdem aktualisiert werden. Die Zeile "zuletzt aktualisiert"
-          # im Kalender zeigt dann weiterhin den Zeitpunkt des letzten Erfolgs.
-          echo "::warning::Kalender konnte nicht neu erstellt werden – vorheriger Stand wird beibehalten."
-          ALT="public/calendar/.alt.html"
-          if curl -fsS --connect-timeout 10 --max-time 30 --retry 2 --retry-delay 2 \
-               "${BASE_URL}/calendar/index.html" -o "${ALT}" \
-             && grep -q 'class="grid"' "${ALT}"; then
-            mv -f "${ALT}" public/calendar/index.html
-            exit 0
-          fi
-          rm -f "${ALT}"
-          # Auch der veröffentlichte Kalender ist nicht abrufbar. Ein Deploy ohne Kalender
-          # würde die Kalenderseite auf dem TV durch einen 404-Fehler ersetzen. Deshalb wird
-          # der Lauf hier bewusst abgebrochen: Die zuletzt veröffentlichte Seite (Kalender
-          # und Snapshots) bleibt dann unverändert online, der nächste Lauf versucht es erneut.
-          echo "::error::Kalender weder neu erstellt noch vom veröffentlichten Stand übernommen – Lauf abgebrochen, veröffentlichte Seite bleibt unverändert."
-          exit 1
-
-      - name: 5b. Wetterseiten erstellen
-        # Eigener Schritt, unabhängig von Kalender und Snapshots (siehe erstelle_wetter.py).
-        # Daten von GeoSphere Austria und MET Norway (frei, ohne Schlüssel).
-        shell: bash
-        run: |
-          set -uo pipefail
-          SKRIPT=.github/workflows/erstelle_wetter.py
-          if python "${SKRIPT}"; then
-            exit 0
-          fi
-          # Wie beim Kalender: veröffentlichten Stand je Seite übernehmen (nur echte Wetterseiten).
-          # Die Seiten zeigen "Stand hh:mm Uhr", daher ist ein älterer Stand auf dem TV erkennbar.
-          echo "::warning::Wetterseiten konnten nicht neu erstellt werden – vorheriger Stand wird beibehalten."
-          ALT="public/wetter/.alt.html"
-          mkdir -p public/wetter
-          for SEITE in $(python "${SKRIPT}" --liste); do
-            mkdir -p "public/wetter/${SEITE}"
-            CODE="$(curl -sSL --connect-timeout 10 --max-time 30 --retry 2 --retry-delay 2 \
-                      -w '%{http_code}' "${BASE_URL}/wetter/${SEITE}/index.html" -o "${ALT}" || true)"
-            if [ "${CODE}" = "200" ] && grep -q 'class="wetter"' "${ALT}"; then
-              mv -f "${ALT}" "public/wetter/${SEITE}/index.html"
-            elif [ "${CODE}" = "404" ]; then
-              # Noch nie veröffentlicht (erster Lauf): Platzhalter folgt unten
-              rm -f "${ALT}"
-            else
-              # Unklar, ob eine Seite veröffentlicht ist: Abbrechen, statt sie durch einen
-              # 404 oder Platzhalter zu ersetzen. Die veröffentlichte Seite bleibt komplett online.
-              rm -f "${ALT}"
-              echo "::error::Wetterseite ${SEITE} weder neu erstellt noch vom veröffentlichten Stand übernommen – Lauf abgebrochen, veröffentlichte Seite bleibt unverändert."
-              exit 1
-            fi
-          done
-          python "${SKRIPT}" --platzhalter
-
-      - name: 6. Snapshots direkt auf dem Runner rendern (Chrome)
+      - name: R4. Snapshots direkt auf dem Runner rendern (Chrome)
         # Statt des externen Screenshot-Dienstes: Die Quellseiten werden im vorinstallierten Chrome
         # geöffnet und als Bild gespeichert (siehe erstelle_snapshot.py). Die Adressen der Seiten
         # stehen nur diesem einen Schritt zur Verfügung und erscheinen nie im Log.
         # Der Schritt lässt den Lauf nie scheitern: Fehlt danach das Bild einer Seite, nimmt
-        # safe_fetch.sh in den Schritten darunter den Screenshot-Dienst als Ersatz (er bleibt dafür
+        # safe_fetch.sh im Build-Job (Schritte 7–9) den Screenshot-Dienst als Ersatz (er bleibt dafür
         # dauerhaft bestehen).
         shell: bash
         env:
@@ -159,6 +73,90 @@ jobs:
             echo "::warning::Snapshots: Rendern abgebrochen (Code ${CODE}) – Ersatz über den Screenshot-Dienst."
           fi
           exit 0
+
+      - name: R5. Bilder an den Build-Job weitergeben
+        # Nur die fertig geprüften PNGs (im Fehlerfall gibt es keine Datei). Artefakte eines öffentlichen Repos
+        # kann jeder angemeldete Nutzer laden: hier also nie Logs, Seiteninhalte oder Fehlerbilder.
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: snapshots-bilder
+          path: ${{ runner.temp }}/snapshots/*.png
+          if-no-files-found: ignore
+          retention-days: 1
+
+  build-and-publish:
+    # Läuft auch, wenn das Rendern scheiterte: Dann kommen die Snapshots vom Screenshot-Dienst.
+    needs: rendern
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
+
+    # Secrets stehen bewusst nicht hier, sondern nur an dem Schritt, der sie braucht.
+    env:
+      PROJECT_NAME: "Website"
+
+    steps:
+      - name: 1. Repository auschecken
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Kein Zugangstoken im Arbeitsverzeichnis hinterlegen: Der Lauf braucht es nicht.
+          persist-credentials: false
+
+      - name: 2. Python-Umgebung einrichten
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+
+      - name: 3. Python-Abhängigkeiten installieren
+        # Feste, im Betrieb erprobte Versionen (requirements.txt), ohne Playwright: Das braucht nur der Job
+        # „rendern“. Scheitert die Installation, bricht der Lauf ab; die veröffentlichte Seite bleibt.
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -v -i -E '^(playwright|greenlet)==' requirements.txt > "${RUNNER_TEMP}/requirements-bauen.txt"
+          pip install -r "${RUNNER_TEMP}/requirements-bauen.txt"
+
+      - name: 4. Verzeichnisse vorbereiten und BASE_URL setzen
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p public/470-842-351 public/166-544-332 public/287-953-334 public/calendar
+          : > public/.nojekyll
+          echo "TS=$(date -u +%Y%m%d%H%M%S)" >> "$GITHUB_ENV"
+          OWNER_LOWER="$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')"
+          REPO_NAME="${GITHUB_REPOSITORY#*/}"
+          REPO_LOWER="$(echo "${REPO_NAME}" | tr '[:upper:]' '[:lower:]')"
+          if [ "${REPO_LOWER}" = "${OWNER_LOWER}.github.io" ]; then
+            echo "BASE_URL=https://${OWNER_LOWER}.github.io" >> "$GITHUB_ENV"
+          else
+            echo "BASE_URL=https://${OWNER_LOWER}.github.io/${REPO_NAME}" >> "$GITHUB_ENV"
+          fi
+
+      - name: 5. Kalender-HTML erstellen
+        # Neu erstellen, sonst veröffentlichten Stand übernehmen, sonst Abbruch (siehe kalender_schritt.sh)
+        env:
+          ICS_URL: ${{ secrets.ICS_CALENDAR_URL }}
+        run: bash .github/workflows/kalender_schritt.sh
+
+      - name: 5b. Wetterseiten erstellen
+        # Daten von GeoSphere Austria und MET Norway (frei, ohne Schlüssel); Ersatz siehe wetter_schritt.sh
+        run: bash .github/workflows/wetter_schritt.sh
+
+      - name: 6. Selbst gerenderte Bilder übernehmen
+        # Aus dem Job „rendern“ (nur Bilder, die das Skript geprüft hat). Fehlt das Artefakt, weil keine Seite
+        # gerendert wurde oder der Job scheiterte, nehmen die Schritte 7–9 von selbst den Screenshot-Dienst.
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: snapshots-bilder
+          path: ${{ runner.temp }}/snapshots
 
       - name: 7. Snapshot 470-842-351 aktualisieren
         env:

@@ -19,6 +19,7 @@ import importlib.util
 import io
 import os
 import re
+import sys
 import tempfile
 import unittest
 from datetime import datetime
@@ -366,7 +367,8 @@ class KeineInhalteImLog(unittest.TestCase):
 
     def test_fehler_bei_terminen_nennen_nur_nummern(self):
         fehler = ValueError(f"{self.GEHEIM} GEHEIMER-ORT")
-        with mock.patch.object(kalender, "add_event_local", side_effect=fehler):
+        # Das Paket kalender/ hat der Einstieg geladen; eingetragen wird in kalender/sammler.py
+        with mock.patch.object(sys.modules["kalender.sammler"], "add_event_local", side_effect=fehler):
             _, code, out, log = fuehre_aus(self._termine())
         self.assertNotEqual(code, 0)  # alle Termine fehlerhaft → Abbruch (siehe FehlerBeiTerminen)
         self.assertNotIn("GEHEIM", out)
@@ -695,3 +697,44 @@ class Regression(KalenderTestBasis):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ------------------------------------------------------------------------------------
+# Aufbau des Pakets kalender/ (modular, kein Monolith)
+# ------------------------------------------------------------------------------------
+
+class Aufbau(unittest.TestCase):
+    """Ein Modul je Aufgabe; Abhängigkeiten nur in eine Richtung (ablauf → quelle/sammler/seite → filter/zeit)."""
+
+    PAKET = SKRIPT.parent / "kalender"
+
+    # Modul -> Module des Pakets, die es benutzen darf
+    ERLAUBT = {
+        "filter": set(),
+        "zeit": set(),
+        "quelle": set(),
+        "seite": set(),
+        "sammler": {"filter", "zeit"},
+        "ablauf": {"quelle", "sammler", "seite"},
+    }
+
+    def test_jedes_modul_ist_erfasst(self):
+        vorhanden = {p.stem for p in self.PAKET.glob("*.py")} - {"__init__"}
+        self.assertEqual(vorhanden, set(self.ERLAUBT))
+
+    def test_abhaengigkeiten_laufen_nur_in_eine_richtung(self):
+        import ast
+        for name, erlaubt in self.ERLAUBT.items():
+            baum = ast.parse((self.PAKET / f"{name}.py").read_text(encoding="utf-8"))
+            benutzt = set()
+            for knoten in ast.walk(baum):
+                if isinstance(knoten, ast.ImportFrom) and knoten.level == 1:
+                    if knoten.module is None:
+                        benutzt.update(alias.name for alias in knoten.names)
+                    else:
+                        benutzt.add(knoten.module)
+            self.assertLessEqual(benutzt, erlaubt, f"{name}.py benutzt {sorted(benutzt - erlaubt)}")
+
+    def test_einstieg_ist_nur_einstieg(self):
+        # Die Logik gehört ins Paket, nicht zurück in erstelle_kalender.py
+        self.assertLess(len(SKRIPT.read_text(encoding="utf-8").splitlines()), 40)

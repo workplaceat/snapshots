@@ -205,6 +205,32 @@ class ModellTest(unittest.TestCase):
         self.assertEqual(modell.tagescode([(1, True), (9, False)]), 9)
         self.assertIsNone(modell.tagescode([]))
 
+    def test_tagescode_nimmt_das_staerkste_wetter_nicht_den_hoechsten_code(self):
+        def tag(*codes_und_stunden):
+            return [(c, True) for c, n in codes_und_stunden for _ in range(n)]
+
+        # Starkregen den ganzen Tag, ein leichter Schauer: Starkregen (früher „Regenschauer“, Code 17)
+        self.assertEqual(modell.tagescode(tag((10, 8), (17, 1))), 10)
+        # Starker Schneefall, ein leichter Schneeregenschauer: Starker Schneefall (früher Code 20)
+        self.assertEqual(modell.tagescode(tag((16, 8), (20, 1))), 16)
+        # Schweres Gewitter vor Gewitter mit Schneeregen (früher Code 29)
+        self.assertEqual(modell.tagescode(tag((28, 2), (29, 1))), 28)
+        # Gewitter vor jedem Niederschlag, auch vor starkem
+        self.assertEqual(modell.tagescode(tag((10, 8), (26, 1))), 26)
+        # Gleiche Stärke: der häufigere Code
+        self.assertEqual(modell.tagescode(tag((9, 3), (15, 5))), 15)
+        self.assertEqual(modell.tagescode(tag((9, 5), (15, 3))), 9)
+        # Gleiche Stärke und Häufigkeit: Dauerniederschlag vor Schauer
+        self.assertEqual(modell.tagescode(tag((18, 2), (9, 2))), 9)
+        # Niederschlag hat weiter Vorrang vor Wolken
+        self.assertEqual(modell.tagescode(tag((1, 10), (8, 1))), 8)
+
+    def test_jeder_niederschlagscode_hat_eine_staerke(self):
+        for code in range(8, 33):
+            self.assertIn(wettercodes.staerke(code), (1, 2, 3), code)
+        for code in range(1, 8):
+            self.assertEqual(wettercodes.staerke(code), 0, code)
+
     def test_gefuehlt(self):
         self.assertEqual(modell.gefuehlte_temperatur(-2.2, 4.68), -2.2)  # zu wenig Wind
         self.assertAlmostEqual(modell.gefuehlte_temperatur(0, 20), -5.2, places=1)

@@ -17,21 +17,27 @@ Repo und Pages sind **öffentlich**, ebenso die Action-Logs.
 
 ## Dateien
 
-- `.github/workflows/snapshots.yml` – baut alles und deployt auf Pages. Rendert die Snapshots (Schritt 6) und
-  ruft je Seite `safe_fetch.sh` auf (Schritte 7–9).
+- `.github/workflows/snapshots.yml` – baut alles und deployt auf Pages. Zwei Jobs: `rendern` (Snapshots in
+  Chrome, Schritt R4, gibt nur die PNGs als Artefakt weiter) und `build-and-publish` (Kalender Schritt 5,
+  Wetter 5b, übernimmt die Bilder in Schritt 6, ruft je Seite `safe_fetch.sh` auf (Schritte 7–9), Deploy).
+- `.github/workflows/kalender_schritt.sh`, `wetter_schritt.sh` – Schritte 5 und 5b samt Ersatz (veröffentlichten
+  Stand übernehmen oder Lauf abbrechen); eine Funktion je Schritt, die Reihenfolge steht am Dateiende
 - `.github/workflows/erstelle_snapshot.py` – Einstieg zum Rendern der Snapshot-Bilder auf dem Runner
   (vorinstalliertes Chrome über Playwright). Die Arbeit steckt im Paket daneben:
 - `.github/workflows/snapshot/` – das Render-Skript, ein Modul je Aufgabe (siehe „Aufbau“ unter „Snapshots
   selbst rendern“)
 - `.github/workflows/safe_fetch.sh` – aktualisiert eine Snapshot-Seite (`public/<ID>/image.png` und
   `index.html`): selbst gerendertes Bild, sonst Screenshot-Dienst, sonst das veröffentlichte Bild
-- `.github/workflows/erstelle_kalender.py` – ICS → HTML (`public/calendar/index.html`)
+- `.github/workflows/erstelle_kalender.py` – Einstieg ICS → HTML (`public/calendar/index.html`); die Arbeit steckt
+  im Paket `.github/workflows/kalender/` (`filter`, `zeit`, `quelle`, `sammler`, `seite`, `ablauf`)
 - `.github/workflows/repo-keepalive.yml` – wöchentlich; leerer Commit, wenn `main` ≥ 45 Tage still ist
   (GitHub deaktiviert geplante Workflows nach 60 Tagen ohne Aktivität)
 - `.github/workflows/tests.yml` – führt die Regressionstests bei jedem PR und Push auf `main` aus; scheitert
   auch, wenn Tests übersprungen wurden (dann fehlt dem Runner eine Voraussetzung)
 - `.github/dependabot.yml` – monatlicher Sammel-PR für die per Commit-SHA gepinnten Actions
-- `tests/test_erstelle_kalender.py` – Regressionstests für das Kalender-Skript (präparierte ICS je Fall)
+- `tests/test_erstelle_kalender.py` – Regressionstests für das Kalender-Skript (präparierte ICS je Fall) und den
+  Aufbau des Pakets `kalender/` (welches Modul welches verwenden darf)
+- `tests/test_kalender_schritt.py` – Schritt 5 (`kalender_schritt.sh`) gegen lokalen Server
 - `tests/test_safe_fetch.py` – Tests für `safe_fetch.sh` (gegen lokalen HTTP-Server; prüft auch, dass die
   Snapshot-`index.html` byte-identisch bleibt)
 - `tests/test_erstelle_snapshot.py` – Tests für das Render-Skript als Ganzes (nachgebaute Quellseite auf
@@ -39,7 +45,7 @@ Repo und Pages sind **öffentlich**, ebenso die Action-Logs.
 - `tests/test_snapshot_module.py` – Tests für die einzelnen Module des Render-Skripts (ohne Browser) und für
   den Aufbau (welches Modul welches verwenden darf)
 - `tests/test_workflow.py` – Tests für die Workflow-Schritte (Installation, Render-Schritt, Aufrufe von
-  `safe_fetch.sh`, Verteilung der Secrets) und für den Testlauf in `tests.yml`
+  `safe_fetch.sh`, Verteilung der Secrets), die Trennung der Jobs (Rechte, Artefakt) und den Testlauf in `tests.yml`
 - `tests/hilfen.py`, `tests/quellseite.py` – Hilfen für die Tests: Pfade, PNG-Werkzeuge und Aufruf des Skripts;
   die nachgebaute Quellseite mit ihren Szenarien
 - `requirements.txt` – feste Python-Paketversionen (von beiden Workflows installiert)
@@ -101,10 +107,14 @@ Workflow als `snapshots.yml` nennt überhaupt ein Secret. Beides prüfen Tests.
   curl für Secret-URLs ohne `-S`.
 - Paketversionen sind in `requirements.txt` fest (`requests`, `icalendar`, `python-dateutil`, `playwright` und
   dessen einzige Abhängigkeit `greenlet`); Python 3.11. Nur von Hand aktualisieren, danach Tests laufen lassen.
-  Lässt sich Playwright einmal nicht installieren, installiert Schritt 3 die übrigen Pakete allein
-  (`::warning::`): Der Kalender wird trotzdem gebaut, die Snapshots kommen dann über den Dienst.
+  Playwright installiert nur der Job `rendern` (Schritt R3), der Build-Job nur die übrigen Pakete (Schritt 3).
+  Lässt sich Playwright einmal nicht installieren, gibt es eine `::warning::`, und die Snapshots kommen über
+  den Dienst; der Kalender ist davon nie betroffen.
 - Actions sind per Commit-SHA gepinnt (Kommentar `# v4` usw. dahinter); Dependabot schlägt Updates vor.
-- Aufbau Kalender-Skript: `lade_ics()` → `parse_ics()` → `WochenSammler(...).sammeln()` → `render_html()`.
+- Aufbau Kalender-Skript (Paket `kalender/`, ein Modul je Aufgabe wie bei Snapshots und Wetter):
+  `quelle.lade_ics()` → `quelle.parse_ics()` → `sammler.WochenSammler(...).sammeln()` → `seite.render_html()`,
+  zusammengesetzt in `ablauf.py`. Abhängigkeiten nur `ablauf` → `quelle`/`sammler`/`seite` → `filter`/`zeit`
+  (Test `Aufbau` in `tests/test_erstelle_kalender.py`). Beim Aufteilen am 03.12.2026 blieb die Seite byte-gleich.
 - Fehlerverhalten: Kalender nicht erstellbar → veröffentlichter Stand wird übernommen (nur wenn er die
   Kalenderstruktur `class="grid"` enthält). Ist auch der nicht abrufbar, bricht der Lauf **bewusst** ab: Ein
   Deploy ohne Kalender würde die Kalenderseite durch einen 404 ersetzen; so bleibt die zuletzt
@@ -122,17 +132,27 @@ Workflow als `snapshots.yml` nennt überhaupt ein Secret. Beides prüfen Tests.
 
 ## Snapshots selbst rendern (seit Dezember 2026)
 
-Früher lieferte ein externer Screenshot-Dienst die Bilder. Jetzt öffnet Schritt 6 von `snapshots.yml` die
-Quellseiten im vorinstallierten Chrome des Runners (`erstelle_snapshot.py`) und legt die Bilder unter
-`${RUNNER_TEMP}/snapshots/<ID>.png` ab (außerhalb von `public/`). `safe_fetch.sh` (Schritte 7–9, ein Aufruf je
-Seite) bekommt diesen Pfad als 5. Argument. Reihenfolge je Seite:
+Früher lieferte ein externer Screenshot-Dienst die Bilder. Jetzt öffnet Schritt R4 im Job `rendern` von
+`snapshots.yml` die Quellseiten im vorinstallierten Chrome des Runners (`erstelle_snapshot.py`) und legt die
+Bilder unter `${RUNNER_TEMP}/snapshots/<ID>.png` ab. Schritt R5 gibt nur diese PNGs als Artefakt
+`snapshots-bilder` weiter (1 Tag Aufbewahrung; im Fehlerfall gibt es keine Datei). Der Job `build-and-publish`
+lädt es in Schritt 6 an dieselbe Stelle, `safe_fetch.sh` (Schritte 7–9, ein Aufruf je Seite) bekommt den Pfad als
+5. Argument. Reihenfolge je Seite:
 
 1. das selbst gerenderte Bild (wenn die Datei da ist und ein PNG ≥ 20 KB ist),
 2. sonst der Screenshot-Dienst (bleibt dafür dauerhaft bestehen, siehe „Fachliche Entscheidungen“),
 3. sonst bleibt das veröffentlichte Bild.
 
-Der Render-Schritt lässt den Lauf nie scheitern (`timeout 300`, am Ende `exit 0`); Kalender und Deploy laufen
-immer weiter. Fehlt ein `SNAPSHOT_URL_*`-Secret, wird die Seite nicht selbst gerendert (`::notice::`).
+Der Render-Schritt lässt den Lauf nie scheitern (`timeout 300`, am Ende `exit 0`; der Job hat
+`timeout-minutes: 10`). Der Build-Job läuft auch, wenn der Render-Job scheitert (`needs: rendern`,
+`if: ${{ !cancelled() }}`), und Schritt 6 darf scheitern (`continue-on-error`): Kalender und Deploy laufen
+immer weiter, fehlende Bilder kommen vom Dienst.
+
+**Warum zwei Jobs** (Audit 03.12.2026): Chrome läuft ohne Sandbox und führt den Code der Quellseiten aus. Im
+Job `rendern` gibt es deshalb keine Deploy-Rechte (`pages`, `id-token` hat nur `build-and-publish`), kein
+anderes Secret und nichts, was später veröffentlicht würde. Bräche ein Prozess aus Chrome aus, könnte er
+höchstens die PNGs des Artefakts verfälschen, nicht die Seiten oder das Token für den Deploy. Das prüft die
+Klasse `Jobs` in `tests/test_workflow.py`. Fehlt ein `SNAPSHOT_URL_*`-Secret, wird die Seite nicht selbst gerendert (`::notice::`).
 Eine hängende Seite oder ein Absturz von Chrome kostet nur das Bild dieser einen Seite:
 
 - Jede Prüfung in der Seite hat ein Zeitlimit (`trifft_zu()`; ein schlichtes `evaluate()` käme bei einer
@@ -183,8 +203,10 @@ Dateiende.
   Diagnose-Schalter (`DEBUG`, `DEBUGP`) oder Fehler sie entstehen. Gelingt das nicht, startet kein Browser.
 - Der Browser führt den Code der Quellseiten aus und erbt die Umgebung. Deshalb entfernt das Skript vorher die
   Adressen und die Zugangsdaten des Laufs aus der Umgebung (`UMGEBUNG_ENTFERNEN`), und kein anderes Secret
-  steht am Render-Schritt. Der Checkout hinterlegt kein Token im Arbeitsverzeichnis
-  (`persist-credentials: false`).
+  steht am Render-Schritt (und keines sonst im Job `rendern`). Kein Checkout hinterlegt ein Token im
+  Arbeitsverzeichnis (`persist-credentials: false`).
+- Ins Artefakt kommen nur `${RUNNER_TEMP}/snapshots/*.png`: Artefakte eines öffentlichen Repos kann jeder
+  angemeldete Nutzer laden. Das Skript legt dort nur fertig geprüfte Bilder ab, die ohnehin veröffentlicht werden.
 - Jede eigene Ausgabe läuft durch `sag()` (ersetzt Adressen); Adresse, Rechnername und Ursprung werden vor
   jeder anderen Ausgabe per `::add-mask::` angemeldet, ebenso Zugangsdaten in der Adresse und der Rechnername
   in der Schreibweise des Secrets. Von Ausnahmen wird nur der Typ gemeldet, dazu höchstens der Fehlercode von
@@ -266,7 +288,7 @@ Daneben:
   Dienst). Träte das auf dem Runner auf, zuerst `prozessnummer()` in `browser.py` ansehen.
 - `Chrome lief nicht mehr und wurde neu gestartet.` (einfache Zeile) nach einem Absturz oder Eingriff des Wächters.
 
-**Probezeit** (ab dem Merge; empfohlen 2 Wochen, höchstens 4): `safe_fetch.sh` holt in dieser Zeit bei jedem
+**Probezeit** (ab dem Merge am 03.12.2026; empfohlen 2 Wochen bis 17.12.2026, höchstens 4 bis 31.12.2026): `safe_fetch.sh` holt in dieser Zeit bei jedem
 Lauf zusätzlich das Bild des Dienstes, aber nur zum Vergleich (ein Abruf je Seite ohne Wiederholung, also so
 viele wie vor dem Umbau). Veröffentlicht wird immer das selbst gerenderte Bild. Meldungen je Seite:
 
@@ -284,9 +306,11 @@ for SEITE in 1 2 3; do
     --jq '.workflow_runs[].id'
 done > laeufe.txt
 echo "Läufe am ${TAG}: $(wc -l < laeufe.txt)"
+# Alle Jobs: Die Meldungen zum Rendern stehen im Job „rendern“, die zum Vergleich im Build-Job
 while read -r RUN; do
-  JOB=$(gh api "repos/workplaceat/snapshots/actions/runs/${RUN}/jobs" --jq '.jobs[0].id')
-  gh api "repos/workplaceat/snapshots/check-runs/${JOB}/annotations?per_page=100" --jq '.[].message'
+  for JOB in $(gh api "repos/workplaceat/snapshots/actions/runs/${RUN}/jobs" --jq '.jobs[].id'); do
+    gh api "repos/workplaceat/snapshots/check-runs/${JOB}/annotations?per_page=100" --jq '.[].message'
+  done
 done < laeufe.txt | sed -E 's/[0-9]+ Bytes/N Bytes/g' | sort | uniq -c | sort -rn
 ```
 
@@ -331,7 +355,8 @@ Dienst dann nicht mehr abgerufen werden). Der Ersatzweg über den Dienst (`bild_
   vorhanden): Ein fehlgeschlagener Lauf benachrichtigt dann das Konto, das ihn ausgelöst hat (sofern dort
   Benachrichtigungen für Actions eingeschaltet sind).
 - Chrome läuft ohne seine eigene Sandbox (Standard von Playwright). Deshalb bekommt der Browser weder Secrets
-  noch Zugangsdaten des Laufs zu sehen (siehe Geheimhaltung).
+  noch Zugangsdaten des Laufs zu sehen (siehe Geheimhaltung), und er läuft in einem eigenen Job ohne
+  Deploy-Rechte (siehe „Warum zwei Jobs“).
 - Dem Runner fehlen CJK-Schriften (für die deutschen Beiträge ohne Belang); Emoji sind vorhanden.
 
 ## Bekanntes Problem: unregelmäßige Läufe
@@ -372,20 +397,32 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
   MET-Symbole werden darauf abgebildet (`metno.symbolcode()`). Keine Regenwahrscheinlichkeit verfügbar → die
   Seiten zeigen Niederschlagsmengen (mm). „Gefühlt“ = Windchill aus Messwerten (ab 5 km/h, bis 10 °C).
 - Tagessymbol: Niederschlag/Gewitter des Tages haben Vorrang, sonst der Median der Bewölkung bei Tageslicht
-  (`modell.tagescode()`), damit eine bedeckte Nachtstunde nicht jeden Tag „bedeckt“ macht.
+  (`modell.tagescode()`), damit eine bedeckte Nachtstunde nicht jeden Tag „bedeckt“ macht. Unter mehreren
+  Niederschlagscodes zählt das stärkste Wetter, nicht der höchste Code (die Codes sind nicht nach Stärke
+  geordnet): Gewitter vor Niederschlag, dann stark vor normal vor leicht (`wettercodes.staerke()`), dann der
+  häufigste Code, zuletzt Dauerniederschlag vor Schauer. Früher zeigte ein Tag mit Starkregen und einem
+  leichten Schauer „Regenschauer“ (Audit 03.12.2026).
+- „Heute“ umfasst nur die Zeit vom Stand bis Mitternacht: Die Vorhersage beginnt jetzt, gefallene Mengen
+  liefert keine Quelle. Deshalb heißt die Zeile auf der Seite „Jetzt“ „Niederschlag bis 24 Uhr“; Min/Max von
+  „Heute“ gelten ebenso nur für den Rest des Tages.
 - Fehlerverhalten: Ohne GeoSphere-Vorhersage (oder unplausibel) → je Seite veröffentlichten Stand übernehmen
   (nur mit Merkmal `class="wetter"`); HTTP 404 (Erstlauf) → Platzhalter; sonst Abbruch des Laufs. Fallen nur
   Messstation (oder Messung älter als 2 h) oder MET Norway aus → `::warning::`, Seiten trotzdem (Werte aus der
-  Vorhersage bzw. Woche kürzer). Meldungen nur mit Fehlertyp, ohne Traceback.
+  Vorhersage bzw. Woche kürzer). Meldungen nur mit Fehlertyp, ohne Traceback. Der Abbruch, wenn eine
+  Wetterseite weder neu noch veröffentlicht zu haben ist, hält auch Snapshots und Kalender dieses Laufs auf.
+  Bewusst so belassen (Audit 03.12.2026): Beides zugleich ist selten, der nächste Lauf holt es nach, und ein
+  Deploy ohne die Seite ersetzte sie auf dem TV durch einen 404.
 - **Firmenfarben** (Wunsch des Nutzers, 03.12.2026): `wetter/farben.py` mit den Riverty-Farben (Vanguard #527A42,
   Charcoal, Haze, Ember und Abstufungen). Kopfzeile Vanguard mit Logo-Zeichen wie beim Kalender. Zwei Schemata
   `HELL` (Haze-Fläche) und `DUNKEL` (Charcoal-Fläche), gültig ist `AKTIV`. Regen blau und Sonne gelb/orange
   bleiben bewusst in Wetterfarben. Nur Farbwerte übernehmen, keine Texte aus dem (internen) Styleguide.
 - Für Tizen 4.0 (≈ Chromium 56): kein JavaScript, kein CSS-Grid, kein `gap`, keine externen Abrufe (Symbole als
-  Inline-SVG); feste 1920×1080. Kopf zeigt „Stand hh:mm Uhr“ (Zeit der Messung), damit Veraltetes auffällt.
+  Inline-SVG); feste 1920×1080. Offen (Audit 03.12.2026): Der Kalender nutzt seit 09/2025 CSS-Grid, `gap` und
+  `min()` (erst ab Chromium 57–84) und füllt das Bild auf dem TV trotzdem korrekt. Der Browser der TVs ist also
+  wohl neuer; einmal den User-Agent am TV prüfen, bevor die Einschränkungen gelockert werden. Kopf zeigt „Stand hh:mm Uhr“ (Zeit der Messung), damit Veraltetes auffällt.
 - Grenzen: GeoSphere 240 Anfragen/h (ein Lauf braucht zwei), MET Norway 20/s (ein Lauf braucht eine).
 - Die APIs sind aus Cloud-Sessions nicht erreichbar (Proxy); Beispieldaten in `tests/daten/wien-2026-12-03/`.
-- Tests: `tests/test_wetter.py`, `tests/test_wetter_workflow.py` (Bash-Teil von Schritt 5b gegen lokalen Server),
+- Tests: `tests/test_wetter.py`, `tests/test_wetter_workflow.py` (Schritt 5b, `wetter_schritt.sh`, gegen lokalen Server),
   `tests/test_wetterlagen.py`: jede Seite mit jeder Wetterlage aus `tests/wetterlagen.py` (alle 32 Codes, Nacht,
   Hitze/Kälte, Starkregen, Station/Wind/MET ausgefallen). Vorschau zum Ansehen im Browser:
   `python tests/wetterlagen.py ZIEL` (schreibt `ZIEL/<wetterlage>/<seite>.html`). Nach Layout-Änderungen die
@@ -428,7 +465,8 @@ Das Render-Skript hat drei Arten von Tests:
   Abschotten geladen wird.
 - `tests/test_workflow.py` prüft die Schritte in `snapshots.yml`: Der Render-Schritt lässt den Lauf nie
   scheitern, jedes Secret steht nur an einem Schritt und nie am Job (das gilt auch für Secrets künftiger
-  Schritte), am Render-Schritt stehen nur die Adressen der Quellseiten, der Checkout hinterlegt kein Token,
+  Schritte), am Render-Schritt stehen nur die Adressen der Quellseiten, kein Checkout hinterlegt ein Token,
+  nur der Build-Job hat Deploy-Rechte, nur PNGs gehen ins Artefakt, alle Actions sind per SHA gepinnt,
   und kein anderer Workflow nennt ein Secret. Dazu der Testlauf selbst (`tests.yml`): Er scheitert bei
   gescheiterten und bei übersprungenen Tests.
 

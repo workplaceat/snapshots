@@ -69,7 +69,7 @@ _TROPFEN = (
 
 
 def tropfen(groesse: int) -> str:
-    """Kleines Regentropfen-Symbol vor der Niederschlagswahrscheinlichkeit."""
+    """Kleines Regentropfen-Symbol vor der Niederschlagsmenge."""
     return _TROPFEN.format(g=groesse)
 
 

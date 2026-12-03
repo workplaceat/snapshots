@@ -44,7 +44,8 @@ def _details(w: Wetter) -> str:
         zeilen.append(" · ".join(wind))
     if a.feuchte is not None:
         zeilen.append(f"Luftfeuchte {fmt.prozent(a.feuchte)}")
-    zeilen.append(f"Niederschlag heute {fmt.millimeter(heute.niederschlag)}")
+    # Nur noch erwartet: Die Vorhersage beginnt jetzt, gefallene Mengen kennt keine Quelle.
+    zeilen.append(f"Niederschlag bis 24 Uhr {fmt.millimeter(heute.niederschlag)}")
     if not a.gemessen:
         zeilen += ["Messstation ausgefallen:", "Werte aus der Vorhersage"]
     return "<br>".join(zeilen)
