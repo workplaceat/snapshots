@@ -106,6 +106,8 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
   `erstelle_wetter.py --liste`.
 - **Datenquellen (Entscheidung des Nutzers, 03.12.2026):** Open-Meteo wurde verworfen (freie API nur
   nicht-kommerziell). Stattdessen frei und auch kommerziell nutzbar (CC BY 4.0, Quellenangabe in der Fußzeile):
+  - Vorhersagepunkt für alle Quellen: Wien Hauptbahnhof (`quellen/ort.py`, Wunsch des Nutzers). Dort gibt es
+    keine Messstation; die nächste ist Innere Stadt (etwa 1,6 km), alle anderen liegen über 7 km entfernt.
   - GeoSphere Austria: aktuelle Werte von der Messstation Wien Innere Stadt (11034, Ersatz Hohe Warte 11035),
     Stunden und die ersten Tage aus dem Modell `nwp-v2-1h-1km` (1 km, etwa 61 h ab Modelllauf). Ein Tag kommt
     von GeoSphere, solange die Stunden ihn bis 18 Uhr abdecken (meist heute bis übermorgen).

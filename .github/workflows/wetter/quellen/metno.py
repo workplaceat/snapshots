@@ -14,11 +14,9 @@ from datetime import date, timedelta
 from .. import modell
 from ..modell import DatenFehler, Tag
 from .abruf import hole_json
+from .ort import BREITE, HOEHE, LAENGE
 
 URL = "https://api.met.no/weatherapi/locationforecast/2.0/complete"
-BREITE = 48.2085
-LAENGE = 16.3721
-HOEHE = 177
 
 # MET-Symbol (ohne _day/_night) → GeoSphere-Symbolcode (wettercodes.py)
 SYMBOLE = {

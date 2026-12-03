@@ -334,6 +334,9 @@ class AbrufTest(unittest.TestCase):
         self.assertIn("sy", get.call_args_list[0].kwargs["params"]["parameters"])
         self.assertEqual(get.call_args_list[1].args[0], metno.URL)
         self.assertIn("github.com/workplaceat/snapshots", get.call_args.kwargs["headers"]["User-Agent"])
+        # Vorhersagepunkt Hauptbahnhof für beide Quellen
+        self.assertEqual(get.call_args_list[0].kwargs["params"]["lat_lon"], "48.1851,16.376")
+        self.assertEqual(get.call_args_list[1].kwargs["params"]["lat"], "48.1851")
 
     def test_fehler_nur_mit_typ(self):
         fehler = abruf.requests.ConnectionError("https://example.invalid/?geheim=1")

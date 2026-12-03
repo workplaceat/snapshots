@@ -16,14 +16,14 @@ from typing import Optional
 from .. import modell
 from ..modell import DatenFehler, Messung, Stunde
 from .abruf import hole_json
+from .ort import BREITE, LAENGE
 
 BASIS = "https://dataset.api.hub.geosphere.at/v1"
 MESSUNG_URL = f"{BASIS}/station/current/tawes-v1-10min"
 VORHERSAGE_URL = f"{BASIS}/timeseries/forecast/nwp-v2-1h-1km"
 
+# Am Hauptbahnhof gibt es keine Station; Innere Stadt ist die nächste (etwa 1,6 km)
 STATIONEN = ("11034", "11035")  # Wien Innere Stadt, Wien Hohe Warte
-BREITE = 48.2085                # Wien, Stephansplatz
-LAENGE = 16.3721
 
 MESSWERTE = ("TL", "RF", "FF", "FFX")
 VORHERSAGEWERTE = ("2t", "sy", "tp", "10u", "10v", "10fg", "ssrd")
