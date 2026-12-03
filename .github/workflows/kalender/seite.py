@@ -88,13 +88,12 @@ header.topbar {{
 .topbar-inner {{
   display: flex;
   align-items: center;
-  gap: 72px;
   margin-left: 0;
   margin-right: auto;
   flex-wrap: wrap;
-  row-gap: 36px;
 }}
 .logo {{
+  margin-right: 72px;
   background: rgba(255, 255, 255, .9);
   border-radius: 999px;
   padding: 26px;
@@ -107,15 +106,15 @@ header.topbar {{
 .headline {{
   display: flex;
   flex-direction: column;
-  gap: 18px;
   min-width: min(560px, 100%);
   padding-left: 8px;
 }}
+.headline > * + * {{ margin-top: 18px; }}
 .headline-text {{
   display: flex;
   flex-direction: column;
-  gap: 12px;
 }}
+.headline-text > * + * {{ margin-top: 12px; }}
 .title-meta {{
   font-size: 30px;
   font-weight: 600;
@@ -141,7 +140,7 @@ main.container {{ padding: 16px 20px 8px; flex: 1; }}
 .grid {{
   display: grid;
   grid-template-columns: repeat(5, 1fr);
-  gap: 24px;
+  margin: 0 -12px;
   align-items: stretch;
 }}
 
@@ -151,6 +150,7 @@ main.container {{ padding: 16px 20px 8px; flex: 1; }}
   border-radius: var(--radius);
   box-shadow: 0 6px 18px rgba(0,0,0,.06);
   min-height: 380px;
+  margin: 0 12px;
   display: flex; flex-direction: column;
 }}
 .day-header {{
@@ -175,8 +175,8 @@ main.container {{ padding: 16px 20px 8px; flex: 1; }}
   padding: 22px 24px 26px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
 }}
+.events > * + * {{ margin-top: 18px; }}
 .event {{
   background: linear-gradient(180deg, rgba(79,159,90,.08), rgba(79,159,90,.02));
   border: 1px solid rgba(79,159,90,.28);
@@ -185,8 +185,8 @@ main.container {{ padding: 16px 20px 8px; flex: 1; }}
   box-shadow: 0 10px 24px rgba(0,0,0,.06);
   display: flex;
   flex-direction: column;
-  gap: 12px;
 }}
+.event > * + * {{ margin-top: 12px; }}
 .event-time {{
   margin: 0;
   font-size: 24px;

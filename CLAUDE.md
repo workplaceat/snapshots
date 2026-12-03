@@ -23,7 +23,10 @@ Schwierigkeiten gemacht hat. Ein Foto des TVs vom 03.12.2026 zeigt den Kalender:
 wirkt (fünf Spalten, offenbar hat Samsung es in seinem Chromium 56 schon eingeschaltet), `gap` dagegen nicht
 (die Tagesspalten stoßen aneinander, das Logo steht dicht am Titel). Neues CSS deshalb nur, was Chromium 56
 sicher kann: Flexbox mit `margin` statt `gap`, kein `min()`/`clamp()`, kein `aspect-ratio`; Grid ohne Not
-meiden. Am Kalender nichts ändern („Aussehen nicht ändern“, der Nutzer ist mit ihm zufrieden).
+meiden. Auf Wunsch des Nutzers (03.12.2026) stehen die Abstände im Kalender seitdem als `margin` statt `gap`
+(Spalten: `margin: 0 12px` je Tag, `margin: 0 -12px` am Grid). In aktuellem Chrome ist die Seite damit
+pixelgleich zur Fassung mit `gap`, und auch ohne `gap` (wie am TV) sieht sie so aus. Sonst am Kalender
+nichts ändern („Aussehen nicht ändern“).
 
 ## Dateien
 
