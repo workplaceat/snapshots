@@ -31,4 +31,12 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Regressionstests
-        run: python -m unittest discover -s tests -v
+        shell: bash
+        run: |
+          set -o pipefail
+          python -m unittest discover -s tests -v 2>&1 | tee "${RUNNER_TEMP}/tests.log"
+          # Ein übersprungener Test heißt hier: Dem Runner fehlt eine Voraussetzung (Chrome, bash, curl, file, cmp).
+          if grep -Eq '^(OK|FAILED) \(.*skipped=' "${RUNNER_TEMP}/tests.log"; then
+            echo "::error::Tests wurden übersprungen – auf dem Runner fehlt eine Voraussetzung."
+            exit 1
+          fi
