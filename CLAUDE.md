@@ -18,7 +18,8 @@ Repo und Pages sind **öffentlich**, ebenso die Action-Logs.
 **Anzeigegerät** (am 03.12.2026 vom Nutzer am TV gemessen, Bericht von whatismybrowser.com): Samsung Internet
 2.1 auf Tizen 4.0, also **Chromium 56** (User-Agent `… SamsungBrowser/2.1 Chrome/56.0.2924.0 TV …`),
 Fenster 1920×1080, Pixelverhältnis 1, Sprache Deutsch. JavaScript ist dort zwar eingeschaltet, die Seiten
-kommen aber **weiter ohne JavaScript** aus, bis der Nutzer anders entscheidet. Neues CSS nur, was Chromium 56
+kommen aber **ohne JavaScript** aus: Entscheidung des Nutzers (03.12.2026), weil JavaScript auf den TVs früher
+Schwierigkeiten gemacht hat. Neues CSS nur, was Chromium 56
 kann (kein CSS-Grid, kein `gap`, kein `min()`/`clamp()`, kein `aspect-ratio`). Ungeklärt: Der Kalender nutzt
 seit 09/2025 CSS-Grid, `gap` und `min()` und füllt das Bild laut Nutzer trotzdem korrekt; vielleicht zeigt
 EasySignage die Seiten mit einer anderen Engine als der Browser des TVs. Am Kalender deshalb nichts ändern
