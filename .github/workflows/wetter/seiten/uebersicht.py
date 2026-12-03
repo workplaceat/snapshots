@@ -18,6 +18,7 @@ CSS = teile.CSS + """
 .u-jetzt { width: 820px; display: flex; align-items: center; }
 .u-jetzt-text { margin-left: 30px; }
 .u-wert { font-size: 150px; font-weight: 700; line-height: 1; }
+.u-wert.lang { font-size: 124px; }
 .u-lage { font-size: 44px; font-weight: 700; margin-top: 10px; }
 .u-gefuehlt { font-size: 32px; margin-top: 8px; }
 .u-stunden { flex: 1; display: flex; justify-content: center; }
@@ -38,7 +39,7 @@ def html(w: Wetter) -> str:
         '<div class="u-jetzt">'
         f"{symbole.svg(wettercodes.symbol(a.code, a.ist_tag), 300, layout.HINTERGRUND)}"
         '<div class="u-jetzt-text">'
-        f'<div class="u-wert">{fmt.grad(a.temperatur)}C</div>'
+        f'<div class="{teile.wert_klasse("u-wert", a.temperatur)}">{fmt.grad(a.temperatur)}C</div>'
         f'<div class="u-lage">{wettercodes.text(a.code, a.ist_tag)}</div>'
         f'<div class="u-gefuehlt gedaempft">{gefuehlt}</div>'
         "</div></div>"

@@ -12,12 +12,13 @@ import html
 from datetime import datetime
 from typing import Optional
 
+from . import farben
 from . import format as fmt
 
-HINTERGRUND = "#2C4159"   # Fläche (wie beim bisherigen Widget)
-BALKEN = "#1F2D3D"        # dunkle Beschriftungsbalken
-GEDAEMPFT = "#B8C6D6"     # Nebentexte
-REGEN = "#6EC1FF"
+F = farben.AKTIV
+HINTERGRUND = F.hintergrund
+GEDAEMPFT = F.gedaempft
+REGEN = F.regen
 
 # Erkennungsmerkmal einer gültigen Wetterseite: Der Workflow übernimmt den
 # veröffentlichten Stand nur, wenn er dieses Merkmal enthält.
@@ -25,40 +26,39 @@ MERKMAL = 'class="wetter"'
 
 QUELLE = "Datenquelle: GeoSphere Austria – data.hub.geosphere.at · MET Norway – api.met.no (CC BY 4.0)"
 
+# Logo-Zeichen (das „r“ aus zwei Balken, wie im Kalender) als Inline-SVG
+_LOGO = (
+    '<svg class="logo" width="64" height="64" viewBox="0 0 170 170" aria-hidden="true">'
+    f'<path d="M39 39H0V170H39ZM39 0V39H170V0Z" fill="{F.kopf_text}"/></svg>'
+)
+
 _CSS = f"""
 * {{ box-sizing: border-box; }}
 html, body {{ margin: 0; padding: 0; }}
 body {{
   width: 1920px; height: 1080px; overflow: hidden;
-  background: {HINTERGRUND}; color: #fff;
+  background: {F.hintergrund}; color: {F.text};
   font-family: Roboto, "Samsung One", SamsungOne, "Tizen Sans", "Helvetica Neue", Arial, sans-serif;
   display: flex; flex-direction: column;
 }}
 .kopf {{
-  height: 170px; flex: none; position: relative;
-  background: linear-gradient(180deg, #0B4A82 0%, #2F6FAE 60%, #6C9FD0 100%);
-  border-bottom: 6px solid #fff;
+  height: 170px; flex: none; display: flex; align-items: center; padding: 0 48px;
+  background: {F.kopf}; color: {F.kopf_text};
 }}
-.kopf .ort {{
-  position: absolute; left: 0; top: 46px; width: 960px; height: 80px;
-  background: {BALKEN}; display: flex; align-items: center; justify-content: center;
-  font-size: 46px; font-weight: 700;
-}}
-.kopf .ort .titel {{ font-weight: 400; color: {GEDAEMPFT}; margin-left: 18px; }}
-.kopf .zeit {{
-  position: absolute; right: 48px; top: 40px; text-align: right;
-  text-shadow: 0 2px 6px rgba(0,0,0,.45);
-}}
+.kopf .logo {{ display: block; flex: none; margin-right: 36px; }}
+.kopf .ort {{ flex: 1; font-size: 52px; font-weight: 700; }}
+.kopf .ort .titel {{ font-weight: 400; color: {F.kopf_titel}; margin-left: 20px; }}
+.kopf .zeit {{ text-align: right; }}
 .kopf .datum {{ font-size: 40px; font-weight: 700; }}
-.kopf .stand {{ font-size: 30px; margin-top: 6px; }}
+.kopf .stand {{ font-size: 30px; margin-top: 6px; color: {F.kopf_titel}; }}
 main {{ flex: 1; position: relative; }}
 .fuss {{
-  height: 40px; flex: none; padding: 0 32px; font-size: 18px; color: {GEDAEMPFT};
+  height: 40px; flex: none; padding: 0 32px; font-size: 18px; color: {F.gedaempft};
   display: flex; align-items: center; justify-content: flex-end;
 }}
-.balken {{ background: {BALKEN}; text-align: center; font-weight: 700; }}
-.gedaempft {{ color: {GEDAEMPFT}; }}
-.regen {{ color: {REGEN}; }}
+.balken {{ background: {F.balken}; color: {F.balken_text}; text-align: center; font-weight: 700; }}
+.gedaempft {{ color: {F.gedaempft}; }}
+.regen {{ color: {F.regen}; }}
 .sym {{ display: block; }}
 """
 
@@ -92,7 +92,7 @@ def seite(titel: str, stand: Optional[datetime], inhalt: str, css: str = "") -> 
         f"<title>Wetter Wien – {html.escape(titel)}</title>\n"
         f"<style>{_CSS}{css}</style>\n</head>\n"
         f'<body {MERKMAL}>\n'
-        '<header class="kopf">'
+        f'<header class="kopf">{_LOGO}'
         f'<div class="ort">Wien<span class="titel">{html.escape(titel)}</span></div>'
         f"{zeit}</header>\n"
         f"<main>{inhalt}</main>\n"

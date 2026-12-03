@@ -19,15 +19,17 @@ CSS = teile.CSS + f"""
 .stunden {{ display: flex; justify-content: center; padding-top: 90px; }}
 .stunden .std {{ width: 138px; margin: 0 7px; }}
 .std-balken {{ height: {BALKEN_HOEHE}px; width: 64px; margin-top: 18px; position: relative;
-  background: rgba(255,255,255,.07); }}
+  background: {layout.F.leer}; }}
 .std-balken .fuell {{ position: absolute; left: 0; right: 0; bottom: 0; background: {layout.REGEN}; }}
-.std.neuer-tag {{ border-left: 2px dashed rgba(255,255,255,.35); padding-left: 8px; }}
+.std.neuer-tag {{ border-left: 2px dashed {layout.F.trenner}; padding-left: 8px; }}
 .std-tag {{ font-size: 22px; height: 28px; }}
 """
 
 
 def _spalte(s, heute, erster_neuer_tag: bool) -> str:
     menge = s.niederschlag or 0.0
+    if menge < fmt.KEIN_NIEDERSCHLAG:  # wird als „0 mm“ angezeigt → kein Balken
+        menge = 0.0
     hoehe = round(BALKEN_HOEHE * max(0.0, min(menge, VOLL_MM)) / VOLL_MM)
     tag = fmt.tagesname(s.zeit.date(), heute) if s.zeit.date() != heute and erster_neuer_tag else "&nbsp;"
     klasse = "std neuer-tag" if erster_neuer_tag and s.zeit.date() != heute else "std"

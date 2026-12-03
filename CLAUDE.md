@@ -355,7 +355,7 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
 `uebersicht/` (alles auf einen Blick); dazu die Linkliste `public/wetter/index.html`.
 
 - Code modular in `.github/workflows/wetter/`: `quellen/` (`geosphere`, `metno`, gemeinsamer `abruf`) →
-  `modell.zusammenfuehren()` → `seiten/<seite>.py`; dazu `wettercodes`, `symbole`, `format`, `layout`.
+  `modell.zusammenfuehren()` → `seiten/<seite>.py`; dazu `wettercodes`, `symbole`, `format`, `layout`, `farben`.
   Einstieg `.github/workflows/erstelle_wetter.py`, Workflow-Schritt **5b** (eigener Schritt, ohne Secrets).
   Neue Seite = neues Modul in `seiten/` + Eintrag in `SEITEN`; der Workflow liest die Liste über
   `erstelle_wetter.py --liste`.
@@ -377,11 +377,19 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
   (nur mit Merkmal `class="wetter"`); HTTP 404 (Erstlauf) → Platzhalter; sonst Abbruch des Laufs. Fallen nur
   Messstation (oder Messung älter als 2 h) oder MET Norway aus → `::warning::`, Seiten trotzdem (Werte aus der
   Vorhersage bzw. Woche kürzer). Meldungen nur mit Fehlertyp, ohne Traceback.
+- **Firmenfarben** (Wunsch des Nutzers, 03.12.2026): `wetter/farben.py` mit den Riverty-Farben (Vanguard #527A42,
+  Charcoal, Haze, Ember und Abstufungen). Kopfzeile Vanguard mit Logo-Zeichen wie beim Kalender. Zwei Schemata
+  `HELL` (Haze-Fläche) und `DUNKEL` (Charcoal-Fläche), gültig ist `AKTIV`. Regen blau und Sonne gelb/orange
+  bleiben bewusst in Wetterfarben. Nur Farbwerte übernehmen, keine Texte aus dem (internen) Styleguide.
 - Für Tizen 4.0 (≈ Chromium 56): kein JavaScript, kein CSS-Grid, kein `gap`, keine externen Abrufe (Symbole als
   Inline-SVG); feste 1920×1080. Kopf zeigt „Stand hh:mm Uhr“ (Zeit der Messung), damit Veraltetes auffällt.
 - Grenzen: GeoSphere 240 Anfragen/h (ein Lauf braucht zwei), MET Norway 20/s (ein Lauf braucht eine).
 - Die APIs sind aus Cloud-Sessions nicht erreichbar (Proxy); Beispieldaten in `tests/daten/wien-2026-12-03/`.
-- Tests: `tests/test_wetter.py`, `tests/test_wetter_workflow.py` (Bash-Teil von Schritt 5b gegen lokalen Server).
+- Tests: `tests/test_wetter.py`, `tests/test_wetter_workflow.py` (Bash-Teil von Schritt 5b gegen lokalen Server),
+  `tests/test_wetterlagen.py`: jede Seite mit jeder Wetterlage aus `tests/wetterlagen.py` (alle 32 Codes, Nacht,
+  Hitze/Kälte, Starkregen, Station/Wind/MET ausgefallen). Vorschau zum Ansehen im Browser:
+  `python tests/wetterlagen.py ZIEL` (schreibt `ZIEL/<wetterlage>/<seite>.html`). Nach Layout-Änderungen die
+  Vorschau im Browser auf Überlauf prüfen (dreistellige Temperaturen, längster Text „Schweres Gewitter mit Schneeregen“).
 
 ## Testen
 
