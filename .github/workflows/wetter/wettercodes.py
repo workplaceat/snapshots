@@ -1,0 +1,77 @@
+"""
+Wettercodes → deutscher Text und Symbol-Art.
+
+Grundlage sind die Symbolcodes der GeoSphere Austria (Parameter `sy`, Codes 1–32, aus
+„Hilfestellung_DE_nwp-ensemble-v2-1h-1km.pdf“ auf data.hub.geosphere.at). MET Norway
+wird in quellen/metno.py auf dieselben Codes abgebildet.
+"""
+
+from __future__ import annotations
+
+from typing import NamedTuple
+
+
+class Wetterlage(NamedTuple):
+    text_tag: str
+    text_nacht: str
+    symbol: str  # Schlüssel für symbole.svg()
+
+
+def _l(text: str, symbol: str, nacht: str | None = None) -> Wetterlage:
+    return Wetterlage(text, nacht or text, symbol)
+
+
+CODES: dict[int, Wetterlage] = {
+    1: _l("Sonnig", "sonnig", "Klar"),
+    2: _l("Überwiegend sonnig", "heiter", "Überwiegend klar"),
+    3: _l("Teilweise bewölkt", "teilweise_bewoelkt"),
+    4: _l("Stark bewölkt", "bedeckt"),
+    5: _l("Bedeckt", "bedeckt"),
+    6: _l("Nebel", "nebel"),
+    7: _l("Hochnebel", "bedeckt"),
+    8: _l("Leichter Regen", "niesel"),
+    9: _l("Regen", "regen"),
+    10: _l("Starker Regen", "starkregen"),
+    11: _l("Schneeregen", "schneeregen"),
+    12: _l("Schneeregen", "schneeregen"),
+    13: _l("Schneeregen", "schneeregen"),
+    14: _l("Leichter Schneefall", "schnee"),
+    15: _l("Schneefall", "schnee"),
+    16: _l("Starker Schneefall", "schnee"),
+    17: _l("Regenschauer", "schauer"),
+    18: _l("Regenschauer", "schauer"),
+    19: _l("Starke Regenschauer", "starkregen"),
+    20: _l("Schneeregenschauer", "schneeregen"),
+    21: _l("Schneeregenschauer", "schneeregen"),
+    22: _l("Schneeregenschauer", "schneeregen"),
+    23: _l("Schneeschauer", "schnee"),
+    24: _l("Schneeschauer", "schnee"),
+    25: _l("Starke Schneeschauer", "schnee"),
+    26: _l("Gewitter", "gewitter"),
+    27: _l("Gewitter", "gewitter"),
+    28: _l("Schweres Gewitter", "gewitter"),
+    29: _l("Gewitter mit Schneeregen", "gewitter"),
+    30: _l("Schweres Gewitter mit Schneeregen", "gewitter"),
+    31: _l("Gewitter mit Schnee", "gewitter"),
+    32: _l("Schweres Gewitter mit Schnee", "gewitter"),
+}
+
+UNBEKANNT = Wetterlage("–", "–", "bedeckt")
+
+# Nachts wird die Sonne durch den Mond ersetzt
+_NACHT_SYMBOL = {"sonnig": "nacht", "heiter": "nacht_wolke", "teilweise_bewoelkt": "nacht_wolke"}
+
+
+def lage(code: int) -> Wetterlage:
+    return CODES.get(code, UNBEKANNT)
+
+
+def text(code: int, ist_tag: bool = True) -> str:
+    l = lage(code)
+    return l.text_tag if ist_tag else l.text_nacht
+
+
+def symbol(code: int, ist_tag: bool = True) -> str:
+    """Symbol-Art für symbole.svg(). Tageswerte (Vorhersage pro Tag) immer mit ist_tag=True."""
+    s = lage(code).symbol
+    return s if ist_tag else _NACHT_SYMBOL.get(s, s)

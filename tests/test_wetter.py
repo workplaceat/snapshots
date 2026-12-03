@@ -1,0 +1,360 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Tests für die Wetterseiten (.github/workflows/erstelle_wetter.py und Paket wetter/).
+
+Grundlage sind echte Antworten vom 03.12.2026, etwa 14:15 Uhr Wiener Zeit
+(tests/daten/wien-2026-12-03/): Messstation (GeoSphere), Vorhersagemodell (GeoSphere)
+und MET Norway (auf die 6-Stunden-Blöcke gekürzt). Netzwerkzugriffe werden gemockt.
+
+Ausführen (aus dem Repo-Wurzelverzeichnis):
+    python -m unittest discover -s tests -v
+"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import re
+import shutil
+import sys
+import tempfile
+import unittest
+from datetime import date, datetime
+from pathlib import Path
+from unittest import mock
+
+WORKFLOWS = Path(__file__).resolve().parent.parent / ".github" / "workflows"
+sys.path.insert(0, str(WORKFLOWS))
+
+import erstelle_wetter  # noqa: E402
+from wetter import format as fmt  # noqa: E402
+from wetter import layout, modell, symbole, wettercodes  # noqa: E402
+from wetter.quellen import abruf, geosphere, metno  # noqa: E402
+from wetter.seiten import SEITEN  # noqa: E402
+
+DATEN = Path(__file__).resolve().parent / "daten" / "wien-2026-12-03"
+WIEN = modell.WIEN
+JETZT = datetime(2026, 12, 3, 14, 16, tzinfo=WIEN)
+
+
+def roh(name: str) -> dict:
+    return json.loads((DATEN / f"{name}.json").read_text(encoding="utf-8"))
+
+
+def wetter(messung=None, vorhersage=None, met=None, jetzt=JETZT) -> modell.Wetter:
+    return modell.zusammenfuehren(
+        geosphere.messung_einlesen(messung or roh("messung")),
+        geosphere.vorhersage_einlesen(vorhersage or roh("vorhersage")),
+        metno.einlesen(met or roh("metno")),
+        jetzt,
+    )
+
+
+def ausfuehren(*argv: str) -> tuple[int, str, str]:
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = erstelle_wetter.main(list(argv))
+    return code, out.getvalue(), err.getvalue()
+
+
+class FormatTest(unittest.TestCase):
+    def test_runden_ohne_minus_null(self):
+        self.assertEqual(fmt.grad(-0.4), "0°")
+        self.assertEqual(fmt.grad(-0.5), "−1°")
+        self.assertEqual(fmt.grad(2.5), "3°")
+        self.assertEqual(fmt.grad(-2.2), "−2°")
+        self.assertEqual(fmt.grad(None), "–")
+
+    def test_einheiten(self):
+        self.assertEqual(fmt.millimeter(0.0), "0 mm")
+        self.assertEqual(fmt.millimeter(0.04), "0 mm")
+        self.assertEqual(fmt.millimeter(0.1), "0,1 mm")
+        self.assertEqual(fmt.millimeter(12.4), "12 mm")
+        self.assertEqual(fmt.prozent(71), "71 %")
+        self.assertEqual(fmt.km_h(11.16), "11 km/h")
+
+    def test_datum(self):
+        self.assertEqual(fmt.datum_lang(date(2026, 12, 3)), "Donnerstag, 3. Dezember")
+        self.assertEqual(fmt.datum_lang(date(2027, 1, 4)), "Montag, 4. Jänner")
+        heute = date(2026, 12, 3)
+        self.assertEqual(fmt.tagesname(heute, heute), "Heute")
+        self.assertEqual(fmt.tagesname(date(2026, 12, 4), heute), "Morgen")
+        self.assertEqual(fmt.tagesname(date(2026, 12, 4), heute, kurz=True), "Fr")
+        self.assertEqual(fmt.tagesname(date(2026, 12, 5), heute), "Samstag")
+
+
+class WettercodeTest(unittest.TestCase):
+    def test_alle_geosphere_codes_haben_text_und_symbol(self):
+        self.assertEqual(sorted(wettercodes.CODES), list(range(1, 33)))
+        for code in wettercodes.CODES:
+            for tag in (True, False):
+                self.assertIn(wettercodes.symbol(code, tag), symbole.ARTEN, code)
+
+    def test_nachts_mond_statt_sonne(self):
+        self.assertEqual(wettercodes.symbol(1, ist_tag=False), "nacht")
+        self.assertEqual(wettercodes.text(1, ist_tag=False), "Klar")
+        self.assertEqual(wettercodes.symbol(3, ist_tag=False), "nacht_wolke")
+        self.assertEqual(wettercodes.symbol(9, ist_tag=False), "regen")
+
+    def test_unbekannter_code(self):
+        self.assertEqual(wettercodes.text(99), "–")
+        self.assertIn(wettercodes.symbol(99), symbole.ARTEN)
+
+    def test_met_symbole(self):
+        self.assertEqual(metno.symbolcode("clearsky_day"), 1)
+        self.assertEqual(metno.symbolcode("partlycloudy_night"), 3)
+        self.assertEqual(metno.symbolcode("lightsleetshowers_day"), 20)
+        self.assertEqual(metno.symbolcode("heavyrainandthunder"), 28)
+        self.assertEqual(metno.symbolcode("lightsnowshowersandthunder_day"), 31)
+        with self.assertRaises(modell.DatenFehler):
+            metno.symbolcode("unbekannt")
+
+
+class QuellenTest(unittest.TestCase):
+    def test_messung_innere_stadt(self):
+        m = geosphere.messung_einlesen(roh("messung"))
+        self.assertEqual(m.zeit, datetime(2026, 12, 3, 14, 10, tzinfo=WIEN))
+        self.assertEqual(m.temperatur, -2.2)
+        self.assertEqual(m.feuchte, 71)
+        self.assertAlmostEqual(m.wind, 4.68)
+
+    def test_messung_ersatzstation(self):
+        d = roh("messung")
+        d["features"][0]["properties"]["parameters"]["TL"]["data"] = [None]
+        self.assertEqual(geosphere.messung_einlesen(d).temperatur, -3.6)  # Hohe Warte
+
+    def test_messung_keine_station(self):
+        d = roh("messung")
+        for f in d["features"]:
+            f["properties"]["parameters"]["TL"]["data"] = [None]
+        self.assertIsNone(geosphere.messung_einlesen(d))
+
+    def test_vorhersage(self):
+        stunden = geosphere.vorhersage_einlesen(roh("vorhersage"))
+        self.assertEqual(len(stunden), 54)
+        self.assertEqual(stunden[0].zeit, datetime(2026, 12, 3, 14, 0, tzinfo=WIEN))
+        self.assertEqual(stunden[0].code, 3)
+        self.assertTrue(stunden[0].ist_tag)       # Strahlung > 0
+        self.assertFalse(stunden[5].ist_tag)      # 19 Uhr
+        self.assertAlmostEqual(stunden[0].wind, 3.6 * (0.9 ** 2 + 0.5 ** 2) ** 0.5)
+
+    def test_vorhersage_unvollstaendig(self):
+        d = roh("vorhersage")
+        d["features"][0]["properties"]["parameters"]["2t"]["data"].pop()
+        with self.assertRaises(modell.DatenFehler):
+            geosphere.vorhersage_einlesen(d)
+
+    def test_vorhersage_unplausibel(self):
+        d = roh("vorhersage")
+        d["features"][0]["properties"]["parameters"]["2t"]["data"][3] = 99.0
+        with self.assertRaises(modell.DatenFehler):
+            geosphere.vorhersage_einlesen(d)
+
+    def test_met_tage(self):
+        tage = {t.datum.day: t for t in metno.einlesen(roh("metno"))}
+        self.assertNotIn(3, tage)                  # nur ein Block → kein ganzer Tag
+        self.assertEqual(tage[9].code, 12)         # Schneeregen
+        self.assertEqual(tage[9].niederschlag, 8.4)
+        self.assertEqual((tage[11].min, tage[11].max), (-8.6, -1.5))
+        self.assertEqual(tage[11].code, 1)         # tagsüber klar
+
+
+class ModellTest(unittest.TestCase):
+    def setUp(self):
+        self.w = wetter()
+
+    def test_aktuell_aus_der_messung(self):
+        a = self.w.aktuell
+        self.assertTrue(a.gemessen)
+        self.assertEqual(self.w.stand, datetime(2026, 12, 3, 14, 10, tzinfo=WIEN))
+        self.assertEqual(a.temperatur, -2.2)
+        self.assertEqual(a.code, 3)
+
+    def test_naechste_stunden_beginnen_nach_dem_stand(self):
+        stunden = self.w.naechste_stunden(12)
+        self.assertEqual(len(stunden), 12)
+        self.assertEqual(stunden[0].zeit.hour, 15)
+
+    def test_tage_geosphere_dann_met(self):
+        tage = self.w.tage_ab_heute(7)
+        self.assertEqual([t.datum.day for t in tage], [3, 4, 5, 6, 7, 8, 9])
+        self.assertEqual([t.quelle for t in tage],
+                         ["GeoSphere Austria"] * 3 + ["MET Norway"] * 4)
+        self.assertEqual(tage[2].code, 1)  # Samstag tagsüber sonnig (GeoSphere)
+
+    def test_ohne_met_nur_geosphere_tage(self):
+        w = modell.zusammenfuehren(
+            geosphere.messung_einlesen(roh("messung")),
+            geosphere.vorhersage_einlesen(roh("vorhersage")), (), JETZT)
+        self.assertEqual(len(w.tage_ab_heute(7)), 3)
+        for modul in SEITEN.values():
+            modul.html(w)  # muss auch mit weniger Tagen funktionieren
+
+    def test_alte_messung_wird_ersetzt(self):
+        spaeter = datetime(2026, 12, 3, 17, 5, tzinfo=WIEN)
+        w = wetter(jetzt=spaeter)
+        self.assertFalse(w.aktuell.gemessen)
+        self.assertEqual(w.aktuell.temperatur, -1.7)  # Vorhersage 17 Uhr
+        self.assertEqual(w.stand, datetime(2026, 12, 3, 17, 0, tzinfo=WIEN))
+        self.assertIn("Messstation ausgefallen", SEITEN["jetzt"].html(w))
+
+    def test_tagescode(self):
+        self.assertEqual(modell.tagescode([(5, False), (1, True), (2, True), (3, True)]), 2)
+        self.assertEqual(modell.tagescode([(1, True), (9, False)]), 9)
+        self.assertIsNone(modell.tagescode([]))
+
+    def test_gefuehlt(self):
+        self.assertEqual(modell.gefuehlte_temperatur(-2.2, 4.68), -2.2)  # zu wenig Wind
+        self.assertAlmostEqual(modell.gefuehlte_temperatur(0, 20), -5.2, places=1)
+        self.assertEqual(modell.gefuehlte_temperatur(15, 30), 15)
+
+    def test_zu_wenige_stunden(self):
+        with self.assertRaises(modell.DatenFehler):
+            wetter(jetzt=datetime(2026, 12, 5, 12, 0, tzinfo=WIEN))
+
+
+class SeitenTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.ziel = Path(self.tmp.name) / "wetter"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def erzeugen(self, daten: Path = DATEN):
+        return ausfuehren("--daten", str(daten), "--jetzt", JETZT.isoformat(), "--ziel", str(self.ziel))
+
+    def test_alle_seiten_werden_geschrieben(self):
+        code, out, err = self.erzeugen()
+        self.assertEqual(code, 0, err)
+        for name in SEITEN:
+            inhalt = (self.ziel / name / "index.html").read_text(encoding="utf-8")
+            self.assertIn(layout.MERKMAL, inhalt)
+            self.assertIn('<meta http-equiv="refresh" content="1800">', inhalt)
+            self.assertIn("Stand 14:10 Uhr", inhalt)
+            self.assertIn("GeoSphere Austria – data.hub.geosphere.at", inhalt)  # Quellenangabe
+            self.assertIn("MET Norway", inhalt)
+        index = (self.ziel / "index.html").read_text(encoding="utf-8")
+        for name in SEITEN:
+            self.assertIn(f'href="./{name}/"', index)
+
+    def test_ausfall_met_und_station_nur_warnung(self):
+        teil = Path(self.tmp.name) / "teil"
+        teil.mkdir()
+        shutil.copy(DATEN / "vorhersage.json", teil)
+        code, out, err = self.erzeugen(teil)
+        self.assertEqual(code, 0, err)
+        self.assertIn("::warning::Wetter: Messwerte nicht verfügbar", out)
+        self.assertIn("::warning::Wetter: MET Norway nicht verfügbar", out)
+
+    def test_tauglich_fuer_altes_chromium(self):
+        """Tizen 4.0 ≈ Chromium 56: kein JavaScript, kein CSS-Grid, kein gap, keine externen Abrufe."""
+        w = wetter()
+        for name, modul in SEITEN.items():
+            inhalt = modul.html(w)
+            with self.subTest(seite=name):
+                self.assertNotIn("<script", inhalt.lower())
+                self.assertIsNone(re.search(r"display:\s*grid", inhalt))
+                self.assertIsNone(re.search(r"(?<![-\w])gap\s*:", inhalt))
+                self.assertIsNone(re.search(r"(src|href)=\"https?://", inhalt))
+
+    def test_inhalte(self):
+        w = wetter()
+        jetzt = SEITEN["jetzt"].html(w)
+        self.assertIn("Teilweise bewölkt", jetzt)
+        self.assertIn("−2<span", jetzt)
+        self.assertIn("Morgen", jetzt)
+        stunden = SEITEN["stunden"].html(w)
+        self.assertEqual(stunden.count('class="std-zeit"'), 12)
+        self.assertIn("15 Uhr", stunden)
+        woche = SEITEN["woche"].html(w)
+        self.assertEqual(woche.count('class="tag"'), 7)
+        self.assertIn("8,4 mm", woche)
+        uebersicht = SEITEN["uebersicht"].html(w)
+        self.assertEqual(uebersicht.count('class="std"'), 6)
+        self.assertEqual(uebersicht.count('class="tag"'), 5)
+
+    def test_gleiche_daten_gleiches_html(self):
+        for modul in SEITEN.values():
+            self.assertEqual(modul.html(wetter()), modul.html(wetter()))
+
+    def test_platzhalter_nur_fuer_fehlende_seiten(self):
+        vorhanden = self.ziel / "jetzt" / "index.html"
+        vorhanden.parent.mkdir(parents=True)
+        vorhanden.write_text("alt", encoding="utf-8")
+        code, out, _ = ausfuehren("--platzhalter", "--ziel", str(self.ziel))
+        self.assertEqual(code, 0)
+        self.assertEqual(vorhanden.read_text(encoding="utf-8"), "alt")
+        neu = (self.ziel / "woche" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("nicht verfügbar", neu)
+        self.assertIn(layout.MERKMAL, neu)
+        self.assertNotIn("jetzt", out.split("Platzhalter für")[1])
+
+    def test_fehlerhafte_vorhersage_schreibt_nichts(self):
+        kaputt = Path(self.tmp.name) / "kaputt"
+        shutil.copytree(DATEN, kaputt)
+        d = roh("vorhersage")
+        d["features"][0]["properties"]["parameters"]["sy"]["data"][0] = "x"
+        (kaputt / "vorhersage.json").write_text(json.dumps(d), encoding="utf-8")
+        code, _, err = self.erzeugen(kaputt)
+        self.assertEqual(code, 3)
+        self.assertFalse(self.ziel.exists())
+        self.assertNotIn("Traceback", err)
+
+    def test_ohne_vorhersage_abbruch(self):
+        leer = Path(self.tmp.name) / "leer"
+        leer.mkdir()
+        code, _, err = self.erzeugen(leer)
+        self.assertEqual(code, 2)
+        self.assertFalse(self.ziel.exists())
+
+    def test_unerwarteter_fehler_nur_mit_typ(self):
+        with mock.patch.object(erstelle_wetter, "wetter_laden", side_effect=RuntimeError("geheim")):
+            code, _, err = ausfuehren("--ziel", str(self.ziel))
+        self.assertEqual(code, 3)
+        self.assertIn("RuntimeError", err)
+        self.assertNotIn("geheim", err)
+
+
+class AbrufTest(unittest.TestCase):
+    def _antwort(self, daten):
+        r = mock.Mock()
+        r.raise_for_status.return_value = None
+        r.json.return_value = daten
+        return r
+
+    def test_parameter_und_kennung(self):
+        with mock.patch.object(abruf.requests, "get", return_value=self._antwort({"a": 1})) as get:
+            self.assertEqual(geosphere.lade_vorhersage(), {"a": 1})
+            metno.lade()
+        url, = get.call_args_list[0].args
+        self.assertEqual(url, geosphere.VORHERSAGE_URL)
+        self.assertIn("sy", get.call_args_list[0].kwargs["params"]["parameters"])
+        self.assertEqual(get.call_args_list[1].args[0], metno.URL)
+        self.assertIn("github.com/workplaceat/snapshots", get.call_args.kwargs["headers"]["User-Agent"])
+        # Vorhersagepunkt Hauptbahnhof für beide Quellen
+        self.assertEqual(get.call_args_list[0].kwargs["params"]["lat_lon"], "48.1851,16.376")
+        self.assertEqual(get.call_args_list[1].kwargs["params"]["lat"], "48.1851")
+
+    def test_fehler_nur_mit_typ(self):
+        fehler = abruf.requests.ConnectionError("https://example.invalid/?geheim=1")
+        err = io.StringIO()
+        with mock.patch.object(abruf.requests, "get", side_effect=fehler), \
+                mock.patch.object(abruf.time, "sleep"), contextlib.redirect_stderr(err):
+            with self.assertRaises(abruf.AbrufFehler):
+                geosphere.lade_messung()
+        self.assertNotIn("geheim", err.getvalue())
+        self.assertEqual(err.getvalue().count("ConnectionError"), 3)
+
+    def test_main_meldet_abruffehler(self):
+        with mock.patch.object(abruf.requests, "get", side_effect=abruf.requests.Timeout()), \
+                mock.patch.object(abruf.time, "sleep"), tempfile.TemporaryDirectory() as tmp:
+            code, _, err = ausfuehren("--ziel", tmp)
+        self.assertEqual(code, 2)
+        self.assertIn("Timeout", err)
+
+
+if __name__ == "__main__":
+    unittest.main()

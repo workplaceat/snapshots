@@ -87,6 +87,40 @@ jobs:
           echo "::error::Kalender weder neu erstellt noch vom veröffentlichten Stand übernommen – Lauf abgebrochen, veröffentlichte Seite bleibt unverändert."
           exit 1
 
+      - name: 5b. Wetterseiten erstellen
+        # Eigener Schritt, unabhängig von Kalender und Snapshots (siehe erstelle_wetter.py).
+        # Daten von GeoSphere Austria und MET Norway (frei, ohne Schlüssel).
+        shell: bash
+        run: |
+          set -uo pipefail
+          SKRIPT=.github/workflows/erstelle_wetter.py
+          if python "${SKRIPT}"; then
+            exit 0
+          fi
+          # Wie beim Kalender: veröffentlichten Stand je Seite übernehmen (nur echte Wetterseiten).
+          # Die Seiten zeigen "Stand hh:mm Uhr", daher ist ein älterer Stand auf dem TV erkennbar.
+          echo "::warning::Wetterseiten konnten nicht neu erstellt werden – vorheriger Stand wird beibehalten."
+          ALT="public/wetter/.alt.html"
+          mkdir -p public/wetter
+          for SEITE in $(python "${SKRIPT}" --liste); do
+            mkdir -p "public/wetter/${SEITE}"
+            CODE="$(curl -sSL --connect-timeout 10 --max-time 30 --retry 2 --retry-delay 2 \
+                      -w '%{http_code}' "${BASE_URL}/wetter/${SEITE}/index.html" -o "${ALT}" || true)"
+            if [ "${CODE}" = "200" ] && grep -q 'class="wetter"' "${ALT}"; then
+              mv -f "${ALT}" "public/wetter/${SEITE}/index.html"
+            elif [ "${CODE}" = "404" ]; then
+              # Noch nie veröffentlicht (erster Lauf): Platzhalter folgt unten
+              rm -f "${ALT}"
+            else
+              # Unklar, ob eine Seite veröffentlicht ist: Abbrechen, statt sie durch einen
+              # 404 oder Platzhalter zu ersetzen. Die veröffentlichte Seite bleibt komplett online.
+              rm -f "${ALT}"
+              echo "::error::Wetterseite ${SEITE} weder neu erstellt noch vom veröffentlichten Stand übernommen – Lauf abgebrochen, veröffentlichte Seite bleibt unverändert."
+              exit 1
+            fi
+          done
+          python "${SKRIPT}" --platzhalter
+
       - name: 6. Helfer-Skript für Snapshots erstellen
         shell: bash
         run: |
@@ -177,6 +211,7 @@ jobs:
             printf '%s\n' '  <li><a href="./287-953-334/">Snapshot 287-953-334</a></li>'
             printf '%s\n' '  <li><a href="./166-544-332/">Snapshot 166-544-332</a></li>'
             printf '%s\n' '  <li><a href="./calendar/">Kalender</a></li>'
+            printf '%s\n' '  <li><a href="./wetter/">Wetter</a></li>'
             printf '%s\n' '</ul>'
           } > public/index.html
 
