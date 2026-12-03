@@ -116,6 +116,15 @@ class KalenderTestBasis(unittest.TestCase):
             self.assertEqual(sorted(tage.get(tag, [])), sorted(erwartet.get(tag, [])), msg=tag)
 
 
+class LeererTag(unittest.TestCase):
+    def test_tag_ohne_termine_bleibt_leer(self):
+        # Wunsch des Nutzers (03.12.2026): kein Platzhalterzeichen an Tagen ohne Termin
+        seite, code, _, log = fuehre_aus(ics())
+        self.assertEqual(code, 0, log)
+        self.assertEqual(seite.count('<div class="events"></div></article>'), 5)
+        self.assertNotIn("–</div>", seite)
+
+
 # ------------------------------------------------------------------------------------
 # Neu: Serien in der Zeitzone des DTSTART expandieren
 # ------------------------------------------------------------------------------------

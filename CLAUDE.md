@@ -23,7 +23,10 @@ Schwierigkeiten gemacht hat. Ein Foto des TVs vom 03.12.2026 zeigt den Kalender:
 wirkt (fünf Spalten, offenbar hat Samsung es in seinem Chromium 56 schon eingeschaltet), `gap` dagegen nicht
 (die Tagesspalten stoßen aneinander, das Logo steht dicht am Titel). Neues CSS deshalb nur, was Chromium 56
 sicher kann: Flexbox mit `margin` statt `gap`, kein `min()`/`clamp()`, kein `aspect-ratio`; Grid ohne Not
-meiden. Am Kalender nichts ändern („Aussehen nicht ändern“, der Nutzer ist mit ihm zufrieden).
+meiden. Auf Wunsch des Nutzers (03.12.2026) stehen die Abstände im Kalender seitdem als `margin` statt `gap`
+(Spalten: `margin: 0 12px` je Tag, `margin: 0 -12px` am Grid). In aktuellem Chrome ist die Seite damit
+pixelgleich zur Fassung mit `gap`, und auch ohne `gap` (wie am TV) sieht sie so aus. Sonst am Kalender
+nichts ändern („Aussehen nicht ändern“).
 
 ## Dateien
 
@@ -76,7 +79,7 @@ Workflow als `snapshots.yml` nennt überhaupt ein Secret. Beides prüfen Tests.
 
 - **Kalender zeigt nur Termine mit „Küchendienst“ oder „Materialausgabe“ im Titel**
   (`ANZUZEIGENDE_BEGRIFFE`); `CLASS:PRIVATE`/`CONFIDENTIAL` nie. Gefiltert wird nur nach Titel,
-  nicht danach, ob ganztägig.
+  nicht danach, ob ganztägig. Ein Tag ohne Termin bleibt leer (kein „–“, 03.12.2026).
 - **Keine Anzeige des Bildalters** auf den Snapshot-Seiten. Die Fußzeile „Kalender zuletzt aktualisiert am …“
   dient als Kontrolle, wann der Workflow zuletzt lief.
 - **Die Quellseiten („Input-Seiten“) werden über dieses Projekt nicht veröffentlicht.** Ihre Adressen und ihr
