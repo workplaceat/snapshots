@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Tests für safe_fetch.sh (wird in .github/workflows/snapshots.yml per Heredoc erzeugt).
+Tests für .github/workflows/safe_fetch.sh (aktualisiert Bild und Seite eines Snapshots).
 
-Das Skript wird aus dem Workflow extrahiert und gegen einen lokalen HTTP-Server
-ausgeführt, der sowohl die "veröffentlichte Seite" (BASE) als auch die Snapshot-Quelle
-spielt. Benötigt bash, curl und file (auf ubuntu-latest vorhanden).
+Das Skript läuft gegen einen lokalen HTTP-Server, der sowohl die "veröffentlichte Seite" (BASE)
+als auch die Snapshot-Quelle (den Screenshot-Dienst) spielt. Das auf dem Runner selbst gerenderte
+Bild (5. Argument) ist eine lokale Datei. Benötigt bash, curl, file und cmp (auf ubuntu-latest vorhanden).
 
 Ausführen (aus dem Repo-Wurzelverzeichnis):
     python -m unittest discover -s tests -v
@@ -16,17 +16,16 @@ from __future__ import annotations
 import functools
 import http.server
 import shutil
-import socket
-import struct
 import subprocess
+import sys
 import tempfile
-import textwrap
 import threading
 import unittest
-import zlib
 from pathlib import Path
 
-WORKFLOW = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "snapshots.yml"
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # die Hilfsmodule liegen neben den Tests
+from hilfen import SAFE_FETCH, freier_geschlossener_port, png_einfarbig as png
+
 ID = "470-842-351"
 TS = "20261202120000"
 
@@ -45,36 +44,17 @@ ERWARTETE_INDEX = (
 )
 
 
-def safe_fetch_aus_workflow() -> str:
-    """Schneidet den Heredoc-Inhalt von safe_fetch.sh aus dem Workflow aus."""
-    zeilen = WORKFLOW.read_text(encoding="utf-8").splitlines()
-    start = next(i for i, z in enumerate(zeilen) if "cat > safe_fetch.sh << 'SH'" in z) + 1
-    ende = next(i for i in range(start, len(zeilen)) if zeilen[i].strip() == "SH")
-    return textwrap.dedent("\n".join(zeilen[start:ende])) + "\n"
-
-
-def png(breite: int, hoehe: int, farbe: int) -> bytes:
-    """Unkomprimiertes RGB-PNG (groß genug für die 20-KB-Grenze)."""
-    roh = b"".join(b"\x00" + bytes([farbe]) * (breite * 3) for _ in range(hoehe))
-
-    def chunk(typ: bytes, daten: bytes) -> bytes:
-        return struct.pack(">I", len(daten)) + typ + daten + struct.pack(">I", zlib.crc32(typ + daten))
-
-    return (
-        b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", struct.pack(">IIBBBBB", breite, hoehe, 8, 2, 0, 0, 0))
-        + chunk(b"IDAT", zlib.compress(roh, 0))
-        + chunk(b"IEND", b"")
-    )
-
-
 ALTES_BILD = png(100, 100, 10)   # "veröffentlicht"
-NEUES_BILD = png(120, 120, 200)  # "Quelle"
+NEUES_BILD = png(120, 120, 200)  # "Quelle" (Screenshot-Dienst)
 ZU_KLEIN = png(10, 10, 50)       # gültiges PNG unter 20 KB
+LOKALES_BILD = png(130, 130, 90)  # auf dem Runner selbst gerendert
 
 
 class _Handler(http.server.SimpleHTTPRequestHandler):
+    abrufe: list[str] = []  # alle angefragten Pfade (um zu prüfen, ob der Dienst kontaktiert wurde)
+
     def do_GET(self):  # noqa: N802
+        _Handler.abrufe.append(self.path)
         if self.path.startswith("/fehler500/"):
             self.send_error(500)
             return
@@ -84,14 +64,7 @@ class _Handler(http.server.SimpleHTTPRequestHandler):
         pass
 
 
-def freier_geschlossener_port() -> int:
-    """Port, auf dem niemand lauscht (Verbindung wird abgelehnt)."""
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
-@unittest.skipUnless(all(shutil.which(p) for p in ("bash", "curl", "file")), "bash, curl und file benötigt")
+@unittest.skipUnless(all(shutil.which(p) for p in ("bash", "curl", "file", "cmp")), "bash, curl, file und cmp benötigt")
 class SafeFetch(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -103,11 +76,11 @@ class SafeFetch(unittest.TestCase):
         (wurzel / "quelle").mkdir()
         (wurzel / "quelle" / "GEHEIM-neu.png").write_bytes(NEUES_BILD)
         (wurzel / "quelle" / "GEHEIM-klein.png").write_bytes(ZU_KLEIN)
+        (wurzel / "quelle" / "GEHEIM-gleich.png").write_bytes(LOKALES_BILD)   # Dienst liefert dasselbe Bild
         handler = functools.partial(_Handler, directory=str(wurzel))
         cls._server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
         threading.Thread(target=cls._server.serve_forever, daemon=True).start()
         cls.url = f"http://127.0.0.1:{cls._server.server_address[1]}"
-        cls.skript = safe_fetch_aus_workflow()
 
     @classmethod
     def tearDownClass(cls):
@@ -115,13 +88,16 @@ class SafeFetch(unittest.TestCase):
         cls._server.server_close()
         cls._srv_dir.cleanup()
 
-    def lauf(self, base: str, remote: str) -> tuple[int, str, Path]:
-        """Führt safe_fetch.sh aus; liefert (Exit-Code, Ausgabe, Ausgabeverzeichnis)."""
+    def lauf(self, base: str, remote: str, lokal: str | None = None) -> tuple[int, str, Path]:
+        """
+        Führt safe_fetch.sh aus; liefert (Exit-Code, Ausgabe, Ausgabeverzeichnis).
+        lokal: Pfad des selbst gerenderten Bildes (5. Argument); None = Aufruf wie früher mit 4 Argumenten.
+        """
         arbeit = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, arbeit, True)
-        (arbeit / "safe_fetch.sh").write_text(self.skript, encoding="utf-8")
+        _Handler.abrufe.clear()
         p = subprocess.run(
-            ["bash", "safe_fetch.sh", ID, remote, base, TS],
+            ["bash", str(SAFE_FETCH), ID, remote, base, TS] + ([lokal] if lokal is not None else []),
             cwd=arbeit, capture_output=True, text=True, timeout=120,
         )
         ausgabe = p.stdout + p.stderr
@@ -130,6 +106,21 @@ class SafeFetch(unittest.TestCase):
 
     def bild(self, outdir: Path) -> bytes:
         return (outdir / "image.png").read_bytes()
+
+    def lokale_datei(self, inhalt: bytes, name: str = "gerendert.png") -> str:
+        """Legt eine Datei an, wie sie erstelle_snapshot.py hinterlässt; liefert ihren Pfad."""
+        ordner = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, ordner, True)
+        datei = ordner / name
+        datei.parent.mkdir(parents=True, exist_ok=True)
+        datei.write_bytes(inhalt)
+        return str(datei)
+
+    def dienst_abrufe(self) -> int:
+        return sum(1 for pfad in _Handler.abrufe if pfad.startswith(("/quelle/", "/fehler500/quelle/")))
+
+    def dienst_kontaktiert(self) -> bool:
+        return self.dienst_abrufe() > 0
 
     # ---- bisheriges Verhalten ----
 
@@ -183,6 +174,154 @@ class SafeFetch(unittest.TestCase):
         code, _, out = self.lauf(base, f"{self.url}/quelle/GEHEIM-neu.png")
         self.assertEqual(code, 0)
         self.assertEqual(self.bild(out), NEUES_BILD)
+
+    # ---- selbst gerendertes Bild (5. Argument), Screenshot-Dienst nur noch als Ersatz ----
+
+    def test_selbst_gerendertes_bild_hat_vorrang(self):
+        lokal = self.lokale_datei(LOKALES_BILD)
+        code, log, out = self.lauf(f"{self.url}/seite", f"{self.url}/quelle/GEHEIM-neu.png", lokal)
+        self.assertEqual(code, 0)
+        # Veröffentlicht wird das eigene Bild, nie das des Dienstes – auch wenn der ein anderes liefert
+        self.assertEqual(self.bild(out), LOKALES_BILD)
+        self.assertIn("selbst gerendertes Bild übernommen", log)
+        # Die Quelldatei bleibt liegen (wird kopiert, nicht verschoben)
+        self.assertEqual(Path(lokal).read_bytes(), LOKALES_BILD)
+
+    # ---- Probezeit: Bild des Dienstes nur zum Vergleich ----
+
+    def test_vergleich_identisch(self):
+        lokal = self.lokale_datei(LOKALES_BILD)
+        code, log, out = self.lauf(f"{self.url}/seite", f"{self.url}/quelle/GEHEIM-gleich.png", lokal)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.bild(out), LOKALES_BILD)
+        self.assertIn("Snapshot 470-842-351: Vergleich mit dem Screenshot-Dienst: identisch.", log)
+        self.assertNotIn("::warning::", log)
+        self.assertNotIn("::notice::", log)
+        self.assertEqual(self.dienst_abrufe(), 1, "genau ein Abruf des Dienstes je Lauf")
+        self.assertEqual(sorted(p.name for p in out.iterdir()), ["image.png", "index.html"])
+
+    def test_vergleich_abweichend_wird_gemeldet_aber_nie_veroeffentlicht(self):
+        lokal = self.lokale_datei(LOKALES_BILD)
+        code, log, out = self.lauf(f"{self.url}/seite", f"{self.url}/quelle/GEHEIM-neu.png", lokal)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.bild(out), LOKALES_BILD)
+        self.assertIn(
+            f"::warning::Snapshot 470-842-351: Vergleich mit dem Screenshot-Dienst: abweichend "
+            f"(selbst {len(LOKALES_BILD)} Bytes, Dienst {len(NEUES_BILD)} Bytes).", log)
+        self.assertEqual(self.dienst_abrufe(), 1)
+        self.assertEqual(sorted(p.name for p in out.iterdir()), ["image.png", "index.html"])
+
+    def test_vergleich_dienst_nicht_erreichbar(self):
+        # Der Vergleich darf nichts kaputt machen und den Dienst nicht mehrfach abrufen (Kontingent)
+        lokal = self.lokale_datei(LOKALES_BILD)
+        for adresse in (f"{self.url}/fehler500/quelle/GEHEIM.png",
+                        f"http://127.0.0.1:{freier_geschlossener_port()}/quelle/GEHEIM.png"):
+            with self.subTest(adresse=adresse.split("/")[3]):
+                code, log, out = self.lauf(f"{self.url}/seite", adresse, lokal)
+                self.assertEqual(code, 0)
+                self.assertEqual(self.bild(out), LOKALES_BILD)
+                self.assertIn("::notice::Snapshot 470-842-351: Vergleich mit dem Screenshot-Dienst nicht möglich "
+                              "(Dienst nicht erreichbar).", log)
+                self.assertNotIn("::warning::", log)
+                self.assertLessEqual(self.dienst_abrufe(), 1)
+                self.assertEqual(sorted(p.name for p in out.iterdir()), ["image.png", "index.html"])
+
+    def test_vergleich_dienst_liefert_ungueltiges_bild(self):
+        lokal = self.lokale_datei(LOKALES_BILD)
+        code, log, out = self.lauf(f"{self.url}/seite", f"{self.url}/quelle/GEHEIM-klein.png", lokal)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.bild(out), LOKALES_BILD)
+        self.assertIn("::notice::Snapshot 470-842-351: Vergleich mit dem Screenshot-Dienst nicht möglich "
+                      "(ungültiges Bild erhalten).", log)
+        self.assertNotIn("::warning::", log)
+        self.assertEqual(sorted(p.name for p in out.iterdir()), ["image.png", "index.html"])
+
+    def test_selbst_gerendertes_bild_fehlt_dienst_als_ersatz(self):
+        lokal = str(Path(tempfile.gettempdir()) / "gibt-es-nicht" / "bild.png")
+        code, log, out = self.lauf(f"{self.url}/seite", f"{self.url}/quelle/GEHEIM-neu.png", lokal)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.bild(out), NEUES_BILD)
+        self.assertTrue(self.dienst_kontaktiert())
+        self.assertIn("Ersatz über den Screenshot-Dienst", log)
+        # Keine zweite Warnung: Das gescheiterte Rendern hat erstelle_snapshot.py schon gemeldet
+        self.assertNotIn("::warning::", log)
+
+    def test_selbst_gerendertes_bild_zu_klein_dienst_als_ersatz(self):
+        lokal = self.lokale_datei(ZU_KLEIN)
+        code, log, out = self.lauf(f"{self.url}/seite", f"{self.url}/quelle/GEHEIM-neu.png", lokal)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.bild(out), NEUES_BILD)
+        self.assertIn("::warning::Snapshot 470-842-351: selbst gerendertes Bild ungültig", log)
+
+    def test_selbst_gerendertes_bild_kein_png_dienst_als_ersatz(self):
+        lokal = self.lokale_datei(b"<html>Fehlerseite</html>" * 2000)
+        code, log, out = self.lauf(f"{self.url}/seite", f"{self.url}/quelle/GEHEIM-neu.png", lokal)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.bild(out), NEUES_BILD)
+        self.assertIn("::warning::Snapshot 470-842-351: selbst gerendertes Bild ungültig", log)
+
+    def test_leeres_fuenftes_argument_verhaelt_sich_wie_frueher(self):
+        code, log, out = self.lauf(f"{self.url}/seite", f"{self.url}/quelle/GEHEIM-neu.png", "")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.bild(out), NEUES_BILD)
+        self.assertNotIn("Ersatz", log)
+
+    def test_eigenes_bild_und_dienst_scheitern_altes_bild_bleibt(self):
+        lokal = self.lokale_datei(ZU_KLEIN)
+        code, log, out = self.lauf(f"{self.url}/seite", f"{self.url}/quelle/GEHEIM-fehlt.png", lokal)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.bild(out), ALTES_BILD)
+        self.assertIn("vorheriges Bild bleibt", log)
+
+    def test_eigenes_bild_ohne_dienst(self):
+        # Ohne Dienst-Adresse (Secret fehlt oder wurde entfernt): kein Vergleich, kein Aufruf von curl
+        lokal = self.lokale_datei(LOKALES_BILD)
+        code, log, out = self.lauf(f"{self.url}/seite", "", lokal)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.bild(out), LOKALES_BILD)
+        self.assertNotIn("::warning::", log)
+        self.assertNotIn("::notice::", log)
+        self.assertNotIn("Vergleich", log)
+        self.assertNotIn("curl:", log)
+
+    def test_ohne_dienst_und_ohne_eigenes_bild_bleibt_das_alte(self):
+        lokal = str(Path(tempfile.gettempdir()) / "gibt-es-nicht" / "bild.png")
+        code, log, out = self.lauf(f"{self.url}/seite", "", lokal)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.bild(out), ALTES_BILD)
+        self.assertIn("::warning::Snapshot 470-842-351: neues Bild konnte nicht geladen werden", log)
+        # Ohne Adresse wird curl nicht aufgerufen (sonst stünde dessen Aufrufhilfe im Log)
+        self.assertNotIn("curl:", log)
+
+    def test_leere_dienst_adresse_beim_aufruf_wie_frueher(self):
+        # Secret des Dienstes fehlt, kein selbst gerendertes Bild übergeben
+        code, log, out = self.lauf(f"{self.url}/seite", "")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.bild(out), ALTES_BILD)
+        self.assertIn("::warning::Snapshot 470-842-351: neues Bild konnte nicht geladen werden", log)
+        self.assertNotIn("curl:", log)
+        self.assertEqual(sorted(p.name for p in out.iterdir()), ["image.png", "index.html"])
+
+    def test_eigenes_bild_rettet_lauf_wenn_seite_nicht_erreichbar(self):
+        base = f"http://127.0.0.1:{freier_geschlossener_port()}"
+        lokal = self.lokale_datei(LOKALES_BILD)
+        code, _, out = self.lauf(base, f"{self.url}/quelle/GEHEIM-fehlt.png", lokal)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.bild(out), LOKALES_BILD)
+
+    def test_pfad_mit_leerzeichen(self):
+        lokal = self.lokale_datei(LOKALES_BILD, name="ordner mit leerzeichen/mein bild.png")
+        code, _, out = self.lauf(f"{self.url}/seite", f"{self.url}/quelle/GEHEIM-neu.png", lokal)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.bild(out), LOKALES_BILD)
+
+    def test_index_html_byte_identisch_mit_eigenem_bild(self):
+        lokal = self.lokale_datei(LOKALES_BILD)
+        code, _, out = self.lauf(f"{self.url}/seite", f"{self.url}/quelle/GEHEIM-neu.png", lokal)
+        self.assertEqual(code, 0)
+        self.assertEqual((out / "index.html").read_bytes(), ERWARTETE_INDEX.encode("utf-8"))
+        # Im Ausgabeordner liegen nur Bild und Seite (keine Zwischendateien, die mit veröffentlicht würden)
+        self.assertEqual(sorted(p.name for p in out.iterdir()), ["image.png", "index.html"])
 
 
 if __name__ == "__main__":

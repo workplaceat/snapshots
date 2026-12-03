@@ -7,7 +7,9 @@ Kontext für Claude Code. Sprache im Projekt: **Deutsch**.
 Erzeugt statische Seiten auf GitHub Pages, die per **EasySignage auf einem Samsung TV (Tizen, 1920×1080)**
 angezeigt werden:
 
-- 3 Snapshot-Seiten (`public/<ID>/`): Bild von einer geheimen URL, Vollbild
+- 3 Snapshot-Seiten (`public/<ID>/`): Bild einer geheimen Quellseite, Vollbild. Das Bild rendert der Workflow
+  selbst (Chrome auf dem Runner); der frühere Screenshot-Dienst springt nur noch ein, wenn das scheitert,
+  siehe „Snapshots selbst rendern“
 - Wochenkalender Mo–Fr (`public/calendar/`) aus einer ICS-Quelle
 - Startseite mit Links (`public/index.html`)
 
@@ -15,20 +17,44 @@ Repo und Pages sind **öffentlich**, ebenso die Action-Logs.
 
 ## Dateien
 
-- `.github/workflows/snapshots.yml` – baut alles und deployt auf Pages. Erzeugt `safe_fetch.sh` inline per Heredoc.
+- `.github/workflows/snapshots.yml` – baut alles und deployt auf Pages. Rendert die Snapshots (Schritt 6) und
+  ruft je Seite `safe_fetch.sh` auf (Schritte 7–9).
+- `.github/workflows/erstelle_snapshot.py` – Einstieg zum Rendern der Snapshot-Bilder auf dem Runner
+  (vorinstalliertes Chrome über Playwright). Die Arbeit steckt im Paket daneben:
+- `.github/workflows/snapshot/` – das Render-Skript, ein Modul je Aufgabe (siehe „Aufbau“ unter „Snapshots
+  selbst rendern“)
+- `.github/workflows/safe_fetch.sh` – aktualisiert eine Snapshot-Seite (`public/<ID>/image.png` und
+  `index.html`): selbst gerendertes Bild, sonst Screenshot-Dienst, sonst das veröffentlichte Bild
 - `.github/workflows/erstelle_kalender.py` – ICS → HTML (`public/calendar/index.html`)
 - `.github/workflows/repo-keepalive.yml` – wöchentlich; leerer Commit, wenn `main` ≥ 45 Tage still ist
   (GitHub deaktiviert geplante Workflows nach 60 Tagen ohne Aktivität)
-- `.github/workflows/tests.yml` – führt die Regressionstests bei jedem PR und Push auf `main` aus
+- `.github/workflows/tests.yml` – führt die Regressionstests bei jedem PR und Push auf `main` aus; scheitert
+  auch, wenn Tests übersprungen wurden (dann fehlt dem Runner eine Voraussetzung)
 - `.github/dependabot.yml` – monatlicher Sammel-PR für die per Commit-SHA gepinnten Actions
 - `tests/test_erstelle_kalender.py` – Regressionstests für das Kalender-Skript (präparierte ICS je Fall)
-- `tests/test_safe_fetch.py` – Tests für `safe_fetch.sh` (aus dem Workflow extrahiert, gegen lokalen HTTP-Server;
-  prüft auch, dass die Snapshot-`index.html` byte-identisch bleibt)
+- `tests/test_safe_fetch.py` – Tests für `safe_fetch.sh` (gegen lokalen HTTP-Server; prüft auch, dass die
+  Snapshot-`index.html` byte-identisch bleibt)
+- `tests/test_erstelle_snapshot.py` – Tests für das Render-Skript als Ganzes (nachgebaute Quellseite auf
+  lokalem Server, echtes Chrome)
+- `tests/test_snapshot_module.py` – Tests für die einzelnen Module des Render-Skripts (ohne Browser) und für
+  den Aufbau (welches Modul welches verwenden darf)
+- `tests/test_workflow.py` – Tests für die Workflow-Schritte (Installation, Render-Schritt, Aufrufe von
+  `safe_fetch.sh`, Verteilung der Secrets) und für den Testlauf in `tests.yml`
+- `tests/hilfen.py`, `tests/quellseite.py` – Hilfen für die Tests: Pfade, PNG-Werkzeuge und Aufruf des Skripts;
+  die nachgebaute Quellseite mit ihren Szenarien
 - `requirements.txt` – feste Python-Paketversionen (von beiden Workflows installiert)
 - `assets/riverty-logomark-green.svg` – Logo, wird als `data:`-URI in den Kalender eingebettet
   (Quelle: `cdn.riverty.design`; kein Abruf zur Laufzeit)
 
-Secrets: `PHANTOMJS_URL_470`, `PHANTOMJS_URL_166`, `PHANTOMJS_URL_287`, `ICS_CALENDAR_URL`.
+Secrets:
+
+- `SNAPSHOT_URL_470`, `SNAPSHOT_URL_166`, `SNAPSHOT_URL_287` – Adressen der Quellseiten (seit 03.12.2026)
+- `PHANTOMJS_URL_470`, `PHANTOMJS_URL_166`, `PHANTOMJS_URL_287` – Abruf-Adressen des Screenshot-Dienstes
+  (bleiben dauerhaft: Ersatz, wenn das eigene Rendern scheitert)
+- `ICS_CALENDAR_URL` – ICS-Quelle des Kalenders
+
+Jedes Secret steht im Workflow nur an dem Schritt, der es braucht (`env:` am Schritt, nie am Job). Kein anderer
+Workflow als `snapshots.yml` nennt überhaupt ein Secret. Beides prüfen Tests.
 
 ## Fachliche Entscheidungen (vom Nutzer festgelegt)
 
@@ -37,6 +63,19 @@ Secrets: `PHANTOMJS_URL_470`, `PHANTOMJS_URL_166`, `PHANTOMJS_URL_287`, `ICS_CAL
   nicht danach, ob ganztägig.
 - **Keine Anzeige des Bildalters** auf den Snapshot-Seiten. Die Fußzeile „Kalender zuletzt aktualisiert am …“
   dient als Kontrolle, wann der Workflow zuletzt lief.
+- **Die Quellseiten („Input-Seiten“) werden über dieses Projekt nicht veröffentlicht.** Ihre Adressen und ihr
+  Rechnername stehen im Klartext nur in den Secrets, nie in Dateien des Repos, in Commit-, PR- oder
+  Issue-Texten, in Action-Logs, Artefakten oder Lauf-Zusammenfassungen. Öffentlich sind nur die fertigen
+  Bilder, so wie die Seite sie zeigt, also samt allem, was darauf zu sehen ist. Dazu gehört der QR-Code eines
+  Beitrags: Er verlinkt auf denselben Rechner wie die Quellseiten, der Rechnername lässt sich also aus dem
+  veröffentlichten Bild ablesen (schon vor dem Umbau so; vom Nutzer am 03.12.2026 akzeptiert, weil die
+  QR-Codes nur mit Anmeldung funktionieren).
+- **Der Screenshot-Dienst bleibt dauerhaft als Ersatz**, wenn das eigene Rendern scheitert („Dauerhaft soll
+  der bisherige Dienst nur für einen Ausfall dienen“, 03.12.2026). Nur in der Probezeit wird er zusätzlich
+  bei jedem Lauf zum Vergleich abgerufen (ebenfalls so entschieden); veröffentlicht wird sein Bild dabei nie.
+- **Modularer Aufbau, kein Monolith** (03.12.2026): Das Render-Skript ist ein Paket mit einem Modul je
+  Aufgabe, `safe_fetch.sh` eine eigene Datei mit einer Funktion je Schritt. Neues kommt in das Modul, zu dessen
+  Aufgabe es gehört, oder in ein neues; nichts wandert zurück in den Workflow oder in eine einzige große Datei.
 - **Aussehen nicht ändern** – Snapshots und Kalender füllen das Bild auf dem TV korrekt.
   Hinweis: In `safe_fetch.sh` steht im CSS `100%%` (durch `printf '%s'` wörtlich, eigentlich ungültig).
   Auf dem TV passt es trotzdem → bewusst so gelassen; nicht ohne Rückfrage „reparieren“.
@@ -60,14 +99,16 @@ Secrets: `PHANTOMJS_URL_470`, `PHANTOMJS_URL_166`, `PHANTOMJS_URL_287`, `ICS_CAL
   keine Exception-Texte von `requests` oder des ICS-Parsers ausgeben, nur den Fehlertyp; Termine nur über
   ihre laufende Nummer in der ICS-Datei benennen („Termin Nr. 3“), nie Titel, Ort o. Ä.;
   curl für Secret-URLs ohne `-S`.
-- Paketversionen sind in `requirements.txt` fest (`requests`, `icalendar`, `python-dateutil`); Python 3.11.
-  Nur von Hand aktualisieren, danach Tests laufen lassen.
+- Paketversionen sind in `requirements.txt` fest (`requests`, `icalendar`, `python-dateutil`, `playwright` und
+  dessen einzige Abhängigkeit `greenlet`); Python 3.11. Nur von Hand aktualisieren, danach Tests laufen lassen.
+  Lässt sich Playwright einmal nicht installieren, installiert Schritt 3 die übrigen Pakete allein
+  (`::warning::`): Der Kalender wird trotzdem gebaut, die Snapshots kommen dann über den Dienst.
 - Actions sind per Commit-SHA gepinnt (Kommentar `# v4` usw. dahinter); Dependabot schlägt Updates vor.
 - Aufbau Kalender-Skript: `lade_ics()` → `parse_ics()` → `WochenSammler(...).sammeln()` → `render_html()`.
 - Fehlerverhalten: Kalender nicht erstellbar → veröffentlichter Stand wird übernommen (nur wenn er die
   Kalenderstruktur `class="grid"` enthält). Ist auch der nicht abrufbar, bricht der Lauf **bewusst** ab: Ein
   Deploy ohne Kalender würde die Kalenderseite durch einen 404 ersetzen; so bleibt die zuletzt
-  veröffentlichte Seite komplett online. Snapshot nicht ladbar
+  veröffentlichte Seite komplett online. Snapshot weder selbst renderbar noch über den Dienst ladbar
   → altes Bild bleibt (`::warning::`). Pages-Deploy wird bei Fehler nach 60 s einmal wiederholt.
 - Snapshot-Platzhalter (schwarzes 1×1-PNG) nur beim echten Erstlauf, also wenn das veröffentlichte Bild
   HTTP 404 liefert. Ist es aus anderem Grund nicht abrufbar (Netzwerk, 5xx) und die Quelle liefert auch nichts,
@@ -78,6 +119,220 @@ Secrets: `PHANTOMJS_URL_470`, `PHANTOMJS_URL_166`, `PHANTOMJS_URL_287`, `ICS_CAL
 - Am Wochenende zeigt der Kalender die vergangene Woche (bisher so akzeptiert).
 - Alle Seiten (Snapshots und Kalender) laden sich per `<meta http-equiv="refresh" content="1800">` alle
   30 Minuten selbst neu, unabhängig davon, ob EasySignage neu lädt.
+
+## Snapshots selbst rendern (seit Dezember 2026)
+
+Früher lieferte ein externer Screenshot-Dienst die Bilder. Jetzt öffnet Schritt 6 von `snapshots.yml` die
+Quellseiten im vorinstallierten Chrome des Runners (`erstelle_snapshot.py`) und legt die Bilder unter
+`${RUNNER_TEMP}/snapshots/<ID>.png` ab (außerhalb von `public/`). `safe_fetch.sh` (Schritte 7–9, ein Aufruf je
+Seite) bekommt diesen Pfad als 5. Argument. Reihenfolge je Seite:
+
+1. das selbst gerenderte Bild (wenn die Datei da ist und ein PNG ≥ 20 KB ist),
+2. sonst der Screenshot-Dienst (bleibt dafür dauerhaft bestehen, siehe „Fachliche Entscheidungen“),
+3. sonst bleibt das veröffentlichte Bild.
+
+Der Render-Schritt lässt den Lauf nie scheitern (`timeout 300`, am Ende `exit 0`); Kalender und Deploy laufen
+immer weiter. Fehlt ein `SNAPSHOT_URL_*`-Secret, wird die Seite nicht selbst gerendert (`::notice::`).
+Eine hängende Seite oder ein Absturz von Chrome kostet nur das Bild dieser einen Seite:
+
+- Jede Prüfung in der Seite hat ein Zeitlimit (`trifft_zu()`; ein schlichtes `evaluate()` käme bei einer
+  Endlosschleife im Skript der Seite nie zurück). Antwortet die Seite gar nicht mehr, meldet `trifft_zu()` bei
+  jeder Frage Nein; bevor daraus ein Befund wird, fragt das Skript deshalb nach, ob die Seite überhaupt noch
+  antwortet (`haengt()`): sonst hieße eine hängende Seite „Schriftfehler“ oder „Inhalt fehlt“.
+- Playwrights Zeitlimit allein genügt nicht: Blockiert die Seite, während eine Prüfung schon läuft, kommt
+  `wait_for_function()` trotz `timeout` nie zurück (mit Playwright 1.65.3 nachgestellt; es wartet dann ohne
+  Zeitlimit auf das Aufräumen in der Seite). Deshalb bewacht ein **Wächter** (`waechter.py`) jeden Aufruf an
+  den Browser, der an der Seite hängen kann: Ist einer 5 s nach seinem Zeitlimit nicht zurück, beendet der
+  Wächter Chrome von außen, und die Seite scheitert mit `seite_haengt`. Der Wächter beendet nie etwas auf
+  Verdacht: Die Prozessnummer (von Chrome selbst erfragt, `SystemInfo.getProcessInfo`) gilt nur, wenn der
+  Prozess vom Skript abstammt und noch derselbe ist (gleiche Startzeit).
+- Ein abgestürztes oder vom Wächter beendetes Chrome wird für die nächste Seite neu gestartet (Klasse `Chrome`,
+  höchstens 2 Neustarts je Lauf; das reicht, selbst wenn alle drei Seiten hängen).
+
+**Aufbau** (modular, siehe „Fachliche Entscheidungen“): `erstelle_snapshot.py` ist nur der Einstieg. Das Paket
+`.github/workflows/snapshot/` hat ein Modul je Aufgabe, jedes mit einer Beschreibung am Dateianfang:
+
+| Modul | Aufgabe |
+| --- | --- |
+| `einstellungen` | Aussehen des Bildes, Zeitlimits, Grenzwerte (kein Verhalten) |
+| `kurzcode` | was über einen Fehler gesagt werden darf: `Fehlschlag` mit festem Kurzcode, nie Fehlertexte |
+| `ausgabe` | der einzige Weg ins Log (`sag()`, `melde()`); ersetzt geheime Werte und Adressen |
+| `abschottung` | Log und Umgebung vor Playwright, seinem Treiber und Chrome abschotten |
+| `adresse` | die geheime Adresse prüfen und als geheim anmelden |
+| `waechter` | kein Aufruf an den Browser darf hängen bleiben: beendet notfalls Chrome (`frist()`) |
+| `pruefungen` | Prüfungen in der Seite (`BEREIT_JS` usw.) und `trifft_zu()` |
+| `netz` | Anfragen der Seite verfolgen (Klasse `Netz`) |
+| `aufnahme` | eine Seite laden, abwarten, fotografieren, Bild prüfen (`seite_aufnehmen()`) |
+| `browser` | Chrome starten und nach einem Absturz neu starten (Klasse `Chrome`) |
+| `ablauf` | vom Aufruf bis zum Exit-Code (`ausfuehren()`, `main()`) |
+
+Abhängigkeiten laufen nur in eine Richtung: `ablauf` → `aufnahme`/`browser` → `netz`/`pruefungen`/`adresse` →
+`waechter` → `ausgabe`/`kurzcode`/`einstellungen`. Playwright wird erst in `ablauf.ausfuehren()` geladen,
+nachdem Log und Umgebung abgeschottet sind. Beides prüft ein Test (`Aufbau` in
+`tests/test_snapshot_module.py`): Wer ein Modul ergänzt oder eine Abhängigkeit hinzufügt, trägt sie dort
+bewusst ein. `safe_fetch.sh` ist genauso gegliedert: eine Funktion je Schritt, die Reihenfolge steht am
+Dateiende.
+
+**Geheimhaltung** (Vorgabe des Nutzers, siehe „Fachliche Entscheidungen“; alles hier ist öffentlich):
+
+- Die Adressen stehen nur dem Render-Schritt zur Verfügung (`env:` am Schritt, nicht am Job) und werden dem
+  Skript nur als Environment-Variable übergeben, nie als Argument.
+- Nur das Skript selbst kann ins Log schreiben: Vor dem Start von Playwright behält es eine eigene, nicht
+  vererbte Kopie von stdout und lenkt stdout und stderr des Prozesses ins Leere (`kanaele_abschotten()`).
+  Ausgaben von Playwright, seinem Treiber und Chrome erreichen das Log so nie, gleich über welchen
+  Diagnose-Schalter (`DEBUG`, `DEBUGP`) oder Fehler sie entstehen. Gelingt das nicht, startet kein Browser.
+- Der Browser führt den Code der Quellseiten aus und erbt die Umgebung. Deshalb entfernt das Skript vorher die
+  Adressen und die Zugangsdaten des Laufs aus der Umgebung (`UMGEBUNG_ENTFERNEN`), und kein anderes Secret
+  steht am Render-Schritt. Der Checkout hinterlegt kein Token im Arbeitsverzeichnis
+  (`persist-credentials: false`).
+- Jede eigene Ausgabe läuft durch `sag()` (ersetzt Adressen); Adresse, Rechnername und Ursprung werden vor
+  jeder anderen Ausgabe per `::add-mask::` angemeldet, ebenso Zugangsdaten in der Adresse und der Rechnername
+  in der Schreibweise des Secrets. Von Ausnahmen wird nur der Typ gemeldet, dazu höchstens der Fehlercode von
+  Chrome (`ERR_…`, festes Format), nie der Text und kein Traceback.
+- Im Fehlerfall werden weder Bild noch Seiteninhalt gespeichert, ausgegeben oder als Artefakt hochgeladen;
+  nichts geht nach `$GITHUB_STEP_SUMMARY`. Fehler erscheinen nur als fester Kurzcode (siehe unten).
+- Tests und Beispiele arbeiten mit neutralen Adressen (`127.0.0.1`, Pfad `/GEHEIM/…`), nie mit dem echten
+  Rechnernamen oder dem echten Pfadmuster; auch der Name des Herstellers der Seiten und seine Pfade gehören
+  nicht ins Repo.
+- Probeläufe mit den echten Seiten: nur über die Secrets, nur in einem Wegwerf-Workflow auf einem Arbeits-Branch;
+  Ergebnisse nur als Zahlen ins Log (Größe, Zeiten, „identisch“). Danach den Wegwerf-Workflow entfernen:
+  Solange er da ist, schlägt der Test `test_kein_anderer_workflow_bekommt_ein_secret` absichtlich fehl. Die
+  Probe-Commits gehören nicht in die Historie von `main`: den Branch vor dem PR zu einem Commit zusammenfassen
+  (so beim Umbau, vom Nutzer am 03.12.2026 freigegeben) oder den PR mit „Squash and merge“ übernehmen.
+- Stünde doch einmal eine Adresse in einem Log: dem Nutzer sofort Bescheid geben. Das Log eines Laufs lässt sich
+  auf GitHub löschen (Lauf öffnen, „Delete all logs“), der Lauf selbst ebenfalls.
+
+**Aussehen:** pixelgenau wie beim Dienst. Dafür maßgeblich: Playwright mit `channel="chrome"`
+(vorinstalliertes Google Chrome, neuer Headless-Modus), Fenster 1920×1080, `device_scale_factor=1`, Sprache
+`de-AT`, Zeitzone `Europe/Vienna`, `page.screenshot(type="png")`, keine eigenen Start-Schalter für Chrome.
+Am 03.12.2026 in vier Probeläufen auf je drei Runnern gemessen (Chrome 158.0.8127.36 und 158.0.8127.88, zwei
+Stände des Runner-Abbilds): alle 36 Bilder byte-identisch mit denen des Dienstes. Nicht ohne erneuten
+Bildvergleich ändern. Playwrights „Headless Shell“ (Start ohne `channel`) rendert die Schrift anders (Zeilen
+bis 8 px versetzt). Reserve, falls Chrome auf dem Runner einmal fehlt: Playwrights volles Chromium
+(`channel="chromium"` nach `playwright install chromium`) war ebenfalls pixelgleich.
+
+**Wann wird fotografiert?** Die Seite baut sich per JavaScript auf und blendet Text und Foto rund 0,5 s ein;
+das Foto ist ein CSS-Hintergrundbild (kein `<img>`). Fotografiert wird erst, wenn alles zutrifft:
+
+- `BEREIT_JS`: Der Titel eines Beitrags (`article h1`) ist voll sichtbar, die Schriften sind geladen, alle
+  sichtbaren `<img>` fertig, und kein Ablauf endet in den nächsten 3 s (also keine Einblendung mehr). Es zählt
+  nur, was gerade zu sehen ist: Zeigt eine Seite mehrere Beiträge im Wechsel, halten die gerade verborgenen die
+  Aufnahme nicht auf, ebenso wenig lange Abläufe wie ein Fortschrittsbalken. Ohne sichtbaren Beitragstitel ist
+  die Seite nie bereit, auch nicht mit einem großen Bild: Eine Anmelde- oder Fehlerseite sähe genauso aus;
+- Netzwerk ruhig (Klasse `Netz`): keine Anfrage der Arten in `WICHTIGE_ARTEN` mehr unterwegs und 0,5 s Ruhe.
+  Nur das schützt vor einem Bild ohne Foto, denn `BEREIT_JS` kann das Hintergrundfoto nicht sehen. Bewusst
+  selbst gezählt und nicht Playwrights `networkidle`: Das meldet nur die erste ruhige halbe Sekunde und bemerkt
+  nicht, wenn die Seite danach erst ihre Daten und das Foto holt;
+- Schriften brauchbar (`SCHRIFTEN_GUT_JS`): Eine beschädigte Schriftdatei kommt mit Status 200 an, die Seite
+  zeigte dann eine Ersatzschrift;
+- Kontrollaufnahme: Zwei Aufnahmen im Abstand von 0,7 s müssen byte-gleich sein, und seit Beginn der ersten darf
+  keine Anfrage begonnen oder geendet haben (höchstens 6 Aufnahmen; bewegt sich die Seite dauerhaft, wird die
+  letzte mit `::notice::` übernommen).
+
+**Wann wird ein Bild verworfen?** Dann gibt es keine Datei und eine Warnung
+`Snapshot <ID>: Rendern fehlgeschlagen (<Kurzcode>).` Je Seite gibt es zwei Versuche; nicht wiederholt wird,
+wo ein zweiter Versuch nichts ändert (`bot_schutz`, `umleitung`, `kein_beitrag`, `seite_haengt`,
+`http_<Status>` unter 500, `zeitbudget`, `chrome_abgestuerzt`).
+
+| Kurzcode | Bedeutung |
+| --- | --- |
+| `adresse_ungueltig` | Secret ist keine `https`-Adresse (Secret prüfen). Auch bei einem Rechnernamen mit Umlauten: Er muss in der Form `xn--…` im Secret stehen |
+| `bot_schutz` | Statt der Seite oder statt ihrer Daten kam eine Bot-Abfrage. Sie wird nicht umgangen, das Bild nur verworfen |
+| `umleitung` | Die Seite führt auf einen anderen Rechner (z. B. Anmeldung) |
+| `http_<Status>` | Die Seite selbst antwortet nicht mit 200 |
+| `laden_<Grund>` | Seite nicht ladbar. Grund: Fehlercode von Chrome (z. B. `ERR_CONNECTION_REFUSED`), sonst der Typ der Ausnahme (`TimeoutError`; `TargetClosedError`: Chrome ist beim Laden abgestürzt) |
+| `ressource_<Art>_<Grund>_<Ort>` | Skript, Schrift, Bild oder Datenabruf der Seite gescheitert. Grund: HTTP-Status oder Fehlercode von Chrome. Ort: `eigen` (Rechner der Seite) oder `fremd` |
+| `kein_beitrag` | Die Seite hat fertig geladen, enthält aber keinen Beitragstitel (`article h1`): kein Beitrag vorhanden, Anmelde- oder Hinweisseite, oder die Seite wurde umgebaut |
+| `inhalt_fehlt` | Nach 25 s kein voll sichtbarer Beitragstitel: Er ist verdeckt oder blendet nicht ein, oder die Seite lädt noch |
+| `seite_haengt` | Die Seite antwortet nicht mehr (ihr Skript blockiert den Hauptthread), oder ein Aufruf an den Browser kam nicht zurück und der Wächter hat Chrome beendet |
+| `netz_unruhig` | Beitrag da, aber es laufen dauerhaft Anfragen (z. B. das Foto kommt nicht) |
+| `schrift_fehler` | Eine Schrift der Seite ist unbrauchbar (beschädigte Datei) |
+| `bild_ungueltig`, `bild_groesse` | Aufnahme kein PNG ≥ 20 KB in 1920×1080 |
+| `zeitbudget` | 150 s für alle Seiten aufgebraucht |
+| `chrome_abgestuerzt` | Chrome lief nicht mehr (abgestürzt oder vom Wächter beendet) und ließ sich nicht wieder starten |
+| `fehler_<Typ>` | Unerwarteter Fehler beim Rendern (`fehler_TargetClosedError`: Chrome oder die Seite ist abgestürzt) |
+
+Daneben:
+
+- Warnungen: `Snapshots: Chrome konnte nicht gestartet werden (nicht_gefunden)` (sonst der Typ der Ausnahme),
+  `Snapshots: Playwright ist nicht verfügbar (…)`, `Snapshots: Rendern abgebrochen (…)`,
+  `Snapshots: Ausgaben ließen sich nicht abschotten`.
+- Hinweise (`::notice::`): `Snapshot <ID>: Versuch 1 gescheitert (<Kurzcode>), Versuch 2 erfolgreich.` und
+  `Snapshot <ID>: Die Seite bewegt sich dauerhaft – letzte Aufnahme übernommen.`
+- Die Zeile `Chrome <Version>, Playwright <Version>, Start … ms, Abbild <Runner-Abbild>.` zeigt, womit
+  gerendert wurde. Ändert sich das Bild, lässt es sich so einer neuen Version zuordnen. Endet sie auf
+  `, ohne Wächter`, ließ sich die Prozessnummer von Chrome nicht sicher ermitteln: Gerendert wird trotzdem,
+  aber ein hängender Aufruf endete dann erst mit dem `timeout 300` des Schritts (die Bilder kämen dann vom
+  Dienst). Träte das auf dem Runner auf, zuerst `prozessnummer()` in `browser.py` ansehen.
+- `Chrome lief nicht mehr und wurde neu gestartet.` (einfache Zeile) nach einem Absturz oder Eingriff des Wächters.
+
+**Probezeit** (ab dem Merge; empfohlen 2 Wochen, höchstens 4): `safe_fetch.sh` holt in dieser Zeit bei jedem
+Lauf zusätzlich das Bild des Dienstes, aber nur zum Vergleich (ein Abruf je Seite ohne Wiederholung, also so
+viele wie vor dem Umbau). Veröffentlicht wird immer das selbst gerenderte Bild. Meldungen je Seite:
+
+- `Vergleich mit dem Screenshot-Dienst: identisch.` (einfache Zeile im Log),
+- `::warning::… Vergleich mit dem Screenshot-Dienst: abweichend (selbst N Bytes, Dienst M Bytes).`,
+- `::notice::… Vergleich mit dem Screenshot-Dienst nicht möglich (…)`, wenn der Dienst nicht antwortet oder
+  kein gültiges Bild liefert.
+
+Auswertung je Tag über die Meldungen der Läufe; die Zahl der Läufe ist die Bezugsgröße:
+
+```bash
+TAG=2026-12-04
+for SEITE in 1 2 3; do
+  gh api "repos/workplaceat/snapshots/actions/workflows/snapshots.yml/runs?per_page=100&page=${SEITE}&created=${TAG}" \
+    --jq '.workflow_runs[].id'
+done > laeufe.txt
+echo "Läufe am ${TAG}: $(wc -l < laeufe.txt)"
+while read -r RUN; do
+  JOB=$(gh api "repos/workplaceat/snapshots/actions/runs/${RUN}/jobs" --jq '.jobs[0].id')
+  gh api "repos/workplaceat/snapshots/check-runs/${JOB}/annotations?per_page=100" --jq '.[].message'
+done < laeufe.txt | sed -E 's/[0-9]+ Bytes/N Bytes/g' | sort | uniq -c | sort -rn
+```
+
+Nach Häufigkeit bewerten, nicht nach Einzelfällen: Einzelne „abweichend“ sind zu erwarten, wenn sich der Inhalt
+zwischen beiden Aufnahmen ändert (neuer Beitrag, Datumsangabe um Mitternacht). „Abweichend“ in fast jedem Lauf
+ab einem bestimmten Zeitpunkt deutet auf eine geänderte Darstellung, etwa nach einem Chrome-Update auf dem
+Runner. Die Probezeit sollte mindestens einen neuen Beitrag je Seite und ein Chrome-Update erlebt haben.
+
+Nach der Probezeit entfällt nur der Vergleich: in `safe_fetch.sh` die Funktion `mit_dienst_vergleichen` und
+ihren Aufruf am Dateiende entfernen (der Dienst wird dann nur noch geholt, wenn kein eigenes Bild übernommen
+wurde) und die Tests `test_vergleich_*` in `tests/test_safe_fetch.py` anpassen (bei eigenem Bild darf der
+Dienst dann nicht mehr abgerufen werden). Der Ersatzweg über den Dienst (`bild_vom_dienst_holen`) und
+`PHANTOMJS_URL_*` bleiben.
+
+**Bekannte Grenzen:**
+
+- Die Prüfung hängt am Aufbau der Seite (`article h1`). Baut der Hersteller die Seite um oder zeigt eine Seite
+  einen Inhalt ohne Beitragstitel (z. B. eine reine Bild- oder Video-Folie), gilt sie als nicht bereit
+  (`kein_beitrag`, bei verdecktem Titel `inhalt_fehlt`): Das Bild kommt dann vom Dienst, bis die Prüfungen in
+  `pruefungen.py` angepasst sind. Bewusst so: lieber kein eigenes Bild als ein falsches. Eine Regel „großes
+  sichtbares Bild genügt“ gab es kurz; sie hätte auch Anmelde- und Fehlerseiten übernommen und ist deshalb
+  wieder entfernt.
+- Mehrere Beiträge auf einer Seite (heute hat jede genau einen; am 03.12.2026 mit künstlich vervielfachten
+  Daten geprüft): Die Seite wechselt dann alle 30 s und zeigt eine laufende Fortschrittsanzeige. Fotografiert
+  wird der Beitrag, der nach dem Laden zuerst erscheint. Das Bild steht nie still, deshalb erscheint in jedem
+  Lauf der Hinweis „bewegt sich dauerhaft“, und der Vergleich mit dem Dienst meldet „abweichend“.
+- Scheitert ein Bild, eine Schrift oder ein Datenabruf der Seite dauerhaft (`ressource_…`), wird ebenfalls
+  nicht selbst gerendert. Heute lädt die Seite nur, was sie für die Anzeige braucht (Skripte, Schriften, einen
+  Datenabruf, Logo und Foto), die Strenge kostet also nichts. Kämen später Nebenabrufe dazu (z. B. Statistik),
+  die scheitern dürfen, würde über `WICHTIGE_ARTEN` gelockert. Dabei nie `image` streichen: Das ist der Schutz
+  vor Bildern ohne Foto.
+- Ein Foto, das die Seite erst mehr als etwa 1,5 s nach dem fertigen Text anfordert, würde verpasst.
+- Fehlschläge erscheinen nur als Warnung am Lauf; niemand wird benachrichtigt. Scheitert das eigene Rendern
+  dauerhaft, liefert unbemerkt wieder der Dienst die Bilder (wie vor dem Umbau).
+- Chrome auf dem Runner wird von GitHub laufend aktualisiert, Playwright ist fest (`requirements.txt`). Startet
+  Chrome nicht mehr oder häufen sich `fehler_…`, zuerst Playwright von Hand anheben und Tests laufen lassen.
+  Playwright bestimmt die Start-Schalter von Chrome und damit das Bild mit: Nach dem Anheben den Bildvergleich
+  wiederholen (in der Probezeit zeigt ihn jeder Lauf, danach ein Probelauf wie unter „Geheimhaltung“).
+- Die Tests laufen nur bei PRs und Pushes auf `main`. Verträgt sich ein neues Chrome des Runners nicht mehr mit
+  dem festen Playwright, fällt das erst an den Warnungen der Läufe auf (das Bild kommt dann vom Dienst). Wer
+  das früher erfahren will, startet `tests.yml` regelmäßig über den externen Auslöser (`workflow_dispatch` ist
+  vorhanden): Ein fehlgeschlagener Lauf benachrichtigt dann das Konto, das ihn ausgelöst hat (sofern dort
+  Benachrichtigungen für Actions eingeschaltet sind).
+- Chrome läuft ohne seine eigene Sandbox (Standard von Playwright). Deshalb bekommt der Browser weder Secrets
+  noch Zugangsdaten des Laufs zu sehen (siehe Geheimhaltung).
+- Dem Runner fehlen CJK-Schriften (für die deutschen Beiträge ohne Belang); Emoji sind vorhanden.
 
 ## Bekanntes Problem: unregelmäßige Läufe
 
@@ -141,12 +396,50 @@ python -m unittest discover -s tests -v
 
 Neue Fälle (Serienlogik, Filter) immer als Test ergänzen. Die Tests laufen automatisch über
 `.github/workflows/tests.yml` (bei PRs und Push auf `main`).
-Den Workflow mit `actionlint` prüfen. `safe_fetch.sh` testet `tests/test_safe_fetch.py` automatisch
-(extrahiert aus dem YAML, lokaler HTTP-Server; braucht `bash`, `curl`, `file`). Die Snapshot-HTML-Ausgabe muss
-byte-identisch bleiben.
+Die Workflows mit `actionlint` prüfen, `safe_fetch.sh` mit `shellcheck`. `safe_fetch.sh` testet
+`tests/test_safe_fetch.py` (lokaler HTTP-Server statt Pages und Dienst; braucht `bash`, `curl`, `file`, `cmp`).
+Die Snapshot-HTML-Ausgabe muss byte-identisch bleiben.
+
+Das Render-Skript hat drei Arten von Tests:
+
+- `tests/test_erstelle_snapshot.py` startet das Skript wie der Workflow, mit echtem Chrome gegen eine
+  nachgebaute Quellseite (`tests/quellseite.py`: Einblenden, auch verzögert; langsames, spät nachgeladenes und
+  hängendes Foto; später Datenabruf; strenge Content-Security-Policy; Bot-Abfrage auf Seite oder Datenabruf,
+  Umleitung, Seite ohne Beitrag, unbrauchbare Schrift, Skript, das vor oder mitten in einer Prüfung hängen
+  bleibt, Absturz von Chrome, Fehler der Seite) und prüft bei jedem Fall, dass keine Adresse in der Ausgabe
+  steht. Zusätzlich muss jede Zeile, die das Skript ausgibt, auf eine der festen Meldungen in `tests/hilfen.py`
+  passen (`EIGENE_ZEILE`): Wer eine Meldung ergänzt oder ändert, trägt sie dort bewusst ein; Seiteninhalt oder
+  Fehlertexte kämen so nicht unbemerkt ins Log. Eigene Tests belegen, dass weder Playwright noch Chrome ins Log
+  schreiben können und dass der Browser keine Adressen oder Zugangsdaten erbt (Ersatz-Treiber über
+  `PLAYWRIGHT_NODEJS_PATH`). Zeitlimits lassen sich für diese Tests über die Umgebung ändern
+  (`SNAPSHOT_ZEIT_…`, `SNAPSHOT_KULANZ_S`, siehe `einstellungen.py`); der Workflow setzt sie nie.
+- `tests/test_snapshot_module.py` prüft die Module einzeln und ohne Browser (in Sekunden): Adressen, Ausgabe,
+  Kurzcodes, Netz, Kontrollaufnahme, Bildprüfung, Neustart von Chrome, Aufruf und den Wächter (mit einem
+  schlafenden Prozess an Stelle von Chrome). Dazu die Angaben, die das Aussehen bestimmen (Fenster, Skalierung,
+  Sprache, Zeitzone), und der Aufbau: welches Modul welches verwenden darf, und dass Playwright erst nach dem
+  Abschotten geladen wird.
+- `tests/test_workflow.py` prüft die Schritte in `snapshots.yml`: Der Render-Schritt lässt den Lauf nie
+  scheitern, jedes Secret steht nur an einem Schritt und nie am Job (das gilt auch für Secrets künftiger
+  Schritte), am Render-Schritt stehen nur die Adressen der Quellseiten, der Checkout hinterlegt kein Token,
+  und kein anderer Workflow nennt ein Secret. Dazu der Testlauf selbst (`tests.yml`): Er scheitert bei
+  gescheiterten und bei übersprungenen Tests.
+
+Auf GitHub ist Chrome vorinstalliert; fehlt es dort, schlagen die Tests fehl. Fehlt dem Runner ein anderes
+Werkzeug (`bash`, `curl`, `file`, `cmp`), überspringen sich die betroffenen Tests; `tests.yml` lässt den Lauf
+dann scheitern, damit das auffällt. Lokal werden die Tests, die Chrome brauchen, ohne Chrome übersprungen;
+`SNAPSHOT_CHROME_PFAD` kann auf eine Chrome- oder Chromium-Datei zeigen. Neue Fälle (Seitenverhalten,
+Fehlerarten) immer als Szenario in `tests/quellseite.py` ergänzen, neue Logik in einem Modul zusätzlich als
+Modultest. Wer eine Prüfung im Skript ändert, baut sie einmal probeweise aus und sieht nach, ob ein Test das
+bemerkt: Ein Test, der dann grün bleibt, prüft nichts. So sind u. a. der Schutz vor Bildern ohne Foto
+(`Netz.ruhig()`), das Abschotten der Ausgaben, die Schriftprüfung, die Kontrollaufnahme und der Wächter
+abgesichert (vor dem Merge mit 69 solchen Kontrollversuchen geprüft).
+
+Tests, die vom Zeitverhalten abhängen (hängende Seite, Absturz), müssen auch auf einem ausgelasteten Rechner
+dasselbe Ergebnis liefern: vor dem Merge mehrfach gleichzeitig laufen lassen (beim Umbau 24 Durchläufe, je
+sechs zugleich auf vier Kernen).
 
 ## Offene Punkte aus dem Audit (Dezember 2026, niedrige Priorität)
 
 - Snapshot-Prüfung nur über Dateityp und Größe ≥ 20 KB: Eine als PNG gerenderte Fehler- oder Login-Seite
-  würde das gute Bild ersetzen. Bleibt bewusst so (Entscheidung des Nutzers); die Snapshots werden später
-  ohnehin umgebaut.
+  würde das gute Bild ersetzen. Das gilt seit dem Umbau nur noch für den Ersatzweg über den Screenshot-Dienst
+  (das selbst gerenderte Bild wird inhaltlich geprüft).

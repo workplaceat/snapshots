@@ -3,3 +3,8 @@
 requests==2.34.2
 icalendar==7.3.2
 python-dateutil==4.0.0
+# Steuert das auf dem Runner vorinstallierte Chrome für die Snapshots (erstelle_snapshot.py).
+# Es wird kein eigener Browser heruntergeladen (kein "playwright install").
+# greenlet ist die einzige Abhängigkeit von Playwright (verlangt: >=3.1.1,<4) und hier ebenfalls fest.
+playwright==1.65.3
+greenlet==3.5.6
