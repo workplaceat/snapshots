@@ -1,0 +1,15 @@
+# -*- coding: utf-8 -*-
+"""
+Wochenkalender (Mo–Fr) aus einer ICS-Quelle – die Module hinter erstelle_kalender.py.
+
+Ein Modul je Aufgabe (jeweils mit eigener Beschreibung am Dateianfang):
+
+    filter    welche Termine erscheinen (Begriffe im Titel, nie privat/vertraulich)
+    zeit      ICS-Zeiten nach Wiener Zeit, Serienregeln (RRULE)
+    quelle    ICS-Datei laden und parsen (Meldungen ohne Adresse und Inhalte)
+    sammler   Termine der Woche sammeln: Serien, Ausnahmen, Absagen, geänderte Einzeltermine
+    seite     HTML der Wochenübersicht (Aussehen nicht ändern)
+    ablauf    vom Aufruf bis zur Datei, Fehlerverhalten
+
+Abhängigkeiten laufen nur in eine Richtung: ablauf → quelle/sammler/seite → filter/zeit.
+"""

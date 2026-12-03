@@ -65,6 +65,28 @@ _NACHT_SYMBOL = {
 }
 
 
+# Stärke eines Niederschlags- oder Gewittercodes: 1 leicht, 2 normal, 3 stark (0: kein Niederschlag).
+# Die Codes selbst sind nicht nach Stärke geordnet (17 „Regenschauer“ > 10 „Starker Regen“),
+# deshalb diese eigene Tabelle (für modell.tagescode()).
+_STAERKE: dict[int, int] = {
+    8: 1, 9: 2, 10: 3,      # Regen
+    11: 1, 12: 2, 13: 3,    # Schneeregen
+    14: 1, 15: 2, 16: 3,    # Schnee
+    17: 1, 18: 2, 19: 3,    # Regenschauer
+    20: 1, 21: 2, 22: 3,    # Schneeregenschauer
+    23: 1, 24: 2, 25: 3,    # Schneeschauer
+    26: 2, 27: 2, 28: 3,    # Gewitter
+    29: 2, 30: 3, 31: 2, 32: 3,  # Gewitter mit Schneeregen/Schnee
+}
+GEWITTER = frozenset(range(26, 33))
+SCHAUER = frozenset(range(17, 26))
+
+
+def staerke(code: int) -> int:
+    """1 leicht, 2 normal, 3 stark; 0 für Codes ohne Niederschlag."""
+    return _STAERKE.get(code, 0)
+
+
 def lage(code: int) -> Wetterlage:
     return CODES.get(code, UNBEKANNT)
 

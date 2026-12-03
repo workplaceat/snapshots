@@ -19,6 +19,8 @@ from datetime import date, datetime, time, timedelta
 from typing import Iterable, Optional
 from zoneinfo import ZoneInfo
 
+from . import wettercodes
+
 WIEN = ZoneInfo("Europe/Vienna")
 
 # Plausible Grenzen (°C); außerhalb davon ist eine Antwort fehlerhaft
@@ -66,6 +68,10 @@ class Stunde:
 
 @dataclass(frozen=True)
 class Tag:
+    """
+    Ein Tag der Vorschau. Für heute gelten max, min und niederschlag nur vom Stand bis Mitternacht
+    (die Vorhersage beginnt jetzt; was schon gefallen ist, liefert keine Quelle).
+    """
     datum: date
     code: int
     max: float
@@ -158,7 +164,10 @@ def tagescode(werte: Iterable[tuple[int, bool]]) -> Optional[int]:
     """
     Wettercode für das Tagessymbol aus (Code, ist_tag)-Paaren eines Tages.
 
-    - Niederschlag oder Gewitter (Code > 7) irgendwann am Tag → der stärkste davon.
+    - Niederschlag oder Gewitter (Code > 7) irgendwann am Tag → das stärkste Wetter davon:
+      Gewitter vor Niederschlag, dann die Stärke (stark vor normal vor leicht, siehe
+      wettercodes.staerke()), bei gleicher Stärke der häufigste Code, zuletzt Dauerniederschlag
+      vor Schauer. Nicht der höchste Code: Die Codes sind nicht nach Stärke geordnet.
     - Sonst die Bewölkung bei Tageslicht (unterer Median, im Zweifel das freundlichere Symbol).
     So macht eine einzelne bedeckte Nachtstunde aus einem sonnigen Tag kein „bedeckt“.
     """
@@ -167,7 +176,9 @@ def tagescode(werte: Iterable[tuple[int, bool]]) -> Optional[int]:
         return None
     wetter = [c for c, _ in werte if c > NUR_WOLKEN]
     if wetter:
-        return max(wetter)
+        return max(sorted(set(wetter)), key=lambda c: (
+            c in wettercodes.GEWITTER, wettercodes.staerke(c), wetter.count(c), c not in wettercodes.SCHAUER,
+        ))
     hell = sorted(c for c, tag in werte if tag) or sorted(c for c, _ in werte)
     return hell[(len(hell) - 1) // 2]
 

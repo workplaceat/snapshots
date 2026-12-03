@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Tests für den Workflow-Schritt „5b. Wetterseiten erstellen“ in snapshots.yml.
+Tests für den Workflow-Schritt „5b. Wetterseiten erstellen“ in snapshots.yml (wetter_schritt.sh).
 
-Der Bash-Teil des Schritts wird aus dem Workflow ausgeschnitten und in einem
-Arbeitsverzeichnis ausgeführt, in dem der Abruf bei Open-Meteo immer scheitert.
+Das Skript läuft so, wie der Workflow es aufruft, in einem Arbeitsverzeichnis, in dem der
+Abruf bei GeoSphere immer scheitert.
 Ein lokaler HTTP-Server spielt die veröffentlichte Seite (BASE_URL). Geprüft wird
 das Fehlerverhalten: veröffentlichten Stand übernehmen, Platzhalter nur beim
 Erstlauf (404), sonst Abbruch. Benötigt bash und curl.
@@ -30,13 +30,13 @@ SEITEN = ("jetzt", "stunden", "woche", "uebersicht")
 GUELTIG = '<!DOCTYPE html><html><body class="wetter">alt {name}</body></html>'
 
 
-def schritt_aus_workflow() -> str:
-    """Der run:-Block des Schritts 5b (eingerückter Text bis zum nächsten Schritt)."""
+def schritt_aus_workflow() -> list[str]:
+    """Der Aufruf im Schritt 5b (eine Zeile „run: bash …“), als Befehl."""
     zeilen = WORKFLOW.read_text(encoding="utf-8").splitlines()
     start = next(i for i, z in enumerate(zeilen) if "name: 5b. Wetterseiten erstellen" in z)
-    run = next(i for i in range(start, len(zeilen)) if zeilen[i].strip() == "run: |") + 1
-    ende = next(i for i in range(run, len(zeilen)) if zeilen[i].strip().startswith("- name:"))
-    return textwrap.dedent("\n".join(zeilen[run:ende])) + "\n"
+    ende = next(i for i in range(start + 1, len(zeilen)) if zeilen[i].strip().startswith("- name:"))
+    run = next(z.strip() for z in zeilen[start:ende] if z.strip().startswith("run: "))
+    return run[len("run: "):].split()
 
 
 class _Handler(http.server.SimpleHTTPRequestHandler):
@@ -94,7 +94,7 @@ class WetterSchrittTest(unittest.TestCase):
     def ausfuehren(self) -> subprocess.CompletedProcess:
         env = dict(os.environ, BASE_URL=self.base,
                    PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}")
-        return subprocess.run(["bash", "-c", schritt_aus_workflow()], cwd=self.arbeit, env=env,
+        return subprocess.run(schritt_aus_workflow(), cwd=self.arbeit, env=env,
                               capture_output=True, text=True, timeout=120)
 
     def seite(self, name: str) -> str:

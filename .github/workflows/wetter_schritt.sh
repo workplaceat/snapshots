@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Schritt „5b. Wetterseiten erstellen“ in snapshots.yml: public/wetter/<seite>/index.html.
+#
+# Aufruf (aus dem Wurzelverzeichnis des Repos): bash .github/workflows/wetter_schritt.sh
+# Umgebung: BASE_URL (veröffentlichte Seiten). Keine Secrets: Die Daten sind frei (GeoSphere, MET Norway).
+#
+# 1. Wetterseiten neu erstellen (erstelle_wetter.py).
+# 2. Sonst je Seite den veröffentlichten Stand übernehmen (nur echte Wetterseiten mit class="wetter").
+#    Die Seiten zeigen „Stand hh:mm Uhr“, ein älterer Stand ist auf dem TV also erkennbar.
+# 3. Noch nie veröffentlichte Seiten (HTTP 404, erster Lauf) bekommen einen Platzhalter.
+# 4. Ist unklar, ob eine Seite veröffentlicht ist (Netz, 5xx, fremder Inhalt), bricht der Lauf ab, statt sie
+#    durch einen 404 oder Platzhalter zu ersetzen. Bewusst so (wie beim Kalender), auch wenn dann Snapshots
+#    und Kalender in diesem Lauf nicht aktualisiert werden: Beides zugleich ist selten, und der nächste
+#    Lauf holt es nach.
+set -uo pipefail
+
+SKRIPT=.github/workflows/erstelle_wetter.py
+ALT="public/wetter/.alt.html"
+
+wetter_erstellen() {
+  python "${SKRIPT}"
+}
+
+# Übernimmt die veröffentlichte Seite $1. Rückgabe 0: übernommen oder noch nie veröffentlicht (404),
+# 1: unklar.
+seite_uebernehmen() {
+  local seite="$1" code
+  mkdir -p "public/wetter/${seite}"
+  code="$(curl -sSL --connect-timeout 10 --max-time 30 --retry 2 --retry-delay 2 \
+            -w '%{http_code}' "${BASE_URL}/wetter/${seite}/index.html" -o "${ALT}" || true)"
+  if [ "${code}" = "200" ] && grep -q 'class="wetter"' "${ALT}"; then
+    mv -f "${ALT}" "public/wetter/${seite}/index.html"
+    return 0
+  fi
+  rm -f "${ALT}"
+  # 404: Noch nie veröffentlicht (erster Lauf), der Platzhalter folgt
+  [ "${code}" = "404" ]
+}
+
+veroeffentlichten_stand_uebernehmen() {
+  echo "::warning::Wetterseiten konnten nicht neu erstellt werden – vorheriger Stand wird beibehalten."
+  mkdir -p public/wetter
+  local seite
+  for seite in $(python "${SKRIPT}" --liste); do
+    if ! seite_uebernehmen "${seite}"; then
+      echo "::error::Wetterseite ${seite} weder neu erstellt noch vom veröffentlichten Stand übernommen – Lauf abgebrochen, veröffentlichte Seite bleibt unverändert."
+      exit 1
+    fi
+  done
+  python "${SKRIPT}" --platzhalter
+}
+
+wetter_erstellen || veroeffentlichten_stand_uebernehmen
