@@ -73,10 +73,13 @@ class WetterSchrittTest(unittest.TestCase):
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.base = f"http://127.0.0.1:{self.server.server_address[1]}/base"
-        # "python" im Schritt = derselbe Interpreter wie die Tests
+        # "python" im Schritt = derselbe Interpreter wie die Tests. Kleines Startskript statt Symlink:
+        # Ein Symlink auf den Python einer venv verliert deren Pakete (pyvenv.cfg liegt neben dem Original).
         self.bin = tmp / "bin"
         self.bin.mkdir()
-        (self.bin / "python").symlink_to(sys.executable)
+        starter = self.bin / "python"
+        starter.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n', encoding="utf-8")
+        starter.chmod(0o755)
 
     def tearDown(self):
         self.server.shutdown()
