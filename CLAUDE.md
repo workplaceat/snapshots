@@ -93,6 +93,33 @@ Die neuen Cron-Zeiten sind seit 02.12.2026, 17:11 UTC auf `main`; ihre Wirkung i
 Dafür nur geplante Läufe ab diesem Zeitpunkt zählen (mindestens eine Woche abwarten):
 `gh api "repos/workplaceat/snapshots/actions/runs?event=schedule&per_page=100"`.
 
+## Wetterseiten (seit Dezember 2026)
+
+Ersetzt das Wetter-Widget von EasySignage (dessen Werte für Wien oft falsch waren). Vier eigenständige Seiten,
+durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächste 12 h), `woche/` (7 Tage),
+`uebersicht/` (alles auf einen Blick); dazu die Linkliste `public/wetter/index.html`.
+
+- Code modular in `.github/workflows/wetter/` (`quelle` → `modell` → `seiten/<seite>.py`, dazu `wettercodes`,
+  `symbole`, `format`, `layout`); Einstieg `.github/workflows/erstelle_wetter.py`, Workflow-Schritt **5b**
+  (eigener Schritt, unabhängig von Kalender und Snapshots). Neue Seite = neues Modul in `seiten/` + Eintrag in
+  `SEITEN`; der Workflow liest die Liste über `erstelle_wetter.py --liste`.
+- Daten: Open-Meteo, Modell `geosphere_seamless` (GeoSphere Austria C-LAEF 1 km, danach ECMWF), Wien
+  Stephansplatz, Zeitzone `Europe/Vienna`. Quellenangabe (CC BY 4.0) steht in der Fußzeile jeder Seite.
+  **Lizenz:** Die freie API ist laut Bedingungen nur für nicht-kommerzielle Nutzung. Optionales Secret
+  `OPEN_METEO_API_KEY` → Abo-Endpunkt `customer-api.open-meteo.com`; ohne Secret die freie API.
+- Für Tizen 4.0 (≈ Chromium 56): kein JavaScript, kein CSS-Grid, kein `gap`, keine externen Abrufe (Symbole als
+  Inline-SVG); feste 1920×1080. `tests/test_wetter.py` prüft das.
+- Tagessymbol nicht direkt aus Open-Meteos `daily.weather_code` (das ist der „schwerste“ Code des ganzen Tages,
+  eine bedeckte Nachtstunde macht sonst jeden Tag „bedeckt“): Niederschlag/Nebel/Gewitter des Tages haben
+  Vorrang, sonst der Median der Bewölkung bei Tageslicht (`modell.tagescode()`).
+- Kopf zeigt „Stand hh:mm Uhr“ (Zeitpunkt der aktuellen Werte), damit ein veralteter Stand auf dem TV erkennbar
+  ist.
+- Fehlerverhalten wie beim Kalender: Daten nicht ladbar/unplausibel → je Seite veröffentlichten Stand übernehmen
+  (nur mit Merkmal `class="wetter"`); HTTP 404 (Erstlauf) → Platzhalter; sonst Abbruch des Laufs.
+  Meldungen ohne API-Key und ohne Traceback.
+- Tests: `tests/test_wetter.py` (echte Antwort vom 03.12.2026 in `tests/daten/`), `tests/test_wetter_workflow.py`
+  (Bash-Teil von Schritt 5b gegen lokalen HTTP-Server).
+
 ## Testen
 
 Kalender-Skript: Regressionstests in `tests/` (nur Standardbibliothek, `unittest`; laufen auch mit pytest).

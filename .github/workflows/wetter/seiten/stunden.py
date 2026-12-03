@@ -1,0 +1,53 @@
+"""
+Seite „Nächste Stunden“: die kommenden 12 Stunden als Spalten, darunter die
+Regenwahrscheinlichkeit als Balken.
+"""
+
+from __future__ import annotations
+
+from .. import format as fmt
+from .. import layout
+from ..modell import Wetter
+from . import teile
+
+TITEL = "Die nächsten 12 Stunden"
+ANZAHL = 12
+BALKEN_HOEHE = 220  # px für 100 %
+
+CSS = teile.CSS + f"""
+.stunden {{ display: flex; justify-content: center; padding-top: 90px; }}
+.stunden .std {{ width: 138px; margin: 0 7px; }}
+.std-balken {{ height: {BALKEN_HOEHE}px; width: 64px; margin-top: 18px; position: relative;
+  background: rgba(255,255,255,.07); }}
+.std-balken .fuell {{ position: absolute; left: 0; right: 0; bottom: 0; background: {layout.REGEN}; }}
+.std.neuer-tag {{ border-left: 2px dashed rgba(255,255,255,.35); padding-left: 8px; }}
+.std-tag {{ font-size: 22px; height: 28px; }}
+"""
+
+
+def _spalte(s, heute, erster_neuer_tag: bool) -> str:
+    wkt = s.regen_wkt or 0
+    hoehe = round(BALKEN_HOEHE * max(0.0, min(wkt, 100.0)) / 100)
+    tag = fmt.tagesname(s.zeit.date(), heute) if s.zeit.date() != heute and erster_neuer_tag else "&nbsp;"
+    klasse = "std neuer-tag" if erster_neuer_tag and s.zeit.date() != heute else "std"
+    return (
+        f'<div class="{klasse}">'
+        f'<div class="std-tag gedaempft">{tag}</div>'
+        f'<div class="std-zeit">{fmt.stunde(s.zeit)}</div>'
+        f'<div class="std-sym">{teile.stunden_symbol(s, 100)}</div>'
+        f'<div class="std-temp">{fmt.grad(s.temperatur)}</div>'
+        f'<div class="std-balken"><div class="fuell" style="height:{hoehe}px"></div></div>'
+        f'<div class="std-regen">{teile.niederschlag(s.regen_wkt, None, 22)}</div>'
+        "</div>"
+    )
+
+
+def html(w: Wetter) -> str:
+    heute = w.stand.date()
+    spalten = []
+    vorheriges = heute
+    for s in w.naechste_stunden(ANZAHL):
+        spalten.append(_spalte(s, heute, s.zeit.date() != vorheriges))
+        vorheriges = s.zeit.date()
+    inhalt = f'<div class="stunden">{"".join(spalten)}</div>'
+    return layout.seite(TITEL, w.stand, inhalt, CSS)
