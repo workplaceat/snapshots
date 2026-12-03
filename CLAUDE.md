@@ -15,6 +15,16 @@ angezeigt werden:
 
 Repo und Pages sind **öffentlich**, ebenso die Action-Logs.
 
+**Anzeigegerät** (am 03.12.2026 vom Nutzer am TV gemessen, Bericht von whatismybrowser.com): Samsung Internet
+2.1 auf Tizen 4.0, also **Chromium 56** (User-Agent `… SamsungBrowser/2.1 Chrome/56.0.2924.0 TV …`),
+Fenster 1920×1080, Pixelverhältnis 1, Sprache Deutsch. JavaScript ist dort zwar eingeschaltet, die Seiten
+kommen aber **ohne JavaScript** aus: Entscheidung des Nutzers (03.12.2026), weil JavaScript auf den TVs früher
+Schwierigkeiten gemacht hat. Ein Foto des TVs vom 03.12.2026 zeigt den Kalender: CSS-Grid
+wirkt (fünf Spalten, offenbar hat Samsung es in seinem Chromium 56 schon eingeschaltet), `gap` dagegen nicht
+(die Tagesspalten stoßen aneinander, das Logo steht dicht am Titel). Neues CSS deshalb nur, was Chromium 56
+sicher kann: Flexbox mit `margin` statt `gap`, kein `min()`/`clamp()`, kein `aspect-ratio`; Grid ohne Not
+meiden. Am Kalender nichts ändern („Aussehen nicht ändern“, der Nutzer ist mit ihm zufrieden).
+
 ## Dateien
 
 - `.github/workflows/snapshots.yml` – baut alles und deployt auf Pages. Zwei Jobs: `rendern` (Snapshots in
@@ -416,10 +426,8 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
   Charcoal, Haze, Ember und Abstufungen). Kopfzeile Vanguard mit Logo-Zeichen wie beim Kalender. Zwei Schemata
   `HELL` (Haze-Fläche) und `DUNKEL` (Charcoal-Fläche), gültig ist `AKTIV`. Regen blau und Sonne gelb/orange
   bleiben bewusst in Wetterfarben. Nur Farbwerte übernehmen, keine Texte aus dem (internen) Styleguide.
-- Für Tizen 4.0 (≈ Chromium 56): kein JavaScript, kein CSS-Grid, kein `gap`, keine externen Abrufe (Symbole als
-  Inline-SVG); feste 1920×1080. Offen (Audit 03.12.2026): Der Kalender nutzt seit 09/2025 CSS-Grid, `gap` und
-  `min()` (erst ab Chromium 57–84) und füllt das Bild auf dem TV trotzdem korrekt. Der Browser der TVs ist also
-  wohl neuer; einmal den User-Agent am TV prüfen, bevor die Einschränkungen gelockert werden. Kopf zeigt „Stand hh:mm Uhr“ (Zeit der Messung), damit Veraltetes auffällt.
+- Für Tizen 4.0 (Chromium 56, siehe „Anzeigegerät“ oben): kein JavaScript, kein CSS-Grid, kein `gap`, keine
+  externen Abrufe (Symbole als Inline-SVG); feste 1920×1080. Kopf zeigt „Stand hh:mm Uhr“ (Zeit der Messung), damit Veraltetes auffällt.
 - Grenzen: GeoSphere 240 Anfragen/h (ein Lauf braucht zwei), MET Norway 20/s (ein Lauf braucht eine).
 - Die APIs sind aus Cloud-Sessions nicht erreichbar (Proxy); Beispieldaten in `tests/daten/wien-2026-12-03/`.
 - Tests: `tests/test_wetter.py`, `tests/test_wetter_workflow.py` (Schritt 5b, `wetter_schritt.sh`, gegen lokalen Server),
