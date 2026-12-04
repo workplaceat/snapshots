@@ -66,8 +66,8 @@ def stunde(zeit: datetime) -> str:
 
 
 def datum_lang(tag: date) -> str:
-    """Donnerstag, 3. Dezember"""
-    return f"{WOCHENTAGE[tag.weekday()]}, {tag.day}. {MONATE[tag.month - 1]}"
+    """Donnerstag, 3. Dezember 2026"""
+    return f"{WOCHENTAGE[tag.weekday()]}, {tag.day}. {MONATE[tag.month - 1]} {tag.year}"
 
 
 def datum_kurz(tag: date) -> str:
