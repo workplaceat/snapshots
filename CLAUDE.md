@@ -458,13 +458,23 @@ Geplante GitHub-Läufe sind unzuverlässig (vor dem Umbau ~3/Tag statt 48/Tag, L
 Cron steht deshalb auf `7,22,37,52 * * * *`, also abseits der vollen/halben Stunde.
 Wirklich zuverlässig nur mit externem Auslöser. **Seit 02.12.2026 eingerichtet:** cron-job.org-Job „Snapshots“
 → `POST /repos/workplaceat/snapshots/actions/workflows/snapshots.yml/dispatches` mit `{"ref":"main"}`,
-Zeitplan `*/30 7-18 * * 1-5` (Europe/Vienna, also Mo–Fr 7:00–18:30). Token: fine-grained
+Zeitplan `15,45 7-18 * * 1-5` (Europe/Vienna, also Mo–Fr 7:15–18:45; seit 03.12.2026, vorher `*/30`,
+damit :00/:30 für einen zweiten Auslöser frei bleibt). Token: fine-grained
 `snapshots-cron-job-org` (nur dieses Repo, Actions: Read & Write). Läufe dieses Auslösers erscheinen als
 `workflow_dispatch`. Außerhalb dieser Zeiten (Nacht, Wochenende) läuft nur der GitHub-Cron.
 Läuft das Token ab oder wird es neu erzeugt, muss es in cron-job.org im Header `Authorization` ersetzt werden.
 Die neuen Cron-Zeiten sind seit 02.12.2026, 17:11 UTC auf `main`; ihre Wirkung ist noch nicht bewertet.
 Dafür nur geplante Läufe ab diesem Zeitpunkt zählen (mindestens eine Woche abwarten):
 `gh api "repos/workplaceat/snapshots/actions/runs?event=schedule&per_page=100"`.
+Nach dieser Änderung kam rund 46 h lang kein geplanter Lauf (02.12. 09:14 bis 04.12. 07:17 UTC). Am 03.12.2026
+um 10:49 UTC hat Michael den Workflow als workplaceat aus- und wieder eingeschaltet (Tipp des GitHub-Supports,
+wenn GitHub einen Zeitplan nicht neu einliest); der nächste geplante Lauf kam 20 h später. Bleiben geplante
+Läufe wieder länger als einen Tag aus: erneut aus- und einschalten, sonst die cron-Zeile als workplaceat im
+Browser ändern. Workflows nicht per API aus-/einschalten (sonst hängt der Zeitplan evtl. an der App-Identität).
+
+**Geplant, noch nicht eingerichtet:** IFTTT als zweiter externer Auslöser um :00/:30 (wie in
+`Origamihase/wien-oepnv`), Webhook-Aktion mit demselben `POST` wie oben und eigenem fine-grained Token
+von workplaceat (nur dieses Repo, Actions: Read & Write).
 
 ## Wetterseiten (seit Dezember 2026)
 
