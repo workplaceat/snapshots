@@ -472,9 +472,10 @@ wenn GitHub einen Zeitplan nicht neu einliest); der nächste geplante Lauf kam 2
 Läufe wieder länger als einen Tag aus: erneut aus- und einschalten, sonst die cron-Zeile als workplaceat im
 Browser ändern. Workflows nicht per API aus-/einschalten (sonst hängt der Zeitplan evtl. an der App-Identität).
 
-**Geplant, noch nicht eingerichtet:** IFTTT als zweiter externer Auslöser um :00/:30 (wie in
-`Origamihase/wien-oepnv`), Webhook-Aktion mit demselben `POST` wie oben und eigenem fine-grained Token
-von workplaceat (nur dieses Repo, Actions: Read & Write).
+**Zurückgestellt (Entscheidung des Nutzers, 04.12.2026):** IFTTT als zweiter externer Auslöser um :00/:30
+(wie in `Origamihase/wien-oepnv`). „Alle 30 min genügt vollkommen“; die paar GitHub-Läufe am Tag reichen als
+Ersatz. Falls doch einmal gewünscht: Webhook-Aktion mit demselben `POST` wie oben und eigenem fine-grained
+Token von workplaceat (nur dieses Repo, Actions: Read & Write).
 
 ## Wetterseiten (seit Dezember 2026)
 
