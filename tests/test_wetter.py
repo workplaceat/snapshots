@@ -76,8 +76,8 @@ class FormatTest(unittest.TestCase):
         self.assertEqual(fmt.km_h(11.16), "11 km/h")
 
     def test_datum(self):
-        self.assertEqual(fmt.datum_lang(date(2026, 12, 3)), "Donnerstag, 3. Dezember")
-        self.assertEqual(fmt.datum_lang(date(2027, 1, 4)), "Montag, 4. Jänner")
+        self.assertEqual(fmt.datum_lang(date(2026, 12, 3)), "Donnerstag, 3. Dezember 2026")
+        self.assertEqual(fmt.datum_lang(date(2027, 1, 4)), "Montag, 4. Jänner 2027")
         heute = date(2026, 12, 3)
         self.assertEqual(fmt.tagesname(heute, heute), "Heute")
         self.assertEqual(fmt.tagesname(date(2026, 12, 4), heute), "Morgen")
