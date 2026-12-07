@@ -484,7 +484,7 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
 `uebersicht/` (alles auf einen Blick); dazu die Linkliste `public/wetter/index.html`.
 
 - Code modular in `.github/workflows/wetter/`: `quellen/` (`geosphere`, `metno`, gemeinsamer `abruf`) →
-  `modell.zusammenfuehren()` → `seiten/<seite>.py`; dazu `wettercodes`, `symbole`, `format`, `layout`, `farben`.
+  `modell.zusammenfuehren()` → `seiten/<seite>.py`; dazu `wettercodes`, `sonne`, `symbole`, `format`, `layout`, `farben`.
   Einstieg `.github/workflows/erstelle_wetter.py`, Workflow-Schritt **5b** (eigener Schritt, ohne Secrets).
   Neue Seite = neues Modul in `seiten/` + Eintrag in `SEITEN`; der Workflow liest die Liste über
   `erstelle_wetter.py --liste`.
@@ -506,6 +506,10 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
   geordnet): Gewitter vor Niederschlag, dann stark vor normal vor leicht (`wettercodes.staerke()`), dann der
   häufigste Code, zuletzt Dauerniederschlag vor Schauer. Früher zeigte ein Tag mit Starkregen und einem
   leichten Schauer „Regenschauer“ (Audit 03.12.2026).
+- Sonne oder Mond im Symbol (Stunden und „Jetzt“) nach dem Sonnenstand am Hauptbahnhof zur angezeigten Zeit
+  (`sonne.py`, NOAA-Formeln, gegen das Paket astral auf ±20 s geprüft; Grenze −0,833° wie bei den üblichen
+  Auf-/Untergangszeiten). Früher zählte die GeoSphere-Strahlung `ssrd`; sie ist aber das Mittel der Stunde
+  davor, sodass z. B. 21 Uhr im Sommer noch die Sonne zeigte (07.12.2026 geändert).
 - „Heute“ umfasst nur die Zeit vom Stand bis Mitternacht: Die Vorhersage beginnt jetzt, gefallene Mengen
   liefert keine Quelle. Deshalb heißt die Zeile auf der Seite „Jetzt“ „Niederschlag bis 24 Uhr“; Min/Max von
   „Heute“ gelten ebenso nur für den Rest des Tages.

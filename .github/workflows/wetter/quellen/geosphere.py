@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from .. import modell
+from .. import modell, sonne
 from ..modell import DatenFehler, Messung, Stunde
 from .abruf import hole_json
 from .ort import BREITE, LAENGE
@@ -26,7 +26,7 @@ VORHERSAGE_URL = f"{BASIS}/timeseries/forecast/nwp-v2-1h-1km"
 STATIONEN = ("11034", "11035")  # Wien Innere Stadt, Wien Hohe Warte
 
 MESSWERTE = ("TL", "RF", "FF", "FFX")
-VORHERSAGEWERTE = ("2t", "sy", "tp", "10u", "10v", "10fg", "ssrd")
+VORHERSAGEWERTE = ("2t", "sy", "tp", "10u", "10v", "10fg")
 
 
 def lade_messung() -> dict:
@@ -99,13 +99,13 @@ def vorhersage_einlesen(daten: dict) -> tuple[Stunde, ...]:
         u = modell.zahl(reihen["10u"][i], "vorhersage.10u")
         v = modell.zahl(reihen["10v"][i], "vorhersage.10v")
         wind = modell.km_h((u * u + v * v) ** 0.5) if u is not None and v is not None else None
-        strahlung = modell.zahl(reihen["ssrd"][i], "vorhersage.ssrd")
         menge = modell.zahl(reihen["tp"][i], "vorhersage.tp")  # kg/m² = mm
+        zeit = modell.zeitpunkt(zeiten[i], "vorhersage.timestamps")
         stunden.append(Stunde(
-            zeit=modell.zeitpunkt(zeiten[i], "vorhersage.timestamps"),
+            zeit=zeit,
             temperatur=temp,
             code=int(code),
-            ist_tag=bool(strahlung and strahlung > 0),
+            ist_tag=sonne.ist_tag(zeit),  # Sonnenstand zur vollen Stunde
             niederschlag=None if menge is None else max(menge, 0.0),
             wind=wind,
             boeen=modell.km_h(modell.zahl(reihen["10fg"][i], "vorhersage.10fg")),
