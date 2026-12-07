@@ -19,7 +19,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Iterable, Optional
 from zoneinfo import ZoneInfo
 
-from . import wettercodes
+from . import sonne, wettercodes
 
 WIEN = ZoneInfo("Europe/Vienna")
 
@@ -199,7 +199,7 @@ def _aktuell(messung: Optional[Messung], stunden: tuple[Stunde, ...], jetzt: dat
             temperatur=messung.temperatur,
             gefuehlt=gefuehlte_temperatur(messung.temperatur, messung.wind),
             code=bezug.code,
-            ist_tag=bezug.ist_tag,
+            ist_tag=sonne.ist_tag(messung.zeit),
             wind=messung.wind,
             boeen=messung.boeen,
             feuchte=messung.feuchte,
@@ -216,7 +216,7 @@ def _aktuell(messung: Optional[Messung], stunden: tuple[Stunde, ...], jetzt: dat
         temperatur=bezug.temperatur,
         gefuehlt=gefuehlte_temperatur(bezug.temperatur, bezug.wind),
         code=bezug.code,
-        ist_tag=bezug.ist_tag,
+        ist_tag=sonne.ist_tag(zeit),
         wind=bezug.wind,
         boeen=bezug.boeen,
         feuchte=None,

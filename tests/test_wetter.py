@@ -21,7 +21,7 @@ import shutil
 import sys
 import tempfile
 import unittest
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -30,7 +30,7 @@ sys.path.insert(0, str(WORKFLOWS))
 
 import erstelle_wetter  # noqa: E402
 from wetter import format as fmt  # noqa: E402
-from wetter import farben, layout, modell, symbole, wettercodes  # noqa: E402
+from wetter import farben, layout, modell, sonne, symbole, wettercodes  # noqa: E402
 from wetter.quellen import abruf, geosphere, metno  # noqa: E402
 from wetter.seiten import SEITEN  # noqa: E402
 
@@ -136,8 +136,11 @@ class QuellenTest(unittest.TestCase):
         self.assertEqual(len(stunden), 54)
         self.assertEqual(stunden[0].zeit, datetime(2026, 12, 3, 14, 0, tzinfo=WIEN))
         self.assertEqual(stunden[0].code, 3)
-        self.assertTrue(stunden[0].ist_tag)       # Strahlung > 0
+        self.assertTrue(stunden[0].ist_tag)       # 14 Uhr
+        self.assertTrue(stunden[2].ist_tag)       # 16 Uhr: Sonnenuntergang 16:01
+        self.assertFalse(stunden[3].ist_tag)      # 17 Uhr
         self.assertFalse(stunden[5].ist_tag)      # 19 Uhr
+        self.assertEqual(stunden[2].zeit.hour, 16)
         self.assertAlmostEqual(stunden[0].wind, 3.6 * (0.9 ** 2 + 0.5 ** 2) ** 0.5)
 
     def test_vorhersage_unvollstaendig(self):
@@ -398,6 +401,42 @@ class AbrufTest(unittest.TestCase):
             code, _, err = ausfuehren("--ziel", tmp)
         self.assertEqual(code, 2)
         self.assertIn("Timeout", err)
+
+
+
+class Sonne(unittest.TestCase):
+    """Tag/Nacht nach Sonnenstand am Hauptbahnhof (Vergleichswerte: Paket astral, Dezember 2026)."""
+
+    def _wechsel(self, tag: date) -> tuple[datetime, datetime]:
+        auf = unter = None
+        vorher = False
+        zeit = datetime(tag.year, tag.month, tag.day, tzinfo=WIEN)
+        for _ in range(24 * 60):
+            jetzt = sonne.ist_tag(zeit)
+            if jetzt and not vorher:
+                auf = zeit
+            if vorher and not jetzt:
+                unter = zeit
+            vorher = jetzt
+            zeit += timedelta(minutes=1)
+        return auf, unter
+
+    def test_auf_und_untergang(self):
+        # (Tag, Sonnenaufgang, Sonnenuntergang) laut astral, auf die Minute gerundet
+        for tag, auf, unter in (
+            (date(2026, 12, 7), (7, 31), (16, 1)),     # astral 07:31:05 / 16:00:33
+            (date(2026, 6, 21), (4, 54), (20, 58)),    # astral 04:54:20 / 20:58:16 (Sommerzeit)
+            (date(2026, 3, 20), (5, 58), (18, 7)),     # astral 05:57:59 / 18:06:46
+        ):
+            with self.subTest(tag=tag):
+                a, u = self._wechsel(tag)
+                self.assertLessEqual(abs((a - a.replace(hour=auf[0], minute=auf[1])).total_seconds()), 60)
+                self.assertLessEqual(abs((u - u.replace(hour=unter[0], minute=unter[1])).total_seconds()), 60)
+
+    def test_volle_stunden(self):
+        tag = datetime(2026, 6, 21, tzinfo=WIEN)
+        # 21 Uhr ist Nacht (Sonnenuntergang 20:58; früher Strahlung der Stunde davor → Sonne)
+        self.assertEqual([h for h in range(24) if sonne.ist_tag(tag.replace(hour=h))], list(range(5, 21)))
 
 
 if __name__ == "__main__":
