@@ -146,6 +146,22 @@ class WorkflowSchritt(unittest.TestCase):
             ende = next(i for i in range(ort + 1, len(zeilen)) if zeilen[i].lstrip().startswith("- name: "))
             self.assertIn("persist-credentials: false", [z.strip() for z in zeilen[ort:ende]])
 
+    def test_kein_checkout_in_anderen_workflows_hinterlegt_ein_zugangstoken(self):
+        # Auch die Tests starten Chrome. Ausnahme: der Keepalive-Workflow, der sein Token zum Pushen braucht.
+        ausnahmen = {"repo-keepalive.yml"}
+        geprueft = 0
+        for datei in sorted(WORKFLOW.parent.glob("*.yml")):
+            if datei.name in ausnahmen:
+                continue
+            zeilen = datei.read_text(encoding="utf-8").splitlines()
+            for ort in (i for i, z in enumerate(zeilen) if "uses: actions/checkout@" in z):
+                ende = next((i for i in range(ort + 1, len(zeilen)) if zeilen[i].lstrip().startswith("- ")),
+                            len(zeilen))
+                with self.subTest(workflow=datei.name, zeile=ort + 1):
+                    self.assertIn("persist-credentials: false", [z.strip() for z in zeilen[ort:ende]])
+                geprueft += 1
+        self.assertGreaterEqual(geprueft, 3)   # zwei in snapshots.yml, einer in tests.yml
+
     def installation(self, schritt: str, modus: str) -> tuple[int, str, list[str]]:
         """
         Führt einen Installationsschritt mit einem Ersatz-„pip“ aus. modus: „ok“ oder „immer“ (scheitert stets).

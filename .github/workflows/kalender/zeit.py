@@ -8,7 +8,7 @@ werden nach Europe/Vienna umgerechnet (siehe CLAUDE.md, „Technische Hinweise�
 
 from __future__ import annotations
 
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from dateutil.rrule import rrulestr
@@ -26,8 +26,30 @@ def to_local(dt_raw: date | datetime, tz_local: ZoneInfo) -> datetime:
         if dt_raw.tzinfo is None:
             return dt_raw.replace(tzinfo=tz_local).astimezone(tz_local)
         return dt_raw.astimezone(tz_local)
-    # Fallback (sollte nicht passieren)
-    return datetime.now(tz_local)
+    # Kein Datum und keine Uhrzeit (z. B. ein Zeitraum): Fehler, damit der Termin übersprungen und als
+    # fehlerhaft gezählt wird. Früher stand hier „jetzt“ – der Termin erschien dann still zur Laufzeit.
+    raise TypeError("kein Datum und keine Uhrzeit")
+
+
+def rdate_zeitraum(
+    dt_raw: date | datetime | tuple, dauer: timedelta, tz_local: ZoneInfo
+) -> tuple[datetime, datetime]:
+    """
+    Beginn und Ende (lokal) eines zusätzlichen Termins aus RDATE.
+
+    RDATE ist ein Datum, eine Uhrzeit (Dauer wie der Serientermin) oder ein Zeitraum
+    (VALUE=PERIOD: Beginn/Ende oder Beginn/Dauer, RFC 5545).
+    """
+    if isinstance(dt_raw, tuple):
+        if len(dt_raw) != 2:
+            raise TypeError("Zeitraum ohne Beginn und Ende")
+        beginn, ende_oder_dauer = dt_raw
+        start = to_local(beginn, tz_local)
+        if isinstance(ende_oder_dauer, timedelta):
+            return start, start + ende_oder_dauer
+        return start, to_local(ende_oder_dauer, tz_local)
+    start = to_local(dt_raw, tz_local)
+    return start, start + dauer
 
 
 def is_all_day_component(component) -> bool:

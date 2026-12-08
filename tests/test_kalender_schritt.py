@@ -40,10 +40,23 @@ def schritt_aus_workflow() -> tuple[list[str], dict[str, str]]:
 
 class _Handler(http.server.SimpleHTTPRequestHandler):
     fehler = False
+    halb = 0          # so oft bricht die Übertragung noch mittendrin ab
+    abrufe = 0
 
     def do_GET(self):  # noqa: N802
+        _Handler.abrufe += 1
         if self.fehler:
             self.send_error(500)
+            return
+        if _Handler.halb > 0:
+            # Status 200 und die volle Länge im Kopf, dann nur die halbe Seite
+            _Handler.halb -= 1
+            inhalt = Path(self.translate_path(self.path)).read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(inhalt)))
+            self.end_headers()
+            self.wfile.write(inhalt[:len(inhalt) // 2])
             return
         super().do_GET()
 
@@ -62,7 +75,7 @@ class KalenderSchrittTest(unittest.TestCase):
         shutil.copytree(REPO / "assets", self.arbeit / "assets")
         self.web = tmp / "web"
         (self.web / "base").mkdir(parents=True)
-        _Handler.fehler = False
+        _Handler.fehler, _Handler.halb, _Handler.abrufe = False, 0, 0
         handler = functools.partial(_Handler, directory=str(self.web))
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -105,6 +118,26 @@ class KalenderSchrittTest(unittest.TestCase):
         self.assertEqual(self.seite().read_text(encoding="utf-8"), GUELTIG)
         self.assertIn("::warning::Kalender konnte nicht neu erstellt werden", r.stdout)
         self.assertFalse((self.arbeit / "public" / "calendar" / ".alt.html").exists())
+
+    def test_abgebrochene_uebertragung_wird_wiederholt(self):
+        # Früher kein zweiter Versuch: Der Lauf brach ab, obwohl die Seite beim nächsten Abruf ganz kam.
+        # Das Merkmal steht hinten, damit die halbe Seite es nicht enthält.
+        gueltig = "<!DOCTYPE html><html><body>" + "x" * 4000 + '<section class="grid">alt</section></body></html>'
+        self.veroeffentlichen(gueltig)
+        _Handler.halb = 1
+        r = self.ausfuehren()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.seite().read_text(encoding="utf-8"), gueltig)
+        self.assertEqual(_Handler.abrufe, 2)
+
+    def test_dauerhaft_abgebrochene_uebertragung_bricht_ab(self):
+        self.veroeffentlichen("<!DOCTYPE html><html><body>" + "x" * 4000 + '<section class="grid">alt</section></body></html>')
+        _Handler.halb = 99
+        r = self.ausfuehren()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("::error::Kalender weder neu erstellt", r.stdout)
+        self.assertFalse(self.seite().exists())
+        self.assertEqual(_Handler.abrufe, 3)
 
     def test_fremde_seite_wird_nicht_uebernommen(self):
         self.veroeffentlichen("<html><body>Irgendetwas</body></html>")

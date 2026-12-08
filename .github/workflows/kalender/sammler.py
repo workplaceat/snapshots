@@ -16,7 +16,7 @@ from typing import Any, Dict, List
 from zoneinfo import ZoneInfo
 
 from .filter import ist_ausgeblendete_klasse, soll_angezeigt_werden
-from .zeit import build_rrules, is_all_day_component, serien_start, to_local
+from .zeit import build_rrules, is_all_day_component, rdate_zeitraum, serien_start, to_local
 
 
 def add_event_local(
@@ -138,6 +138,8 @@ class WochenSammler:
 
         # UIDs privater/vertraulicher Serien: deren Overrides erben die Klasse
         self.ausgeblendete_uids: set[str] = set()
+        # UIDs abgesagter Serien (STATUS:CANCELLED am Serientermin): auch deren Overrides entfallen
+        self.abgesagte_uids: set[str] = set()
         # Overrides (RECURRENCE-ID), zugeordnet über (UID, Zeitpunkt)
         self.overrides: Dict[tuple[str, datetime], Any] = {}
         # Je Termin abgesichert: ein einzelner unlesbarer Wert (z. B. RECURRENCE-ID) darf
@@ -147,8 +149,11 @@ class WochenSammler:
                 rec_id_prop = c.get("recurrence-id")
                 if rec_id_prop:
                     self.overrides[(_uid(c), to_local(rec_id_prop.dt, self.tz))] = c
-                elif _uid(c) and ist_ausgeblendete_klasse(c):
-                    self.ausgeblendete_uids.add(_uid(c))
+                elif _uid(c):
+                    if ist_ausgeblendete_klasse(c):
+                        self.ausgeblendete_uids.add(_uid(c))
+                    if c.get("rrule") and str(c.get("status") or "").strip().upper() == "CANCELLED":
+                        self.abgesagte_uids.add(_uid(c))
             except Exception as e:
                 self._fehler(termin_nr, e)
 
@@ -205,10 +210,10 @@ class WochenSammler:
         # Zusätzliche Einzeltermine (RDATE)
         for r in _als_liste(component.get("rdate")):
             for d in r.dts:
-                r_local = to_local(d.dt, self.tz)
+                r_local, r_ende = rdate_zeitraum(d.dt, duration, self.tz)
                 if (uid, r_local) in self.overrides:
                     continue
-                self._vorkommen(component, r_local, r_local + duration, summary_str)
+                self._vorkommen(component, r_local, r_ende, summary_str)
 
     def _serie(self, component, rrule_prop, dtstart_raw, duration: timedelta, summary_str: str) -> None:
         uid = _uid(component)
@@ -232,7 +237,7 @@ class WochenSammler:
 
     def _verarbeite_override(self, component) -> None:
         status = str(component.get("status") or "").strip().upper()
-        if status == "CANCELLED":
+        if status == "CANCELLED" or _uid(component) in self.abgesagte_uids:
             return
         dtstart_prop = component.get("dtstart")
         if not dtstart_prop:
