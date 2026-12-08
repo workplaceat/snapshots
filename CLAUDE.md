@@ -113,7 +113,12 @@ Workflow als `snapshots.yml` nennt überhaupt ein Secret. Beides prüfen Tests.
 - `EXDATE;VALUE=DATE` schließt **alle Vorkommen an diesem Kalendertag** (Wiener Datum) aus;
   EXDATE mit Uhrzeit nur genau dieses Vorkommen.
 - Geänderte Einzeltermine **erben CLASS der Serie** über die UID: Overrides einer Serie mit
-  `CLASS:PRIVATE`/`CONFIDENTIAL` werden nie angezeigt, auch ohne eigenes CLASS.
+  `CLASS:PRIVATE`/`CONFIDENTIAL` werden nie angezeigt, auch ohne eigenes CLASS. Ebenso entfallen die
+  Overrides einer Serie, deren Serientermin `STATUS:CANCELLED` trägt (früher blieben sie sichtbar).
+- `RDATE` als Datum, Uhrzeit (Dauer wie der Serientermin) oder Zeitraum (`VALUE=PERIOD`, Beginn/Ende oder
+  Beginn/Dauer; `zeit.rdate_zeitraum()`). Einen Zeitwert, der weder Datum noch Uhrzeit ist, meldet
+  `to_local()` als Fehler (Termin übersprungen und gezählt). Früher stand dort „jetzt“: Ein Zeitraum erschien
+  still heute zur Uhrzeit des Laufs (Audit 08.12.2026).
 - Fehlermeldungen dürfen **keine Secret-URLs und keine Termininhalte** enthalten (öffentliche Logs):
   keine Exception-Texte von `requests` oder des ICS-Parsers ausgeben, nur den Fehlertyp; Termine nur über
   ihre laufende Nummer in der ICS-Datei benennen („Termin Nr. 3“), nie Titel, Ort o. Ä.;
@@ -190,7 +195,8 @@ Auf den Schlussabschnitt wird dieses Bild bewusst nicht geprüft: Es ist schon o
 machte es nicht besser. Ein halbes Bild käme hier nur durch, wenn die Antwort keine Länge nennt und vorzeitig
 endet; GitHub Pages nennt sie. Ist die veröffentlichte Seite gar nicht erreichbar, steht die Fehlerzeile von
 curl wegen des zweiten Versuchs zweimal im Log. Ebenso zählt für den veröffentlichten Stand der Wetterseiten (`wetter_schritt.sh`) und
-des Kalenders (`kalender_schritt.sh`) nur eine Antwort, die curl als vollständig meldet.
+des Kalenders (`kalender_schritt.sh`) nur eine Antwort, die curl als vollständig meldet; bricht die Übertragung
+ab, folgen dort ebenfalls weitere Versuche (`--retry-all-errors`).
 
 **Warum zwei Jobs** (Audit 03.12.2026): Chrome läuft ohne Sandbox und führt den Code der Quellseiten aus. Im
 Job `rendern` gibt es deshalb keine Deploy-Rechte (`pages`, `id-token` hat nur `build-and-publish`), kein
@@ -257,7 +263,8 @@ Dateiende.
 - Der Browser führt den Code der Quellseiten aus und erbt die Umgebung. Deshalb entfernt das Skript vorher die
   Adressen und die Zugangsdaten des Laufs aus der Umgebung (`UMGEBUNG_ENTFERNEN`), und kein anderes Secret
   steht am Render-Schritt (und keines sonst im Job `rendern`). Kein Checkout hinterlegt ein Token im
-  Arbeitsverzeichnis (`persist-credentials: false`).
+  Arbeitsverzeichnis (`persist-credentials: false`; das gilt auch für `tests.yml`, nur `repo-keepalive.yml`
+  braucht sein Token zum Pushen).
 - Ins Artefakt kommen nur `${RUNNER_TEMP}/snapshots/*.png`: Artefakte eines öffentlichen Repos kann jeder
   angemeldete Nutzer laden. Das Skript legt dort nur fertig geprüfte Bilder ab, die ohnehin veröffentlicht werden.
 - Jede eigene Ausgabe läuft durch `sag()` (ersetzt Adressen); Adresse, Rechnername und Ursprung werden vor

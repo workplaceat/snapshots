@@ -92,6 +92,12 @@ def fuehre_aus(content: bytes, jetzt: datetime = JETZT, get=None, einstieg=None)
     return seite, code, stdout.getvalue(), stderr.getvalue()
 
 
+def kalender_zeit():
+    """Das Modul kalender.zeit (über den Einstieg geladen, der den Pfad setzt)."""
+    import kalender.zeit as zeit  # noqa: PLC0415 – erst nach dem Laden des Einstiegs auffindbar
+    return zeit
+
+
 def erzeuge(content: bytes, jetzt: datetime = JETZT) -> tuple[dict[str, list[tuple[str, str]]], str]:
     """Führt das Skript aus; liefert Termine je Wochentag als (Zeit, Titel) und die Fehlerausgabe."""
     seite, code, _, log = fuehre_aus(content, jetzt)
@@ -618,6 +624,77 @@ class Regression(KalenderTestBasis):
                     teile.reverse()
                 tage, _ = erzeuge(ics(*teile))
                 self.assertWoche(tage, {"Montag": [("10:00 – 11:00", "Materialausgabe")]})
+
+    def test_abgesagte_serie_zeigt_auch_ihre_geaenderten_einzeltermine_nicht(self):
+        # Früher: Serie richtig ausgelassen, ihr geänderter Einzeltermin aber weiter angezeigt
+        for reihenfolge in ("serie_zuerst", "override_zuerst"):
+            with self.subTest(reihenfolge=reihenfolge):
+                teile = [
+                    """
+                    UID:abgesagt@test
+                    DTSTART;TZID=Europe/Vienna:20261102T100000
+                    DTEND;TZID=Europe/Vienna:20261102T110000
+                    RRULE:FREQ=WEEKLY;BYDAY=MO
+                    STATUS:CANCELLED
+                    SUMMARY:Materialausgabe
+                    """,
+                    """
+                    UID:abgesagt@test
+                    RECURRENCE-ID;TZID=Europe/Vienna:20261130T100000
+                    DTSTART;TZID=Europe/Vienna:20261202T130000
+                    DTEND;TZID=Europe/Vienna:20261202T140000
+                    SUMMARY:Materialausgabe verschoben
+                    """,
+                    """
+                    UID:andere@test
+                    DTSTART;TZID=Europe/Vienna:20261203T090000
+                    DTEND;TZID=Europe/Vienna:20261203T100000
+                    SUMMARY:Küchendienst
+                    """,
+                ]
+                if reihenfolge == "override_zuerst":
+                    teile.reverse()
+                tage, _ = erzeuge(ics(*teile))
+                self.assertWoche(tage, {"Donnerstag": [("09:00 – 10:00", "Küchendienst")]})
+
+    def test_rdate_als_zeitraum_am_richtigen_tag(self):
+        # Früher: Ein RDATE mit VALUE=PERIOD erschien heute zur Uhrzeit des Laufs
+        for zeitraum, erwartet in (
+            ("20261203T090000Z/20261203T110000Z", "10:00 – 12:00"),   # Beginn/Ende in UTC
+            ("20261203T090000Z/PT30M", "10:00 – 10:30"),              # Beginn/Dauer
+        ):
+            with self.subTest(zeitraum=zeitraum):
+                tage, log = erzeuge(ics(
+                    f"""
+                    UID:zeitraum@test
+                    DTSTART;TZID=Europe/Vienna:20261020T090000
+                    DTEND;TZID=Europe/Vienna:20261020T100000
+                    RDATE;VALUE=PERIOD:{zeitraum}
+                    SUMMARY:Materialausgabe
+                    """,
+                ))
+                self.assertWoche(tage, {"Donnerstag": [(erwartet, "Materialausgabe")]})
+                self.assertNotIn("Fehler", log)
+
+    def test_rdate_als_uhrzeit_mit_dauer_des_termins(self):
+        tage, _ = erzeuge(ics(
+            """
+            UID:rdate@test
+            DTSTART;TZID=Europe/Vienna:20261020T090000
+            DTEND;TZID=Europe/Vienna:20261020T100000
+            RDATE;TZID=Europe/Vienna:20261201T140000
+            SUMMARY:Küchendienst
+            """,
+        ))
+        self.assertWoche(tage, {"Dienstag": [("14:00 – 15:00", "Küchendienst")]})
+
+    def test_unbekannter_zeitwert_wird_als_fehler_gezaehlt(self):
+        # Kein Datum und keine Uhrzeit: nie „jetzt“, sondern ein fehlerhafter Termin (nur Nummer im Log)
+        zeit = kalender_zeit()
+        with self.assertRaises(TypeError):
+            zeit.to_local(("kaputt",), WIEN)
+        with self.assertRaises(TypeError):
+            zeit.rdate_zeitraum((JETZT,), __import__("datetime").timedelta(hours=1), WIEN)
 
     def test_verschobenes_vorkommen_einer_serie(self):
         tage, _ = erzeuge(ics(
