@@ -64,7 +64,7 @@ jobs:
         # geöffnet und als Bild gespeichert (siehe erstelle_snapshot.py). Die Adressen der Seiten
         # stehen nur diesem einen Schritt zur Verfügung und erscheinen nie im Log.
         # Der Schritt lässt den Lauf nie scheitern: Fehlt danach das Bild einer Seite, nimmt
-        # safe_fetch.sh im Build-Job (Schritte 7–9) den Screenshot-Dienst als Ersatz (er bleibt dafür
+        # safe_fetch.sh im Build-Job (Schritte 7–10) den Screenshot-Dienst als Ersatz (er bleibt dafür
         # dauerhaft bestehen). Das Skript endet durch „timeout 300“ unten von selbst; das Limit des Schritts
         # greift deshalb nie und steht nur da, damit jeder Schritt eines hat.
         timeout-minutes: 6
@@ -73,12 +73,14 @@ jobs:
           SNAPSHOT_URL_470: ${{ secrets.SNAPSHOT_URL_470 }}
           SNAPSHOT_URL_287: ${{ secrets.SNAPSHOT_URL_287 }}
           SNAPSHOT_URL_166: ${{ secrets.SNAPSHOT_URL_166 }}
+          SNAPSHOT_URL_715: ${{ secrets.SNAPSHOT_URL_715 }}
         run: |
           set -uo pipefail
           CODE=0
           timeout --kill-after=15 300 python .github/workflows/erstelle_snapshot.py \
             --ziel "${RUNNER_TEMP}/snapshots" \
             470-842-351=SNAPSHOT_URL_470 287-953-334=SNAPSHOT_URL_287 166-544-332=SNAPSHOT_URL_166 \
+            715-733-686=SNAPSHOT_URL_715 \
             || CODE=$?
           # Code 1 = einzelne Seiten gescheitert (dort schon als Warnung gemeldet)
           if [ "${CODE}" -gt 1 ]; then
@@ -140,7 +142,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p public/470-842-351 public/166-544-332 public/287-953-334 public/calendar
+          mkdir -p public/470-842-351 public/166-544-332 public/287-953-334 public/715-733-686 public/calendar
           : > public/.nojekyll
           echo "TS=$(date -u +%Y%m%d%H%M%S)" >> "$GITHUB_ENV"
           OWNER_LOWER="$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')"
@@ -164,7 +166,7 @@ jobs:
 
       - name: 6. Selbst gerenderte Bilder übernehmen
         # Aus dem Job „rendern“ (nur Bilder, die das Skript geprüft hat). Fehlt das Artefakt, weil keine Seite
-        # gerendert wurde oder der Job scheiterte, nehmen die Schritte 7–9 von selbst den Screenshot-Dienst.
+        # gerendert wurde oder der Job scheiterte, nehmen die Schritte 7–10 von selbst den Screenshot-Dienst.
         # Das gilt auch, wenn der Download hängt: Nach dem Zeitlimit geht es ohne die Bilder weiter.
         continue-on-error: true
         timeout-minutes: 3
@@ -188,7 +190,14 @@ jobs:
           URL_166: ${{ secrets.PHANTOMJS_URL_166 }}
         run: bash .github/workflows/safe_fetch.sh "166-544-332" "$URL_166" "$BASE_URL" "$TS" "${RUNNER_TEMP}/snapshots/166-544-332.png"
 
-      - name: 10. Haupt-Indexseite erstellen
+      - name: 10. Snapshot 715-733-686 aktualisieren
+        # Solange das Secret PHANTOMJS_URL_715 nicht angelegt ist, hat diese Seite keinen Screenshot-Dienst als
+        # Ersatz: Scheitert das eigene Rendern, bleibt das veröffentlichte Bild (beim Erstlauf ein Platzhalter).
+        env:
+          URL_715: ${{ secrets.PHANTOMJS_URL_715 }}
+        run: bash .github/workflows/safe_fetch.sh "715-733-686" "$URL_715" "$BASE_URL" "$TS" "${RUNNER_TEMP}/snapshots/715-733-686.png"
+
+      - name: 11. Haupt-Indexseite erstellen
         shell: bash
         run: |
           set -euo pipefail
@@ -201,28 +210,29 @@ jobs:
             printf '%s\n' '  <li><a href="./470-842-351/">Snapshot 470-842-351</a></li>'
             printf '%s\n' '  <li><a href="./287-953-334/">Snapshot 287-953-334</a></li>'
             printf '%s\n' '  <li><a href="./166-544-332/">Snapshot 166-544-332</a></li>'
+            printf '%s\n' '  <li><a href="./715-733-686/">Snapshot 715-733-686</a></li>'
             printf '%s\n' '  <li><a href="./calendar/">Kalender</a></li>'
             printf '%s\n' '  <li><a href="./wetter/">Wetter</a></li>'
             printf '%s\n' '</ul>'
           } > public/index.html
 
-      - name: 11. Artefakt hochladen
+      - name: 12. Artefakt hochladen
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: public
 
-      - name: 12. Auf GitHub Pages deployen
+      - name: 13. Auf GitHub Pages deployen
         id: deployment
         continue-on-error: true
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
       # Der Deploy scheitert gelegentlich an vorübergehenden GitHub-Störungen
       # ("Fetching artifact metadata failed"). Dann einmal nach kurzer Pause wiederholen.
-      - name: 13. Kurz warten vor erneutem Deploy
+      - name: 14. Kurz warten vor erneutem Deploy
         if: steps.deployment.outcome == 'failure'
         run: sleep 60
 
-      - name: 14. Deploy wiederholen
+      - name: 15. Deploy wiederholen
         id: deployment_retry
         if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

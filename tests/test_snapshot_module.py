@@ -24,7 +24,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # die Hilfsmodule liegen neben den Tests
-from hilfen import WORKFLOWS
+from hilfen import KENNUNGEN, WORKFLOWS
 
 sys.path.insert(0, str(WORKFLOWS))
 from snapshot import (  # noqa: E402
@@ -673,6 +673,11 @@ class Browser(unittest.TestCase):
             chrome.holen()
         self.assertEqual((fehler.exception.grund, fehler.exception.wiederholen), ("chrome_abgestuerzt", False))
         self.assertEqual(playwright.chromium.launch.call_count, 1 + einstellungen.MAX_NEUSTARTS)
+
+    def test_neustarts_reichen_auch_wenn_jede_seite_haengt(self):
+        # Hängt jede Seite und beendet der Wächter jedes Mal Chrome, braucht jede Seite nach der ersten einen
+        # Neustart. Mit weniger hieße die letzte Seite „chrome_abgestuerzt“, obwohl sie selbst nie versucht wurde.
+        self.assertEqual(einstellungen.MAX_NEUSTARTS, len(KENNUNGEN) - 1)
 
     def test_laufender_browser_wird_weiterverwendet(self):
         playwright = mock.Mock()

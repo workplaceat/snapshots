@@ -7,7 +7,7 @@ Kontext für Claude Code. Sprache im Projekt: **Deutsch**.
 Erzeugt statische Seiten auf GitHub Pages, die per **EasySignage auf einem Samsung TV (Tizen, 1920×1080)**
 angezeigt werden:
 
-- 3 Snapshot-Seiten (`public/<ID>/`): Bild einer geheimen Quellseite, Vollbild. Das Bild rendert der Workflow
+- 4 Snapshot-Seiten (`public/<ID>/`): Bild einer geheimen Quellseite, Vollbild. Das Bild rendert der Workflow
   selbst (Chrome auf dem Runner); der frühere Screenshot-Dienst springt nur noch ein, wenn das scheitert,
   siehe „Snapshots selbst rendern“
 - Wochenkalender Mo–Fr (`public/calendar/`) aus einer ICS-Quelle
@@ -32,7 +32,7 @@ nichts ändern („Aussehen nicht ändern“).
 
 - `.github/workflows/snapshots.yml` – baut alles und deployt auf Pages. Zwei Jobs: `rendern` (Snapshots in
   Chrome, Schritt R4, gibt nur die PNGs als Artefakt weiter) und `build-and-publish` (Kalender Schritt 5,
-  Wetter 5b, übernimmt die Bilder in Schritt 6, ruft je Seite `safe_fetch.sh` auf (Schritte 7–9), Deploy).
+  Wetter 5b, übernimmt die Bilder in Schritt 6, ruft je Seite `safe_fetch.sh` auf (Schritte 7–10), Deploy).
 - `.github/workflows/kalender_schritt.sh`, `wetter_schritt.sh` – Schritte 5 und 5b samt Ersatz (veröffentlichten
   Stand übernehmen oder Lauf abbrechen); eine Funktion je Schritt, die Reihenfolge steht am Dateiende
 - `.github/workflows/erstelle_snapshot.py` – Einstieg zum Rendern der Snapshot-Bilder auf dem Runner
@@ -67,13 +67,25 @@ nichts ändern („Aussehen nicht ändern“).
 
 Secrets:
 
-- `SNAPSHOT_URL_470`, `SNAPSHOT_URL_166`, `SNAPSHOT_URL_287` – Adressen der Quellseiten (seit 03.12.2026)
+- `SNAPSHOT_URL_470`, `SNAPSHOT_URL_166`, `SNAPSHOT_URL_287` – Adressen der Quellseiten (seit 03.12.2026),
+  `SNAPSHOT_URL_715` für die vierte Seite (seit 16.12.2026). Der Name endet auf die ersten drei Ziffern der
+  Seiten-ID; die dürfen sich unter den Seiten nicht wiederholen (Test)
 - `PHANTOMJS_URL_470`, `PHANTOMJS_URL_166`, `PHANTOMJS_URL_287` – Abruf-Adressen des Screenshot-Dienstes
-  (bleiben dauerhaft: Ersatz, wenn das eigene Rendern scheitert)
+  (bleiben dauerhaft: Ersatz, wenn das eigene Rendern scheitert). `PHANTOMJS_URL_715` steht im Workflow, ist
+  aber (Stand 16.12.2026) nicht angelegt: Ohne ihn hat die vierte Seite keinen Ersatz, scheitert das eigene
+  Rendern, bleibt ihr veröffentlichtes Bild (beim Erstlauf der schwarze Platzhalter), und in der Probezeit
+  gibt es für sie keinen Vergleich
 - `ICS_CALENDAR_URL` – ICS-Quelle des Kalenders
 
 Jedes Secret steht im Workflow nur an dem Schritt, der es braucht (`env:` am Schritt, nie am Job). Kein anderer
 Workflow als `snapshots.yml` nennt überhaupt ein Secret. Beides prüfen Tests.
+
+**Weitere Snapshot-Seite ergänzen** (so am 16.12.2026 für die vierte): Der Nutzer legt `SNAPSHOT_URL_<ersten
+drei Ziffern>` an (die Adresse bekommt Claude nie zu sehen), dazu wenn vorhanden `PHANTOMJS_URL_<…>`. Im
+Workflow: Secret und Paar `<ID>=SNAPSHOT_URL_<…>` am Render-Schritt R4, Ordner in Schritt 4, ein eigener
+`safe_fetch.sh`-Schritt (die Schritte danach rücken eine Nummer weiter), Link auf der Startseite. Dazu
+`MAX_NEUSTARTS` in `einstellungen.py` (Seiten minus 1). In den Tests `KENNUNGEN` in `tests/hilfen.py` und die
+Schrittnummern in `tests/test_workflow.py` anpassen; die Tests prüfen dann jede dieser Stellen.
 
 ## Fachliche Entscheidungen (vom Nutzer festgelegt)
 
@@ -155,7 +167,7 @@ Früher lieferte ein externer Screenshot-Dienst die Bilder. Jetzt öffnet Schrit
 `snapshots.yml` die Quellseiten im vorinstallierten Chrome des Runners (`erstelle_snapshot.py`) und legt die
 Bilder unter `${RUNNER_TEMP}/snapshots/<ID>.png` ab. Schritt R5 gibt nur diese PNGs als Artefakt
 `snapshots-bilder` weiter (1 Tag Aufbewahrung; im Fehlerfall gibt es keine Datei). Der Job `build-and-publish`
-lädt es in Schritt 6 an dieselbe Stelle, `safe_fetch.sh` (Schritte 7–9, ein Aufruf je Seite) bekommt den Pfad als
+lädt es in Schritt 6 an dieselbe Stelle, `safe_fetch.sh` (Schritte 7–10, ein Aufruf je Seite) bekommt den Pfad als
 5. Argument. Reihenfolge je Seite:
 
 1. das selbst gerenderte Bild (wenn die Datei da ist, ein PNG ≥ 20 KB ist und vollständig ankam, siehe unten),
@@ -201,7 +213,7 @@ ab, folgen dort ebenfalls weitere Versuche (`--retry-all-errors`).
 **Warum zwei Jobs** (Audit 03.12.2026): Chrome läuft ohne Sandbox und führt den Code der Quellseiten aus. Im
 Job `rendern` gibt es deshalb keine Deploy-Rechte (`pages`, `id-token` hat nur `build-and-publish`), kein
 anderes Secret und nichts, was später veröffentlicht würde. Bräche ein Prozess aus Chrome aus, könnte er
-die drei Adressen lesen, ins Log dieses Jobs schreiben (siehe „Bekannte Grenzen“) und die PNGs des Artefakts
+die vier Adressen lesen, ins Log dieses Jobs schreiben (siehe „Bekannte Grenzen“) und die PNGs des Artefakts
 verfälschen, käme aber nicht an die übrigen Seiten oder an das Token für den Deploy. Aus demselben Grund
 nutzt kein Workflow einen Cache (weder `actions/cache` noch `cache:` bei `setup-python`): Einen Cache darf
 jeder Job schreiben, auch `rendern`, und der Build-Job oder ein anderer Workflow läse ihn später. Rechte,
@@ -225,7 +237,7 @@ Eine hängende Seite oder ein Absturz von Chrome kostet nur das Bild dieser eine
   Verdacht: Die Prozessnummer (von Chrome selbst erfragt, `SystemInfo.getProcessInfo`) gilt nur, wenn der
   Prozess vom Skript abstammt und noch derselbe ist (gleiche Startzeit).
 - Ein abgestürztes oder vom Wächter beendetes Chrome wird für die nächste Seite neu gestartet (Klasse `Chrome`,
-  höchstens 2 Neustarts je Lauf; das reicht, selbst wenn alle drei Seiten hängen).
+  höchstens 3 Neustarts je Lauf, einer weniger als Seiten; das reicht, selbst wenn alle vier Seiten hängen).
 
 **Aufbau** (modular, siehe „Fachliche Entscheidungen“): `erstelle_snapshot.py` ist nur der Einstieg. Das Paket
 `.github/workflows/snapshot/` hat ein Modul je Aufgabe, jedes mit einer Beschreibung am Dateianfang:
@@ -331,7 +343,7 @@ wo ein zweiter Versuch nichts ändert (`bot_schutz`, `umleitung`, `kein_beitrag`
 | `schrift_fehler` | Eine Schrift der Seite ist unbrauchbar (beschädigte Datei) |
 | `bild_ungueltig`, `bild_groesse` | Aufnahme kein PNG ≥ 20 KB in 1920×1080 |
 | `zeitbudget` | 150 s für alle Seiten aufgebraucht |
-| `chrome_abgestuerzt` | Chrome lief nicht mehr (abgestürzt oder vom Wächter beendet) und ließ sich nicht wieder starten, oder die 2 Neustarts je Lauf sind verbraucht |
+| `chrome_abgestuerzt` | Chrome lief nicht mehr (abgestürzt oder vom Wächter beendet) und ließ sich nicht wieder starten, oder die 3 Neustarts je Lauf sind verbraucht |
 | `fehler_<Typ>` | Unerwarteter Fehler beim Rendern (`fehler_TargetClosedError`: Chrome oder die Seite ist abgestürzt. Ein Absturz nur der Seite erscheint je nach Zeitpunkt auch als `fehler_Error`, dem allgemeinen Fehlertyp von Playwright, der auch andere Ursachen hat. War es Chrome selbst, folgt vor dem nächsten Versuch die Zeile `Chrome lief nicht mehr und wurde neu gestartet.`) |
 
 Daneben:
@@ -453,7 +465,7 @@ Dienst dann nicht mehr abgerufen werden). Der Ersatzweg über den Dienst (`bild_
   noch Zugangsdaten des Laufs (siehe Geheimhaltung), und er läuft in einem eigenen Job ohne Deploy-Rechte
   (siehe „Warum zwei Jobs“). Das Bereinigen der Umgebung und das Abschotten des Logs schützen vor
   versehentlichen Ausgaben, nicht vor einem übernommenen Browser: Ein Prozess desselben Benutzers kann unter
-  `/proc` die Start-Umgebung des Skripts und des Schritts lesen (also die drei Adressen) und über die offenen
+  `/proc` die Start-Umgebung des Skripts und des Schritts lesen (also die vier Adressen) und über die offenen
   Kanäle des Skripts ins Log des Jobs schreiben. Vor mehr schützt die Trennung der Jobs, nicht das Skript.
   Chromes eigene Sandbox (`chromium_sandbox=True`) könnte ein weiterer Schutz sein, ist auf dem Runner aber
   nicht erprobt; sie ändert die Start-Schalter und bräuchte einen neuen Bildvergleich.
