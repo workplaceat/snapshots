@@ -25,7 +25,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # die Hilfsmodule liegen neben den Tests
-from hilfen import KENNUNGEN, WORKFLOW, WURZEL
+from hilfen import KENNUNGEN, OHNE_DIENST, WORKFLOW, WURZEL
 
 
 def schritt_run_block(name: str, datei: Path = WORKFLOW) -> str:
@@ -114,15 +114,36 @@ class WorkflowSchritt(unittest.TestCase):
     def test_snapshot_schritte_nehmen_das_gerenderte_bild(self):
         text = WORKFLOW.read_text(encoding="utf-8")
         aufrufe = re.findall(
-            r'run: bash \.github/workflows/safe_fetch\.sh "([0-9-]+)" "\$URL_(\d+)" "\$BASE_URL" "\$TS" '
+            r'run: bash \.github/workflows/safe_fetch\.sh "([0-9-]+)" "(?:\$URL_(\d+))?" "\$BASE_URL" "\$TS" '
             r'"\$\{RUNNER_TEMP\}/snapshots/([0-9-]+)\.png"',
             text)
         self.assertEqual(sorted(a[0] for a in aufrufe), sorted(KENNUNGEN))
         for kennung, nummer, datei in aufrufe:
             self.assertEqual(kennung, datei)
-            self.assertEqual(nummer, kennung[:3])
+            # Ohne Dienst ist das zweite Argument leer (safe_fetch.sh: „kein Dienst“), sonst dessen Adresse
+            self.assertEqual(nummer, "" if kennung in OHNE_DIENST else kennung[:3])
         # Kein Aufruf ohne das fünfte Argument, und keiner in anderer Form
         self.assertEqual(len(re.findall(r"^\s*run:.*safe_fetch\.sh", text, flags=re.M)), len(aufrufe))
+
+    def test_jede_seite_hat_ordner_und_link_auf_der_startseite(self):
+        # Wer eine Seite ergänzt, braucht sie an mehreren Stellen im Workflow. Fehlt der Ordner, scheitert
+        # safe_fetch.sh für diese Seite; fehlt der Link, ist sie auf der Startseite nicht zu finden.
+        # Die Secrets heißen nach den ersten drei Ziffern der Kennung: Die dürfen sich nicht wiederholen.
+        self.assertEqual(len({kennung[:3] for kennung in KENNUNGEN}), len(KENNUNGEN))
+        with tempfile.TemporaryDirectory() as tmp:
+            ordner = Path(tmp)
+            env = {**os.environ, "GITHUB_ENV": str(ordner / "github_env"), "GITHUB_REPOSITORY": "o/snapshots",
+                   "PROJECT_NAME": "Website"}
+            for name in ("4. Verzeichnisse vorbereiten und BASE_URL setzen", "11. Haupt-Indexseite erstellen"):
+                # Den Ausdruck ersetzt sonst der Runner, bevor bash den Block sieht
+                block = schritt_run_block(name).replace("${{ github.repository_owner }}", "o")
+                p = runner_bash(block, ordner, env)
+                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            startseite = (ordner / "public" / "index.html").read_text(encoding="utf-8")
+            for kennung in KENNUNGEN:
+                self.assertTrue((ordner / "public" / kennung).is_dir(), kennung)
+                self.assertIn(f'<li><a href="./{kennung}/">Snapshot {kennung}</a></li>', startseite)
+            self.assertEqual(startseite.count("<li><a href=\"./"), len(KENNUNGEN) + 2)   # dazu Kalender und Wetter
 
     def test_adressen_stehen_nur_dem_render_schritt_zur_verfuegung(self):
         zeilen = WORKFLOW.read_text(encoding="utf-8").splitlines()
@@ -213,9 +234,10 @@ class WorkflowSchritt(unittest.TestCase):
         # Der Browser im Render-Schritt führt den Code der Quellseiten aus und erbt die Umgebung seines
         # Schritts. Deshalb gilt kein Secret für den ganzen Job: Jedes steht nur dort, wo es gebraucht wird.
         erwartet = {"ICS_CALENDAR_URL": "5. Kalender-HTML erstellen"}
-        for nummer, kennung in zip((7, 8, 9), KENNUNGEN):
+        for nummer, kennung in zip((7, 8, 9, 10), KENNUNGEN):
             erwartet[f"SNAPSHOT_URL_{kennung[:3]}"] = RENDER_SCHRITT
-            erwartet[f"PHANTOMJS_URL_{kennung[:3]}"] = f"{nummer}. Snapshot {kennung} aktualisieren"
+            if kennung not in OHNE_DIENST:
+                erwartet[f"PHANTOMJS_URL_{kennung[:3]}"] = f"{nummer}. Snapshot {kennung} aktualisieren"
         text = WORKFLOW.read_text(encoding="utf-8")
         gefunden = self.secrets_je_schritt(text)
         # Jede Nennung hat die Form secrets.NAME. Eine andere (etwa toJSON(secrets)) entginge der Auswertung.
@@ -238,7 +260,8 @@ class WorkflowSchritt(unittest.TestCase):
         text = WORKFLOW.read_text(encoding="utf-8")
         erwartet = {"ICS_URL": "ICS_CALENDAR_URL"}
         for kennung in KENNUNGEN:
-            erwartet[f"URL_{kennung[:3]}"] = f"PHANTOMJS_URL_{kennung[:3]}"
+            if kennung not in OHNE_DIENST:
+                erwartet[f"URL_{kennung[:3]}"] = f"PHANTOMJS_URL_{kennung[:3]}"
             erwartet[f"SNAPSHOT_URL_{kennung[:3]}"] = f"SNAPSHOT_URL_{kennung[:3]}"
         zuweisungen = dict(re.findall(r"^\s+([A-Za-z0-9_]+): \$\{\{ secrets\.([A-Za-z0-9_]+) \}\}\s*$", text, flags=re.M))
         self.assertEqual(zuweisungen, erwartet)
@@ -312,7 +335,7 @@ class Jobs(unittest.TestCase):
     """
     Chrome läuft ohne Sandbox und führt den Code der Quellseiten aus. Deshalb rendert ein eigener Job ohne
     Deploy-Rechte und ohne andere Secrets; er gibt nur fertige PNGs weiter. Der Lauf darf am Rendern nie
-    scheitern: Fehlen die Bilder, nehmen die Schritte 7–9 den Screenshot-Dienst.
+    scheitern: Fehlen die Bilder, nehmen die Schritte 7–10 den Screenshot-Dienst.
     """
 
     def test_nur_der_build_job_darf_deployen(self):
@@ -349,13 +372,13 @@ class Jobs(unittest.TestCase):
         # veröffentlichte Stand zu haben ist: Ein Deploy ohne sie ersetzte die Seite auf dem TV durch einen 404
         # oder ein gutes Bild durch den Platzhalter. Ein „continue-on-error“ an einem dieser Schritte oder an
         # einem Job höbe das stillschweigend auf. Scheitern dürfen nur der Download der Bilder (dann springt
-        # der Dienst ein) und der erste Deploy (Schritt 14 wiederholt ihn).
+        # der Dienst ein) und der erste Deploy (Schritt 15 wiederholt ihn).
         duerfen = [name for job in ("rendern", "build-and-publish")
                    for name, text in schritte(job).items() if "continue-on-error" in re.sub(r"#.*", "", text)]
-        self.assertEqual(duerfen, ["6. Selbst gerenderte Bilder übernehmen", "12. Auf GitHub Pages deployen"])
+        self.assertEqual(duerfen, ["6. Selbst gerenderte Bilder übernehmen", "13. Auf GitHub Pages deployen"])
         ohne_kommentare = re.sub(r"#.*", "", WORKFLOW.read_text(encoding="utf-8"))
         self.assertEqual(ohne_kommentare.count("continue-on-error"), len(duerfen))
-        wiederholung = schritte("build-and-publish")["14. Deploy wiederholen"]
+        wiederholung = schritte("build-and-publish")["15. Deploy wiederholen"]
         self.assertIn("\n        if: steps.deployment.outcome == 'failure'\n", wiederholung)
         self.assertIn("uses: actions/deploy-pages@", wiederholung)
 

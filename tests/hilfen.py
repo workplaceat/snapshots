@@ -21,7 +21,9 @@ WORKFLOWS = WURZEL / ".github" / "workflows"
 SKRIPT = WORKFLOWS / "erstelle_snapshot.py"      # Einstieg des Render-Skripts (Paket snapshot/ daneben)
 SAFE_FETCH = WORKFLOWS / "safe_fetch.sh"
 WORKFLOW = WORKFLOWS / "snapshots.yml"
-KENNUNGEN = ("470-842-351", "287-953-334", "166-544-332")
+KENNUNGEN = ("470-842-351", "287-953-334", "166-544-332", "715-733-686")
+# Seiten ohne Screenshot-Dienst als Ersatz (kein PHANTOMJS_URL_…; Entscheidung des Nutzers, 16.12.2026)
+OHNE_DIENST = ("715-733-686",)
 
 
 # ---------------------------------------------------------------------------

@@ -44,7 +44,7 @@ MAX_AUFNAHMEN = 6      # danach gilt die Seite als dauerhaft bewegt (z. B. Video
 ZEIT_AUFNAHME_S = 15   # Zeitlimit für eine einzelne Aufnahme
 ZEIT_AUFRUF_S = 15     # für Aufrufe an den Browser ohne eigenes Zeitlimit (Seite anlegen, schließen)
 ANTWORT_MS = 1000      # antwortet eine Seite so lange gar nicht, gilt sie als hängend (seite_haengt)
-MAX_NEUSTARTS = 2      # so oft wird ein abgestürztes oder beendetes Chrome innerhalb eines Aufrufs neu gestartet
+MAX_NEUSTARTS = 3      # so oft wird ein abgestürztes oder beendetes Chrome innerhalb eines Aufrufs neu gestartet
 
 # So lange darf ein Aufruf an den Browser sein eigenes Zeitlimit überziehen, bevor der Wächter Chrome
 # beendet (siehe waechter.py). Großzügig: Auf einem trägen Runner kommt die Antwort auch einmal spät.
