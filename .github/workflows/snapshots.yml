@@ -191,11 +191,9 @@ jobs:
         run: bash .github/workflows/safe_fetch.sh "166-544-332" "$URL_166" "$BASE_URL" "$TS" "${RUNNER_TEMP}/snapshots/166-544-332.png"
 
       - name: 10. Snapshot 715-733-686 aktualisieren
-        # Solange das Secret PHANTOMJS_URL_715 nicht angelegt ist, hat diese Seite keinen Screenshot-Dienst als
-        # Ersatz: Scheitert das eigene Rendern, bleibt das veröffentlichte Bild (beim Erstlauf ein Platzhalter).
-        env:
-          URL_715: ${{ secrets.PHANTOMJS_URL_715 }}
-        run: bash .github/workflows/safe_fetch.sh "715-733-686" "$URL_715" "$BASE_URL" "$TS" "${RUNNER_TEMP}/snapshots/715-733-686.png"
+        # Diese Seite hat bewusst keinen Screenshot-Dienst als Ersatz (leeres zweites Argument): Scheitert das
+        # eigene Rendern, bleibt das veröffentlichte Bild, beim allerersten Lauf ein schwarzer Platzhalter.
+        run: bash .github/workflows/safe_fetch.sh "715-733-686" "" "$BASE_URL" "$TS" "${RUNNER_TEMP}/snapshots/715-733-686.png"
 
       - name: 11. Haupt-Indexseite erstellen
         shell: bash

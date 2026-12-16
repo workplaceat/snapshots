@@ -25,7 +25,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # die Hilfsmodule liegen neben den Tests
-from hilfen import KENNUNGEN, WORKFLOW, WURZEL
+from hilfen import KENNUNGEN, OHNE_DIENST, WORKFLOW, WURZEL
 
 
 def schritt_run_block(name: str, datei: Path = WORKFLOW) -> str:
@@ -114,13 +114,14 @@ class WorkflowSchritt(unittest.TestCase):
     def test_snapshot_schritte_nehmen_das_gerenderte_bild(self):
         text = WORKFLOW.read_text(encoding="utf-8")
         aufrufe = re.findall(
-            r'run: bash \.github/workflows/safe_fetch\.sh "([0-9-]+)" "\$URL_(\d+)" "\$BASE_URL" "\$TS" '
+            r'run: bash \.github/workflows/safe_fetch\.sh "([0-9-]+)" "(?:\$URL_(\d+))?" "\$BASE_URL" "\$TS" '
             r'"\$\{RUNNER_TEMP\}/snapshots/([0-9-]+)\.png"',
             text)
         self.assertEqual(sorted(a[0] for a in aufrufe), sorted(KENNUNGEN))
         for kennung, nummer, datei in aufrufe:
             self.assertEqual(kennung, datei)
-            self.assertEqual(nummer, kennung[:3])
+            # Ohne Dienst ist das zweite Argument leer (safe_fetch.sh: „kein Dienst“), sonst dessen Adresse
+            self.assertEqual(nummer, "" if kennung in OHNE_DIENST else kennung[:3])
         # Kein Aufruf ohne das fünfte Argument, und keiner in anderer Form
         self.assertEqual(len(re.findall(r"^\s*run:.*safe_fetch\.sh", text, flags=re.M)), len(aufrufe))
 
@@ -235,7 +236,8 @@ class WorkflowSchritt(unittest.TestCase):
         erwartet = {"ICS_CALENDAR_URL": "5. Kalender-HTML erstellen"}
         for nummer, kennung in zip((7, 8, 9, 10), KENNUNGEN):
             erwartet[f"SNAPSHOT_URL_{kennung[:3]}"] = RENDER_SCHRITT
-            erwartet[f"PHANTOMJS_URL_{kennung[:3]}"] = f"{nummer}. Snapshot {kennung} aktualisieren"
+            if kennung not in OHNE_DIENST:
+                erwartet[f"PHANTOMJS_URL_{kennung[:3]}"] = f"{nummer}. Snapshot {kennung} aktualisieren"
         text = WORKFLOW.read_text(encoding="utf-8")
         gefunden = self.secrets_je_schritt(text)
         # Jede Nennung hat die Form secrets.NAME. Eine andere (etwa toJSON(secrets)) entginge der Auswertung.
@@ -258,7 +260,8 @@ class WorkflowSchritt(unittest.TestCase):
         text = WORKFLOW.read_text(encoding="utf-8")
         erwartet = {"ICS_URL": "ICS_CALENDAR_URL"}
         for kennung in KENNUNGEN:
-            erwartet[f"URL_{kennung[:3]}"] = f"PHANTOMJS_URL_{kennung[:3]}"
+            if kennung not in OHNE_DIENST:
+                erwartet[f"URL_{kennung[:3]}"] = f"PHANTOMJS_URL_{kennung[:3]}"
             erwartet[f"SNAPSHOT_URL_{kennung[:3]}"] = f"SNAPSHOT_URL_{kennung[:3]}"
         zuweisungen = dict(re.findall(r"^\s+([A-Za-z0-9_]+): \$\{\{ secrets\.([A-Za-z0-9_]+) \}\}\s*$", text, flags=re.M))
         self.assertEqual(zuweisungen, erwartet)

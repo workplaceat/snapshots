@@ -71,17 +71,19 @@ Secrets:
   `SNAPSHOT_URL_715` für die vierte Seite (seit 16.12.2026). Der Name endet auf die ersten drei Ziffern der
   Seiten-ID; die dürfen sich unter den Seiten nicht wiederholen (Test)
 - `PHANTOMJS_URL_470`, `PHANTOMJS_URL_166`, `PHANTOMJS_URL_287` – Abruf-Adressen des Screenshot-Dienstes
-  (bleiben dauerhaft: Ersatz, wenn das eigene Rendern scheitert). `PHANTOMJS_URL_715` steht im Workflow, ist
-  aber (Stand 16.12.2026) nicht angelegt: Ohne ihn hat die vierte Seite keinen Ersatz, scheitert das eigene
-  Rendern, bleibt ihr veröffentlichtes Bild (beim Erstlauf der schwarze Platzhalter), und in der Probezeit
-  gibt es für sie keinen Vergleich
+  (bleiben dauerhaft: Ersatz, wenn das eigene Rendern scheitert). Die vierte Seite 715-733-686 hat **keinen**
+  Dienst (Entscheidung des Nutzers, siehe „Fachliche Entscheidungen“): Ihr Schritt ruft `safe_fetch.sh` mit leerem
+  zweiten Argument auf, sie steht in `OHNE_DIENST` (`tests/hilfen.py`)
 - `ICS_CALENDAR_URL` – ICS-Quelle des Kalenders
 
 Jedes Secret steht im Workflow nur an dem Schritt, der es braucht (`env:` am Schritt, nie am Job). Kein anderer
 Workflow als `snapshots.yml` nennt überhaupt ein Secret. Beides prüfen Tests.
 
 **Weitere Snapshot-Seite ergänzen** (so am 16.12.2026 für die vierte): Der Nutzer legt `SNAPSHOT_URL_<ersten
-drei Ziffern>` an (die Adresse bekommt Claude nie zu sehen), dazu wenn vorhanden `PHANTOMJS_URL_<…>`. Im
+drei Ziffern>` an (die Adresse bekommt Claude nie zu sehen), dazu wenn gewünscht `PHANTOMJS_URL_<…>` (sonst die
+Seite in `OHNE_DIENST` eintragen und `safe_fetch.sh` mit leerem zweiten Argument aufrufen). Vor dem Merge die
+echte Seite einmal in einem Probelauf rendern (siehe „Geheimhaltung“), denn die Prüfungen erwarten den Aufbau
+der bisherigen Seiten (`article h1`). Im
 Workflow: Secret und Paar `<ID>=SNAPSHOT_URL_<…>` am Render-Schritt R4, Ordner in Schritt 4, ein eigener
 `safe_fetch.sh`-Schritt (die Schritte danach rücken eine Nummer weiter), Link auf der Startseite. Dazu
 `MAX_NEUSTARTS` in `einstellungen.py` (Seiten minus 1). In den Tests `KENNUNGEN` in `tests/hilfen.py` und die
@@ -104,6 +106,10 @@ Schrittnummern in `tests/test_workflow.py` anpassen; die Tests prüfen dann jede
 - **Der Screenshot-Dienst bleibt dauerhaft als Ersatz**, wenn das eigene Rendern scheitert („Dauerhaft soll
   der bisherige Dienst nur für einen Ausfall dienen“, 03.12.2026). Nur in der Probezeit wird er zusätzlich
   bei jedem Lauf zum Vergleich abgerufen (ebenfalls so entschieden); veröffentlicht wird sein Bild dabei nie.
+  Das gilt für die drei ursprünglichen Seiten. Die vierte (715-733-686, seit 16.12.2026) bekommt keinen Dienst:
+  „Eine PHANTOMJS_URL_715 werde ich nicht anlegen. Der eigene Screenshot-Dienst läuft (bis jetzt) sehr gut.“
+  Scheitert ihr Rendern, bleibt ihr veröffentlichtes Bild stehen (beim allerersten Lauf ein schwarzer
+  Platzhalter), und in der Probezeit wird sie nicht verglichen.
 - **Modularer Aufbau, kein Monolith** (03.12.2026): Das Render-Skript ist ein Paket mit einem Modul je
   Aufgabe, `safe_fetch.sh` eine eigene Datei mit einer Funktion je Schritt. Neues kommt in das Modul, zu dessen
   Aufgabe es gehört, oder in ein neues; nichts wandert zurück in den Workflow oder in eine einzige große Datei.
@@ -171,7 +177,8 @@ lädt es in Schritt 6 an dieselbe Stelle, `safe_fetch.sh` (Schritte 7–10, ein 
 5. Argument. Reihenfolge je Seite:
 
 1. das selbst gerenderte Bild (wenn die Datei da ist, ein PNG ≥ 20 KB ist und vollständig ankam, siehe unten),
-2. sonst der Screenshot-Dienst (bleibt dafür dauerhaft bestehen, siehe „Fachliche Entscheidungen“),
+2. sonst der Screenshot-Dienst (bleibt dafür dauerhaft bestehen, siehe „Fachliche Entscheidungen“; nicht für
+   715-733-686),
 3. sonst bleibt das veröffentlichte Bild.
 
 Der Render-Schritt lässt den Lauf nie scheitern (`timeout 300`, am Ende `exit 0`). Der Build-Job läuft auch,
