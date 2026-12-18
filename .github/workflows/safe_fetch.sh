@@ -2,34 +2,28 @@
 # Aktualisiert eine Snapshot-Seite unter public/<ID>/: das Bild (image.png) und die Seite (index.html).
 #
 # Aufruf (aus dem Wurzelverzeichnis des Repos, siehe snapshots.yml):
-#   bash .github/workflows/safe_fetch.sh ID DIENST BASIS TS [LOKAL]
+#   bash .github/workflows/safe_fetch.sh ID BASIS TS LOKAL
 #
 #   ID      Kennung der Seite (Verzeichnisname unter public/)
-#   DIENST  geheime Abruf-Adresse des Screenshot-Dienstes; leer = kein Dienst
 #   BASIS   Adresse der veröffentlichten Seiten (GitHub Pages)
 #   TS      Zeitstempel des Laufs (hängt als ?v=… am Bild)
-#   LOKAL   optional: auf dem Runner selbst gerendertes Bild (von erstelle_snapshot.py)
+#   LOKAL   auf dem Runner selbst gerendertes Bild (von erstelle_snapshot.py); fehlt die Datei, wurde nicht gerendert
 #
-# Woher das neue Bild kommt, in dieser Reihenfolge:
+# Woher das Bild kommt, in dieser Reihenfolge:
 #   1. das selbst gerenderte Bild (LOKAL),
-#   2. sonst der Screenshot-Dienst (bleibt dafür dauerhaft bestehen),
-#   3. sonst bleibt das veröffentlichte Bild.
+#   2. sonst bleibt das veröffentlichte Bild.
 # Übernommen wird nur ein PNG ab 20 KB (ein fast leeres Bild ist deutlich kleiner), und nur ein vollständiges:
-# Eine abgeschnittene Datei oder eine abgebrochene Übertragung zeigte auf dem TV ein halbes Bild.
-#
-# Geheimhaltung: Die Adresse des Dienstes darf nicht ins öffentliche Log. curl läuft für sie deshalb
-# ohne Fehlerausgabe (kein -S), und ohne Adresse wird curl gar nicht erst aufgerufen.
+# Eine abgeschnittene Datei zeigte auf dem TV ein halbes Bild.
 #
 # Aussehen: Die index.html muss Byte für Byte so bleiben, auch das „100%%“ (siehe CLAUDE.md).
 set -euo pipefail
 
-ID="$1"; REMOTE="$2"; BASE="$3"; TS="$4"; LOKAL="${5:-}"
+ID="$1"; BASE="$2"; TS="$3"; LOKAL="${4:-}"
 OUTDIR="public/${ID}"
 IMG="${OUTDIR}/image.png"
 TMP="${OUTDIR}/.new.png"
 OLD="${OUTDIR}/.old.png"
 ALT_UNKLAR=0   # 1: Es ist unbekannt, ob schon ein Bild veröffentlicht ist
-NEU=0          # 1: Das selbst gerenderte Bild wurde übernommen
 TYPE=""        # Dateityp und Größe der zuletzt geprüften Datei (für die Meldungen)
 SIZE=0
 MANGEL=""      # was ihr fehlt: nichts (leer), „ungültig“ oder „unvollständig“
@@ -42,9 +36,8 @@ bild_pruefen() {
 }
 
 # Erfolg, wenn die Datei $1 mit dem Schlussabschnitt eines PNG endet (IEND). Fehlt er, ist sie abgeschnitten,
-# etwa weil die Übergabe der Bilder aus dem Job „rendern“ mittendrin abbrach oder der Dienst nur einen Teil
-# geliefert hat. Dateityp und Größe sähen trotzdem richtig aus. Auch Bytes hinter dem Schlussabschnitt
-# gelten als unvollständig.
+# etwa weil die Übergabe der Bilder aus dem Job „rendern“ mittendrin abbrach. Dateityp und Größe sähen
+# trotzdem richtig aus. Auch Bytes hinter dem Schlussabschnitt gelten als unvollständig.
 png_vollstaendig() {
   [ "$(tail -c 12 "$1" 2>/dev/null | od -An -v -tx1 | tr -d ' \n')" = "0000000049454e44ae426082" ]
 }
@@ -81,71 +74,26 @@ veroeffentlichtes_bild_holen() {
   fi
 }
 
-# 1. Das auf dem Runner selbst gerenderte Bild (LOKAL). Setzt NEU=1, wenn es übernommen wurde.
+# Das auf dem Runner selbst gerenderte Bild (LOKAL). Fehlt es oder ist es unbrauchbar, bleibt das
+# veröffentlichte Bild. Fehlt die Datei, hat erstelle_snapshot.py das gescheiterte Rendern schon gemeldet:
+# dann keine zweite Warnung.
 eigenes_bild_uebernehmen() {
-  if [ -z "${LOKAL}" ]; then
-    return 0
-  fi
-  if [ ! -f "${LOKAL}" ]; then
-    echo "Snapshot ${ID}: kein selbst gerendertes Bild vorhanden – Ersatz über den Screenshot-Dienst."
+  if [ -z "${LOKAL}" ] || [ ! -f "${LOKAL}" ]; then
+    echo "Snapshot ${ID}: kein selbst gerendertes Bild vorhanden – vorheriges Bild bleibt."
     return 0
   fi
   if bild_brauchbar "${LOKAL}" && cp -f "${LOKAL}" "${TMP}"; then
     mv -f "${TMP}" "${IMG}"
-    NEU=1
     echo "Snapshot ${ID}: selbst gerendertes Bild übernommen."
   else
     rm -f "${TMP}" 2>/dev/null || true
-    echo "::warning::Snapshot ${ID}: selbst gerendertes Bild ${MANGEL:-ungültig} (${TYPE}, ${SIZE} Bytes) – Ersatz über den Screenshot-Dienst."
+    echo "::warning::Snapshot ${ID}: selbst gerendertes Bild ${MANGEL:-ungültig} (${TYPE}, ${SIZE} Bytes) – vorheriges Bild bleibt."
   fi
 }
 
-# Nur in der Probezeit: Wurde das eigene Bild übernommen, wird das Bild des Dienstes zum Vergleich geholt
-# und nie veröffentlicht (ein Abruf je Lauf wie vor dem Umbau, ohne Wiederholung). So zeigt die Probezeit
-# nicht nur, wie oft das Rendern scheitert, sondern auch, ob die Bilder gleich bleiben. Nach der Probezeit
-# entfallen diese Funktion und ihr Aufruf am Dateiende (eine Zeile); der Dienst selbst bleibt als Ersatz
-# (bild_vom_dienst_holen).
-mit_dienst_vergleichen() {
-  if [ "${NEU}" != "1" ] || [ -z "${REMOTE}" ]; then
-    return 0
-  fi
-  if curl -fsL --connect-timeout 15 --max-time 60 "${REMOTE}" -o "${TMP}"; then
-    if ! bild_brauchbar "${TMP}"; then
-      # „ungültiges Bild erhalten“ oder „unvollständiges Bild erhalten“
-      echo "::notice::Snapshot ${ID}: Vergleich mit dem Screenshot-Dienst nicht möglich (${MANGEL}es Bild erhalten)."
-    elif cmp -s "${TMP}" "${IMG}"; then
-      echo "Snapshot ${ID}: Vergleich mit dem Screenshot-Dienst: identisch."
-    else
-      echo "::warning::Snapshot ${ID}: Vergleich mit dem Screenshot-Dienst: abweichend (selbst $(stat -c%s "${IMG}" 2>/dev/null || echo 0) Bytes, Dienst ${SIZE} Bytes)."
-    fi
-  else
-    echo "::notice::Snapshot ${ID}: Vergleich mit dem Screenshot-Dienst nicht möglich (Dienst nicht erreichbar)."
-  fi
-  rm -f "${TMP}" 2>/dev/null || true
-}
-
-# 2. Ersatz (und früherer Weg): das Bild vom Screenshot-Dienst – nur, wenn kein eigenes übernommen wurde.
-bild_vom_dienst_holen() {
-  if [ "${NEU}" = "1" ]; then
-    return 0
-  fi
-  if [ -n "${REMOTE}" ] && curl -fsL --connect-timeout 15 --max-time 60 --retry 2 --retry-delay 2 "${REMOTE}" -o "${TMP}"; then
-    if bild_brauchbar "${TMP}"; then
-      mv -f "${TMP}" "${IMG}"
-    else
-      rm -f "${TMP}"
-      # „ungültiges Bild erhalten“ oder „unvollständiges Bild erhalten“
-      echo "::warning::Snapshot ${ID}: ${MANGEL}es Bild erhalten (${TYPE}, ${SIZE} Bytes) – vorheriges Bild bleibt."
-    fi
-  else
-    rm -f "${TMP}" 2>/dev/null || true
-    echo "::warning::Snapshot ${ID}: neues Bild konnte nicht geladen werden – vorheriges Bild bleibt."
-  fi
-}
-
-# 3. Weder neues noch veröffentlichtes Bild: Ist unklar, ob eines veröffentlicht ist, wird der Lauf
+# Weder neues noch veröffentlichtes Bild: Ist unklar, ob eines veröffentlicht ist, wird der Lauf
 # abgebrochen (wie beim Kalender). Sonst würde das Platzhalterbild ein gutes Bild ersetzen und bliebe,
-# bis die Quelle wieder liefert. Nur beim echten Erstlauf gibt es das Platzhalterbild (schwarzes PNG).
+# bis wieder ein Bild gerendert wird. Nur beim echten Erstlauf gibt es das Platzhalterbild (schwarzes PNG).
 bild_sicherstellen() {
   if [ -s "${IMG}" ]; then
     return 0
@@ -175,7 +123,5 @@ index_schreiben() {
 mkdir -p "${OUTDIR}"
 veroeffentlichtes_bild_holen
 eigenes_bild_uebernehmen
-bild_vom_dienst_holen
-mit_dienst_vergleichen   # nur in der Probezeit
 bild_sicherstellen
 index_schreiben
