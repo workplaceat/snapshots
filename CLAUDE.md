@@ -45,7 +45,7 @@ nichts ändern („Aussehen nicht ändern“).
   `index.html`): selbst gerendertes Bild, sonst bleibt das veröffentlichte Bild
 - `.github/workflows/erstelle_kalender.py` – Einstieg ICS → HTML (`public/calendar/index.html` und
   `public/kuechendienst/index.html`); die Arbeit steckt im Paket `.github/workflows/kalender/` (`filter`, `zeit`,
-  `quelle`, `sammler`, `seite`, `dienste`, `dienstseite`, `ablauf`)
+  `quelle`, `sammler`, `seite`, `dienste`, `kuechenbilder`, `dienstseite`, `ablauf`)
 - `.github/workflows/repo-keepalive.yml` – wöchentlich; leerer Commit, wenn `main` ≥ 45 Tage still ist
   (GitHub deaktiviert geplante Workflows nach 60 Tagen ohne Aktivität)
 - `.github/workflows/tests.yml` – führt die Regressionstests bei jedem PR und Push auf `main` aus; scheitert
@@ -150,7 +150,7 @@ Schrittnummern in `tests/test_workflow.py` anpassen; die Tests prüfen dann jede
   `quelle.lade_ics()` → `quelle.parse_ics()` → `sammler.WochenSammler(...).sammeln()` → `seite.render_html()`,
   zusammengesetzt in `ablauf.py`; aus denselben Terminen `dienste.kuechendienste()` →
   `dienstseite.render_dienstseite()`. Abhängigkeiten nur `ablauf` → `quelle`/`sammler`/`seite`/`dienstseite` →
-  `dienste`/`filter`/`zeit` (Test `Aufbau` in `tests/test_erstelle_kalender.py`). Beim Aufteilen am 03.12.2026 blieb die Seite byte-gleich.
+  `dienste`/`kuechenbilder`/`filter`/`zeit` (Test `Aufbau` in `tests/test_erstelle_kalender.py`). Beim Aufteilen am 03.12.2026 blieb die Seite byte-gleich.
 - Fehlerverhalten: Kalender nicht erstellbar → veröffentlichter Stand wird übernommen (nur wenn er die
   Kalenderstruktur `class="grid"` enthält). Ist auch der nicht abrufbar, bricht der Lauf **bewusst** ab: Ein
   Deploy ohne Kalender würde die Kalenderseite durch einen 404 ersetzen; so bleibt die zuletzt
@@ -469,9 +469,13 @@ dem Kalender (dieselbe ICS, dasselbe Secret, ein Aufruf). Die Kalenderseite blei
   mehreren Tagen werden zusammengefasst. Wechselt der Dienst in der Woche, stehen zwei Karten da.
 - Woche wie im Kalender (Mo–Fr; am Wochenende die vergangene). Keine Termine: „Diese Woche ist kein
   Küchendienst eingetragen.“
-- Aussehen wie die Wetterseiten (Kopfzeile Vanguard mit Logo-Zeichen, Fläche Haze, Text Charcoal; Farben in
-  `dienstseite.py`). Kartenbreite und Schriftgröße richten sich nach der Zahl der Karten und der Länge des
-  Namens (`_groesse_wer()`: das längste Wort bricht nie um). Für Chromium 56: kein JavaScript, nur Flexbox mit
+- Aussehen (18.12.2026 vom Nutzer so gewünscht: seine Kopfzeile und Karten mit seinem eigenen Entwurf
+  kombiniert): Kopfzeile wie die Wetterseiten (Vanguard mit Logo-Zeichen). Links auf Haze die Überschrift
+  „Folgendes Team hat diese Woche Küchendienst:“ (bei mehreren Teams „Folgende Teams haben …“) in Vanguard und
+  die Karten, rechts ein Mosaik aus sieben Kacheln (Ember, Vanguard, Charcoal, Haze) mit Pixel-Symbolen
+  (`kuechenbilder.py`: 20×20-Raster als Inline-SVG). Farben in `dienstseite.py`. Kartenbreite und Schriftgröße
+  richten sich nach der Zahl der Karten und der Länge der Namen (`_groesse_wer()`: das längste Wort bricht nie
+  um; alle Namen möglichst gleich groß). Für Chromium 56: kein JavaScript, nur Flexbox mit
   `margin`, kein `gap`/Grid/`min()`/`clamp()` (prüft `test_tv_tauglich`).
 - Styleguide-Schrift (GT Ultra) gibt es auf dem TV nicht; wie bei den Wetterseiten die Systemschrift.
 - Fehlerverhalten (`kalender_schritt.sh`): Lässt sich der Kalender nicht erstellen, wird wie beim Kalender der

@@ -28,6 +28,7 @@ from test_erstelle_kalender import JETZT, _Antwort, ics, kalender  # noqa: E402
 
 import kalender.dienste as dienste  # noqa: E402 – über den Einstieg auffindbar
 import kalender.dienstseite as dienstseite  # noqa: E402
+import kalender.kuechenbilder as kuechenbilder  # noqa: E402
 
 MONTAG = date(2026, 11, 30)
 
@@ -200,6 +201,47 @@ class Seite(unittest.TestCase):
         seite = dienstseite.platzhalter()
         self.assertIn(dienstseite.MERKMAL, seite)
         self.assertIn("derzeit nicht verfügbar", seite)
+
+
+class Ueberschrift(unittest.TestCase):
+    def test_einzahl_und_mehrzahl(self):
+        ein_team = ics(GANZE_WOCHE.format(n=1, titel="Küchendienst Küche Nord- Team A"))
+        self.assertIn("Folgendes Team hat diese Woche Küchendienst:", seite_erzeugen(ein_team)[0])
+        zwei = ics(GANZE_WOCHE.format(n=1, titel="Küchendienst Küche Nord- Team A"),
+                   GANZE_WOCHE.format(n=2, titel="Küchendienst Küche Süd- Team B"))
+        self.assertIn("Folgende Teams haben diese Woche Küchendienst:", seite_erzeugen(zwei)[0])
+        # Dasselbe Team in zwei Küchen ist ein Team
+        gleich = ics(GANZE_WOCHE.format(n=1, titel="Küchendienst Küche Nord- Team A"),
+                     GANZE_WOCHE.format(n=2, titel="Küchendienst Küche Süd- Team A"))
+        self.assertIn("Folgendes Team hat", seite_erzeugen(gleich)[0])
+
+    def test_leere_woche_ohne_ueberschrift(self):
+        self.assertNotIn("Folgende", seite_erzeugen(ics())[0])
+
+
+class Mosaik(unittest.TestCase):
+    def test_raster_vollstaendig(self):
+        for name, zeilen in kuechenbilder.SYMBOLE.items():
+            with self.subTest(name=name):
+                self.assertEqual(len(zeilen), kuechenbilder.RASTER)
+                self.assertTrue(all(len(z) == kuechenbilder.RASTER for z in zeilen))
+                self.assertLessEqual(set("".join(zeilen)), {"#", "."})
+
+    def test_alle_kacheln_auf_der_seite(self):
+        seite, _ = seite_erzeugen(ics(GANZE_WOCHE.format(n=1, titel="Küchendienst Küche Nord- Team A")))
+        self.assertEqual(seite.count('class="kachel"'), 7)
+        self.assertEqual(seite.count('class="funkeln"'), 4)
+        self.assertIn('shape-rendering="crispEdges"', seite)
+
+    def test_pfad_deckt_genau_die_felder(self):
+        # Rückwärts aus dem Pfad gelesen ergibt sich wieder das Raster
+        for name, zeilen in kuechenbilder.SYMBOLE.items():
+            with self.subTest(name=name):
+                felder = set()
+                for x, y, breite in re.findall(r"M(\d+) (\d+)h(\d+)v1", kuechenbilder._pfad(zeilen)):
+                    felder.update((int(x) + i, int(y)) for i in range(int(breite)))
+                erwartet = {(x, y) for y, z in enumerate(zeilen) for x, c in enumerate(z) if c == "#"}
+                self.assertEqual(felder, erwartet)
 
 
 class Wochentext(unittest.TestCase):
