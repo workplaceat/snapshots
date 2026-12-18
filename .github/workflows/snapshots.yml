@@ -141,7 +141,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p public/470-842-351 public/166-544-332 public/287-953-334 public/715-733-686 public/calendar
+          mkdir -p public/470-842-351 public/166-544-332 public/287-953-334 public/715-733-686 public/calendar public/kuechendienst
           : > public/.nojekyll
           echo "TS=$(date -u +%Y%m%d%H%M%S)" >> "$GITHUB_ENV"
           OWNER_LOWER="$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')"
@@ -154,7 +154,8 @@ jobs:
           fi
 
       - name: 5. Kalender-HTML erstellen
-        # Neu erstellen, sonst veröffentlichten Stand übernehmen, sonst Abbruch (siehe kalender_schritt.sh)
+        # Kalender und Küchendienst-Seite aus derselben ICS-Quelle. Neu erstellen, sonst veröffentlichten Stand
+        # übernehmen, sonst Abbruch (siehe kalender_schritt.sh)
         env:
           ICS_URL: ${{ secrets.ICS_CALENDAR_URL }}
         run: bash .github/workflows/kalender_schritt.sh
@@ -201,6 +202,7 @@ jobs:
             printf '%s\n' '  <li><a href="./166-544-332/">Snapshot 166-544-332</a></li>'
             printf '%s\n' '  <li><a href="./715-733-686/">Snapshot 715-733-686</a></li>'
             printf '%s\n' '  <li><a href="./calendar/">Kalender</a></li>'
+            printf '%s\n' '  <li><a href="./kuechendienst/">Küchendienst</a></li>'
             printf '%s\n' '  <li><a href="./wetter/">Wetter</a></li>'
             printf '%s\n' '</ul>'
           } > public/index.html

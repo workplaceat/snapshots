@@ -141,7 +141,11 @@ class WorkflowSchritt(unittest.TestCase):
             for kennung in KENNUNGEN:
                 self.assertTrue((ordner / "public" / kennung).is_dir(), kennung)
                 self.assertIn(f'<li><a href="./{kennung}/">Snapshot {kennung}</a></li>', startseite)
-            self.assertEqual(startseite.count("<li><a href=\"./"), len(KENNUNGEN) + 2)   # dazu Kalender und Wetter
+            # dazu Kalender, Küchendienst und Wetter
+            for weitere in ("calendar", "kuechendienst"):
+                self.assertTrue((ordner / "public" / weitere).is_dir(), weitere)
+            self.assertIn('<li><a href="./kuechendienst/">Küchendienst</a></li>', startseite)
+            self.assertEqual(startseite.count("<li><a href=\"./"), len(KENNUNGEN) + 3)
 
     def test_adressen_stehen_nur_dem_render_schritt_zur_verfuegung(self):
         zeilen = WORKFLOW.read_text(encoding="utf-8").splitlines()
