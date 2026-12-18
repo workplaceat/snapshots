@@ -45,7 +45,7 @@ nichts ändern („Aussehen nicht ändern“).
   `index.html`): selbst gerendertes Bild, sonst bleibt das veröffentlichte Bild
 - `.github/workflows/erstelle_kalender.py` – Einstieg ICS → HTML (`public/calendar/index.html` und
   `public/kuechendienst/index.html`); die Arbeit steckt im Paket `.github/workflows/kalender/` (`filter`, `zeit`,
-  `quelle`, `sammler`, `seite`, `dienste`, `kuechenbilder`, `dienstseite`, `ablauf`)
+  `quelle`, `sammler`, `seite`, `dienste`, `dienstseite`, `ablauf`)
 - `.github/workflows/repo-keepalive.yml` – wöchentlich; leerer Commit, wenn `main` ≥ 45 Tage still ist
   (GitHub deaktiviert geplante Workflows nach 60 Tagen ohne Aktivität)
 - `.github/workflows/tests.yml` – führt die Regressionstests bei jedem PR und Push auf `main` aus; scheitert
@@ -68,6 +68,8 @@ nichts ändern („Aussehen nicht ändern“).
 - `requirements.txt` – feste Python-Paketversionen (von beiden Workflows installiert)
 - `assets/riverty-logomark-green.svg` – Logo, wird als `data:`-URI in den Kalender eingebettet
   (Quelle: `cdn.riverty.design`; kein Abruf zur Laufzeit)
+- `assets/kuechendienst-mosaik.jpg` – Kachelmosaik der Küchendienst-Seite (Entwurf des Nutzers), ebenfalls als
+  `data:`-URI eingebettet
 
 Secrets:
 
@@ -150,7 +152,7 @@ Schrittnummern in `tests/test_workflow.py` anpassen; die Tests prüfen dann jede
   `quelle.lade_ics()` → `quelle.parse_ics()` → `sammler.WochenSammler(...).sammeln()` → `seite.render_html()`,
   zusammengesetzt in `ablauf.py`; aus denselben Terminen `dienste.kuechendienste()` →
   `dienstseite.render_dienstseite()`. Abhängigkeiten nur `ablauf` → `quelle`/`sammler`/`seite`/`dienstseite` →
-  `dienste`/`kuechenbilder`/`filter`/`zeit` (Test `Aufbau` in `tests/test_erstelle_kalender.py`). Beim Aufteilen am 03.12.2026 blieb die Seite byte-gleich.
+  `dienste`/`filter`/`zeit` (Test `Aufbau` in `tests/test_erstelle_kalender.py`). Beim Aufteilen am 03.12.2026 blieb die Seite byte-gleich.
 - Fehlerverhalten: Kalender nicht erstellbar → veröffentlichter Stand wird übernommen (nur wenn er die
   Kalenderstruktur `class="grid"` enthält). Ist auch der nicht abrufbar, bricht der Lauf **bewusst** ab: Ein
   Deploy ohne Kalender würde die Kalenderseite durch einen 404 ersetzen; so bleibt die zuletzt
@@ -472,8 +474,10 @@ dem Kalender (dieselbe ICS, dasselbe Secret, ein Aufruf). Die Kalenderseite blei
 - Aussehen (18.12.2026 vom Nutzer so gewünscht: seine Kopfzeile und Karten mit seinem eigenen Entwurf
   kombiniert): Kopfzeile wie die Wetterseiten (Vanguard mit Logo-Zeichen). Links auf Haze die Überschrift
   „Folgendes Team hat diese Woche Küchendienst:“ (bei mehreren Teams „Folgende Teams haben …“) in Vanguard und
-  die Karten, rechts ein Mosaik aus sieben Kacheln (Ember, Vanguard, Charcoal, Haze) mit Pixel-Symbolen
-  (`kuechenbilder.py`: 20×20-Raster als Inline-SVG). Farben in `dienstseite.py`. Kartenbreite und Schriftgröße
+  die Karten, rechts sein Kachelmosaik mit Pixel-Symbolen als Bild (`assets/kuechendienst-mosaik.jpg`,
+  910×910, aus seinem Entwurf; als `data:`-URI eingebettet, also kein Abruf, und auch ein übernommener Stand
+  ist vollständig). Selbst gezeichnete SVG-Symbole gab es kurz; Michael wollte sein Bild, weil es besser
+  erkennbar ist. Farben in `dienstseite.py`. Kartenbreite und Schriftgröße
   richten sich nach der Zahl der Karten und der Länge der Namen (`_groesse_wer()`: das längste Wort bricht nie
   um; alle Namen möglichst gleich groß). Für Chromium 56: kein JavaScript, nur Flexbox mit
   `margin`, kein `gap`/Grid/`min()`/`clamp()` (prüft `test_tv_tauglich`).

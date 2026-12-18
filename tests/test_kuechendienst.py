@@ -12,6 +12,7 @@ Chromium 56 nicht kann, auskommt.
 
 from __future__ import annotations
 
+import base64
 import html
 import os
 import re
@@ -28,7 +29,6 @@ from test_erstelle_kalender import JETZT, _Antwort, ics, kalender  # noqa: E402
 
 import kalender.dienste as dienste  # noqa: E402 – über den Einstieg auffindbar
 import kalender.dienstseite as dienstseite  # noqa: E402
-import kalender.kuechenbilder as kuechenbilder  # noqa: E402
 
 MONTAG = date(2026, 11, 30)
 
@@ -220,28 +220,29 @@ class Ueberschrift(unittest.TestCase):
 
 
 class Mosaik(unittest.TestCase):
-    def test_raster_vollstaendig(self):
-        for name, zeilen in kuechenbilder.SYMBOLE.items():
-            with self.subTest(name=name):
-                self.assertEqual(len(zeilen), kuechenbilder.RASTER)
-                self.assertTrue(all(len(z) == kuechenbilder.RASTER for z in zeilen))
-                self.assertLessEqual(set("".join(zeilen)), {"#", "."})
-
-    def test_alle_kacheln_auf_der_seite(self):
+    def test_bild_eingebettet(self):
+        # Das Mosaik steckt als data:-URI in der Seite: kein Abruf, und auch ein übernommener Stand ist vollständig
         seite, _ = seite_erzeugen(ics(GANZE_WOCHE.format(n=1, titel="Küchendienst Küche Nord- Team A")))
-        self.assertEqual(seite.count('class="kachel"'), 7)
-        self.assertEqual(seite.count('class="funkeln"'), 4)
-        self.assertIn('shape-rendering="crispEdges"', seite)
+        treffer = re.search(r'<img class="mosaik" width="910" height="910" alt="" src="data:image/jpeg;base64,([^"]+)">', seite)
+        self.assertIsNotNone(treffer)
+        self.assertEqual(base64.b64decode(treffer.group(1)), dienstseite.MOSAIK_DATEI.read_bytes())
 
-    def test_pfad_deckt_genau_die_felder(self):
-        # Rückwärts aus dem Pfad gelesen ergibt sich wieder das Raster
-        for name, zeilen in kuechenbilder.SYMBOLE.items():
-            with self.subTest(name=name):
-                felder = set()
-                for x, y, breite in re.findall(r"M(\d+) (\d+)h(\d+)v1", kuechenbilder._pfad(zeilen)):
-                    felder.update((int(x) + i, int(y)) for i in range(int(breite)))
-                erwartet = {(x, y) for y, z in enumerate(zeilen) for x, c in enumerate(z) if c == "#"}
-                self.assertEqual(felder, erwartet)
+    def test_bild_ist_quadratisches_jpeg_in_der_richtigen_groesse(self):
+        daten = dienstseite.MOSAIK_DATEI.read_bytes()
+        self.assertEqual(daten[:3], b"\xff\xd8\xff")
+        # Breite und Höhe aus dem SOF-Abschnitt des JPEG
+        i = 2
+        while i < len(daten):
+            marke, laenge = daten[i + 1], int.from_bytes(daten[i + 2:i + 4], "big")
+            if marke in (0xC0, 0xC1, 0xC2):
+                hoehe = int.from_bytes(daten[i + 5:i + 7], "big")
+                breite = int.from_bytes(daten[i + 7:i + 9], "big")
+                break
+            i += 2 + laenge
+        self.assertEqual((breite, hoehe), (dienstseite.MOSAIK_GROESSE, dienstseite.MOSAIK_GROESSE))
+
+    def test_auch_der_platzhalter_hat_das_mosaik(self):
+        self.assertIn('<img class="mosaik"', dienstseite.platzhalter())
 
 
 class Wochentext(unittest.TestCase):

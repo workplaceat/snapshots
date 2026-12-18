@@ -801,8 +801,7 @@ class Aufbau(unittest.TestCase):
         "quelle": set(),
         "seite": set(),
         "dienste": set(),
-        "kuechenbilder": set(),
-        "dienstseite": {"dienste", "kuechenbilder"},
+        "dienstseite": {"dienste"},
         "sammler": {"filter", "zeit"},
         "ablauf": {"quelle", "sammler", "seite", "dienste", "dienstseite"},
     }

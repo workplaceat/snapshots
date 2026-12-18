@@ -8,20 +8,22 @@ margin (kein CSS-Grid, kein `gap`, kein min()/clamp()), feste Pixelmaße, Logo a
 Gestaltung nach dem Riverty-Styleguide: Kopfzeile in Vanguard mit dem Logo-Zeichen in Haze (wie die
 Wetterseiten). Darunter links auf Haze die Überschrift „Folgendes Team hat diese Woche Küchendienst:“ in
 Vanguard und je Dienst eine Karte (Küche im Vanguard-Balken, darunter groß, wer Dienst hat, und an welchen
-Tagen), rechts ein Mosaik aus Kacheln in Ember, Vanguard, Charcoal und Haze mit Pixel-Symbolen
-(kuechenbilder.py). So vom Nutzer gewünscht (18.12.2026): eigene Kopfzeile und Karten mit seinem Entwurf
-kombiniert. Die Schriftgröße richtet sich nach der Zahl der Karten und der Länge des Namens, damit auch
+Tagen), rechts das Kachelmosaik aus dem Entwurf des Nutzers (assets/kuechendienst-mosaik.jpg, 910×910,
+als data:-URI eingebettet: kein Abruf, und die Seite bleibt eine einzige Datei, auch wenn der Workflow den
+veröffentlichten Stand übernimmt). So vom Nutzer gewünscht (18.12.2026): eigene Kopfzeile und Karten mit
+seinem Entwurf kombiniert, und statt nachgezeichneter Symbole sein Bild. Die Schriftgröße richtet sich nach der Zahl der Karten und der Länge des Namens, damit auch
 lange Teamnamen ins Bild passen.
 """
 
 from __future__ import annotations
 
+import base64
 import html
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from typing import List
 
 from .dienste import Dienst, tage_text
-from .kuechenbilder import svg
 
 # Riverty-Farben (wie wetter/farben.py)
 VANGUARD = "#527A42"
@@ -30,16 +32,10 @@ CHARCOAL = "#282828"
 CHARCOAL_70 = "#686868"
 HAZE = "#E7E4E2"
 HAZE_50 = "#F3F1F0"
-EMBER = "#EF706B"
 
-# Mosaik rechts: drei Spalten; die mittlere ist eine durchgehende Kachel mit dem Geschirrspüler.
-# Je Kachel (Hintergrund, Farbe des Symbols, Symbol)
-MOSAIK_BREITE = 780
-_SPALTE_LINKS = ((EMBER, HAZE, "tasse"), (HAZE_50, VANGUARD, "spruehflasche"), (CHARCOAL, HAZE, "kuehlschrank"))
-_SPALTE_MITTE = (VANGUARD, HAZE, "geschirrspueler")
-_SPALTE_RECHTS = ((CHARCOAL, HAZE, "mistkuebel"), (HAZE_50, VANGUARD, "apfel"), (EMBER, HAZE, "kuechenrolle"))
-# Funkeln um den Geschirrspüler: (links, oben, Größe) in Pixeln innerhalb der mittleren Spalte
-_FUNKELN = ((105, 115, 150), (20, 170, 150), (115, 665, 150), (20, 735, 150))
+# Mosaik rechts: Bild aus dem Entwurf des Nutzers, quadratisch in der Höhe unter der Kopfzeile
+MOSAIK_DATEI = Path(__file__).resolve().parents[3] / "assets" / "kuechendienst-mosaik.jpg"
+MOSAIK_GROESSE = 910   # 1080 minus Kopfzeile (170)
 
 # Erkennungsmerkmal einer gültigen Seite: Der Workflow übernimmt den veröffentlichten Stand nur damit.
 MERKMAL = 'class="kuechendienst"'
@@ -76,17 +72,13 @@ body {{
 .links {{ flex: 1; display: flex; flex-direction: column; overflow: hidden; }}
 .ueberschrift {{
   flex: none; padding: 56px 64px 0; text-align: center; color: {VANGUARD};
-  font-size: 68px; font-weight: 700; line-height: 1.12;
+  font-size: 62px; font-weight: 700; line-height: 1.12;
 }}
 .karten {{
   flex: 1; display: flex; flex-wrap: wrap; align-items: stretch; align-content: center;
   justify-content: center; padding: 16px 44px;
 }}
-.mosaik {{ width: {MOSAIK_BREITE}px; flex: none; display: flex; }}
-.spalte {{ flex: 1 1 0; display: flex; flex-direction: column; position: relative; }}
-.kachel {{ flex: 1 1 0; display: flex; align-items: center; justify-content: center; }}
-.funkeln {{ position: absolute; }}
-.pixel {{ display: block; }}
+.mosaik {{ width: {MOSAIK_GROESSE}px; height: {MOSAIK_GROESSE}px; flex: none; display: block; }}
 .dienst {{
   margin: 20px; background: {HAZE_50}; border-radius: 12px; overflow: hidden;
   box-shadow: 0 10px 30px rgba(40,40,40,.10);
@@ -102,7 +94,7 @@ body {{
   word-wrap: break-word;
 }}
 .tage {{ padding: 0 16px 44px; text-align: center; color: {CHARCOAL_70}; }}
-.eng .ueberschrift {{ padding-top: 36px; font-size: 54px; }}
+.eng .ueberschrift {{ padding-top: 36px; font-size: 50px; }}
 .eng .dienst {{ margin: 14px 20px; }}
 .eng .kueche {{ padding: 10px 20px; }}
 .eng .wer {{ padding: 20px 20px 8px; }}
@@ -116,16 +108,16 @@ body {{
 
 
 def _masse(anzahl: int) -> tuple[int, int, int]:
-    """(Kartenbreite, Schriftgröße Wer, Schriftgröße Küche/Tage) je nach Zahl der Karten (links 1140 px)."""
+    """(Kartenbreite, Schriftgröße Wer, Schriftgröße Küche/Tage) je nach Zahl der Karten (links 1010 px)."""
     if anzahl <= 1:
-        return 760, 112, 44
+        return 700, 112, 44
     if anzahl == 2:
-        return 460, 88, 36
+        return 420, 80, 34
     if anzahl == 3:
-        return 300, 64, 26
+        return 266, 60, 24
     if anzahl == 4:
-        return 460, 64, 30
-    return 300, 56, 26   # ab 5: drei je Zeile
+        return 420, 60, 28
+    return 266, 52, 24   # ab 5: drei je Zeile
 
 
 # Platz für den Namen in einer Karte (Breite minus Innenabstand) und die geschätzte Breite eines Zeichens
@@ -177,23 +169,11 @@ def _karte(dienst: Dienst, montag: date, breite: int, wer_px: int, klein_px: int
 
 
 def mosaik() -> str:
-    """Das Kachelmosaik rechts (immer gleich)."""
-    def kacheln(spalte, groesse):
-        return "".join(
-            f'<div class="kachel" style="background:{hg}">{svg(name, farbe, groesse)}</div>'
-            for hg, farbe, name in spalte
-        )
-    hg, farbe, name = _SPALTE_MITTE
-    funkeln = "".join(
-        f'<div class="funkeln" style="left:{x}px;top:{y}px">{svg("funkeln", HAZE, g)}</div>'
-        for x, y, g in _FUNKELN
-    )
+    """Das Kachelmosaik rechts (immer gleich), als eingebettetes Bild."""
+    daten = base64.b64encode(MOSAIK_DATEI.read_bytes()).decode("ascii")
     return (
-        '<aside class="mosaik">'
-        f'<div class="spalte">{kacheln(_SPALTE_LINKS, 220)}</div>'
-        f'<div class="spalte">{funkeln}<div class="kachel" style="background:{hg}">{svg(name, farbe, 240)}</div></div>'
-        f'<div class="spalte">{kacheln(_SPALTE_RECHTS, 220)}</div>'
-        "</aside>"
+        f'<img class="mosaik" width="{MOSAIK_GROESSE}" height="{MOSAIK_GROESSE}" alt="" '
+        f'src="data:image/jpeg;base64,{daten}">'
     )
 
 

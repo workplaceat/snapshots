@@ -10,10 +10,9 @@ Ein Modul je Aufgabe (jeweils mit eigener Beschreibung am Dateianfang):
     sammler      Termine der Woche sammeln: Serien, Ausnahmen, Absagen, geänderte Einzeltermine
     seite        HTML der Wochenübersicht (Aussehen nicht ändern)
     dienste      wer diese Woche Küchendienst hat (aus den Terminen der Woche)
-    kuechenbilder  Pixel-Symbole für das Kachelmosaik der Küchendienst-Seite
     dienstseite  HTML der Küchendienst-Seite (public/kuechendienst/)
     ablauf       vom Aufruf bis zur Datei, Fehlerverhalten
 
 Abhängigkeiten laufen nur in eine Richtung: ablauf → quelle/sammler/seite/dienstseite → dienste/filter/zeit
-(dienstseite benutzt dienste und kuechenbilder).
+(dienstseite benutzt dienste).
 """
