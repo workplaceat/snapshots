@@ -1,0 +1,271 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Tests für die Küchendienst-Seite (public/kuechendienst/index.html, Module kalender/dienste.py und
+kalender/dienstseite.py).
+
+Wie die Kalendertests: präparierte ICS, feste Woche 30.11.–04.12.2026, Aufruf über erstelle_kalender_html().
+Geprüft wird, wer angezeigt wird (nur Küchendienst, nie privat/vertraulich, Absagen beachtet), wie Titel
+zerlegt und gleiche Einträge zusammengefasst werden, und dass die Seite ohne JavaScript und ohne CSS, das
+Chromium 56 nicht kann, auskommt.
+"""
+
+from __future__ import annotations
+
+import base64
+import html
+import os
+import re
+import sys
+import tempfile
+import unittest
+from datetime import date, datetime
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from test_erstelle_kalender import JETZT, _Antwort, ics, kalender  # noqa: E402
+
+import kalender.dienste as dienste  # noqa: E402 – über den Einstieg auffindbar
+import kalender.dienstseite as dienstseite  # noqa: E402
+
+MONTAG = date(2026, 11, 30)
+
+
+def seite_erzeugen(content: bytes, jetzt: datetime = JETZT) -> tuple[str, str]:
+    """Führt das Skript aus; liefert (Küchendienst-Seite, Kalenderseite)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        alt = os.getcwd()
+        os.chdir(tmp)
+        try:
+            with mock.patch.dict(os.environ, {"ICS_URL": "https://example.invalid/kalender.ics"}), \
+                 mock.patch.object(kalender.requests, "get", mock.Mock(return_value=_Antwort(content))), \
+                 mock.patch("sys.stdout"):
+                kalender.erstelle_kalender_html(jetzt=jetzt)
+            dienst = Path("public/kuechendienst/index.html").read_text(encoding="utf-8")
+            kal = Path(kalender.OUTPUT_HTML_FILE).read_text(encoding="utf-8")
+        finally:
+            os.chdir(alt)
+    return dienst, kal
+
+
+def karten(seite: str) -> list[tuple[str, str, str]]:
+    """(Küche, Wer, Tage) je Karte, in der Reihenfolge der Seite."""
+    ergebnis = []
+    for block in seite.split('<section class="dienst"')[1:]:
+        kueche = re.search(r'class="kueche"[^>]*>([^<]*)<', block)
+        wer = re.search(r'class="wer"[^>]*>([^<]*)<', block).group(1)
+        tage = re.search(r'class="tage"[^>]*>([^<]*)<', block)   # fehlt bei der ganzen Woche
+        ergebnis.append((html.unescape(kueche.group(1)) if kueche else "", html.unescape(wer),
+                         html.unescape(tage.group(1)) if tage else ""))
+    return ergebnis
+
+
+GANZE_WOCHE = """
+    UID:kd-{n}
+    DTSTART;VALUE=DATE:20261130
+    DTEND;VALUE=DATE:20261205
+    SUMMARY:{titel}
+"""
+
+
+class TitelZerlegen(unittest.TestCase):
+    def test_formen(self):
+        faelle = {
+            "Küchendienst Küche Nord- Team A + Team B": ("Küche Nord", "Team A + Team B"),
+            "Küchendienst Küche Süd - E-Commerce": ("Küche Süd", "E-Commerce"),
+            "Küchendienst Küche Süd -E-Commerce": ("Küche Süd", "E-Commerce"),
+            "Küchendienst Küche Süd – Einkauf": ("Küche Süd", "Einkauf"),
+            "Küchendienst: E-Commerce": ("", "E-Commerce"),
+            "küchendienst  Anna   Muster": ("", "Anna Muster"),
+            "Office Küchendienst Küche Nord- Team A": ("Küche Nord", "Team A"),
+            "Küchendienst": ("", ""),
+            # zerlegtes „ü“ (NFD) wie aus manchen Kalendern
+            "Ku\u0308chendienst Küche Nord- Team A": ("Küche Nord", "Team A"),
+        }
+        for titel, erwartet in faelle.items():
+            with self.subTest(titel=titel):
+                self.assertEqual(dienste.titel_zerlegen(titel), erwartet)
+
+    def test_kein_kuechendienst(self):
+        for titel in ("Office Materialausgabe", "Kuchen im Büro", ""):
+            with self.subTest(titel=titel):
+                self.assertIsNone(dienste.titel_zerlegen(titel))
+
+
+class TageText(unittest.TestCase):
+    def test_tage(self):
+        def t(*nummern):
+            return dienste.tage_text(tuple(date(2026, 11, 30 + n) if n == 0 else date(2026, 12, n) for n in nummern), MONTAG)
+        self.assertEqual(t(0, 1, 2, 3, 4), "Montag bis Freitag")
+        self.assertEqual(t(1, 2, 3), "Dienstag bis Donnerstag")
+        self.assertEqual(t(0, 2), "Montag, Mittwoch")
+        self.assertEqual(t(4), "Freitag")
+
+
+class Seite(unittest.TestCase):
+    def test_echte_form_zwei_kuechen_ganze_woche(self):
+        seite, _ = seite_erzeugen(ics(
+            GANZE_WOCHE.format(n=1, titel="Küchendienst Küche Nord- Team A + Team B"),
+            GANZE_WOCHE.format(n=2, titel="Küchendienst Küche Süd- Einkauf"),
+            """
+            UID:mat-1
+            DTSTART;TZID=Europe/Vienna:20261130T133000
+            DTEND;TZID=Europe/Vienna:20261130T140000
+            SUMMARY:Office Materialausgabe
+            """,
+        ))
+        self.assertEqual(karten(seite), [
+            ("Küche Nord", "Team A + Team B", ""),
+            ("Küche Süd", "Einkauf", ""),
+        ])
+        self.assertNotIn("Materialausgabe", seite)
+        # Die ganze Woche ist der Normalfall: keine Tage auf der Karte (Nutzer, 18.12.2026)
+        self.assertNotIn("Montag bis Freitag", seite)
+        self.assertNotIn('class="tage"', seite)
+        self.assertIn("Kalenderwoche 49", seite)
+        # Kopfzeile ohne das Wort „Küchendienst“: es steht schon in der Überschrift (Nutzer, 18.12.2026)
+        self.assertIn('<div class="titel">Kalenderwoche 49</div>', seite)
+        self.assertIn("30. November – 4. Dezember 2026", seite)
+        self.assertIn(dienstseite.MERKMAL, seite)
+
+    def test_wechsel_in_der_woche_und_serie(self):
+        seite, _ = seite_erzeugen(ics(
+            """
+            UID:serie
+            DTSTART;VALUE=DATE:20261130
+            DTEND;VALUE=DATE:20261201
+            RRULE:FREQ=DAILY;COUNT=3
+            SUMMARY:Küchendienst Küche Nord- Team A
+            """,
+            """
+            UID:rest
+            DTSTART;VALUE=DATE:20261203
+            DTEND;VALUE=DATE:20261205
+            SUMMARY:Küchendienst Küche Nord- Team B
+            """,
+        ))
+        self.assertEqual(karten(seite), [
+            ("Küche Nord", "Team A", "Montag bis Mittwoch"),
+            ("Küche Nord", "Team B", "Donnerstag bis Freitag"),
+        ])
+
+    def test_privat_abgesagt_und_ausnahmen_fehlen(self):
+        seite, _ = seite_erzeugen(ics(
+            GANZE_WOCHE.format(n=1, titel="Küchendienst Küche Nord- Team A") + "CLASS:PRIVATE",
+            GANZE_WOCHE.format(n=2, titel="Küchendienst Küche Süd- Team B") + "STATUS:CANCELLED",
+            """
+            UID:serie
+            DTSTART;VALUE=DATE:20261130
+            DTEND;VALUE=DATE:20261201
+            RRULE:FREQ=DAILY;COUNT=5
+            EXDATE;VALUE=DATE:20261202
+            SUMMARY:Küchendienst Küche West- Team C
+            """,
+        ))
+        self.assertEqual(karten(seite), [("Küche West", "Team C", "Montag, Dienstag, Donnerstag, Freitag")])
+        self.assertNotIn("Team A", seite)
+        self.assertNotIn("Team B", seite)
+
+    def test_leere_woche(self):
+        seite, _ = seite_erzeugen(ics())
+        self.assertEqual(karten(seite), [])
+        self.assertIn("Diese Woche ist kein Küchendienst eingetragen.", seite)
+
+    def test_titel_wird_maskiert(self):
+        seite, _ = seite_erzeugen(ics(GANZE_WOCHE.format(n=1, titel="Küchendienst <b>Nord</b>- A & B")))
+        self.assertEqual(karten(seite), [("<b>Nord</b>", "A & B", "")])
+        self.assertNotIn("<b>", seite)
+        self.assertNotIn("&amp;amp;", seite)
+
+    def test_viele_karten_bekommen_kleinere_schrift(self):
+        groessen = []
+        for anzahl in (1, 2, 3, 5):
+            events = [GANZE_WOCHE.format(n=i, titel=f"Küchendienst Küche {i}- Team {i}") for i in range(anzahl)]
+            seite, _ = seite_erzeugen(ics(*events))
+            self.assertEqual(len(karten(seite)), anzahl)
+            groessen.append(int(re.search(r'class="wer" style="font-size:(\d+)px', seite).group(1)))
+        self.assertEqual(groessen, sorted(groessen, reverse=True))
+
+    def test_kalenderseite_bleibt_unveraendert(self):
+        # Die Küchendienst-Seite entsteht zusätzlich; die Kalenderseite ist dieselbe wie ohne sie
+        inhalt = ics(GANZE_WOCHE.format(n=1, titel="Küchendienst Küche Nord- Team A"))
+        _, kal = seite_erzeugen(inhalt)
+        self.assertIn("Küchendienst Küche Nord- Team A", kal)
+        self.assertNotIn("kuechendienst", kal)
+
+    def test_karten_stehen_untereinander(self):
+        # Immer zwei Küchen (Nutzer, 18.12.2026): die Karten als gleich breite Zeilen untereinander
+        inhalt = ics(GANZE_WOCHE.format(n=1, titel="Küchendienst Falco- PMI + PIM"),
+                     GANZE_WOCHE.format(n=2, titel="Küchendienst Maria Theresia- Ecommerce"))
+        seite, _ = seite_erzeugen(inhalt)
+        self.assertRegex(seite, r"\.karten \{[^}]*flex-direction: column")
+        breiten = re.findall(r'<section class="dienst" style="width:(\d+)px">', seite)
+        self.assertEqual(breiten, [str(dienstseite.KARTENBREITE)] * 2)
+
+    def test_tv_tauglich(self):
+        seite, _ = seite_erzeugen(ics(GANZE_WOCHE.format(n=1, titel="Küchendienst Küche Nord- Team A")))
+        self.assertNotIn("<script", seite.lower())
+        for verboten in ("gap:", "display: grid", "display:grid", "min(", "clamp(", "aspect-ratio"):
+            self.assertNotIn(verboten, seite)
+        self.assertIn('<meta http-equiv="refresh" content="1800">', seite)
+        self.assertNotRegex(seite, r"https?://")   # keine externen Abrufe
+
+    def test_platzhalter(self):
+        seite = dienstseite.platzhalter()
+        self.assertIn(dienstseite.MERKMAL, seite)
+        self.assertIn("derzeit nicht verfügbar", seite)
+
+
+class Ueberschrift(unittest.TestCase):
+    def test_einzahl_und_mehrzahl(self):
+        ein_team = ics(GANZE_WOCHE.format(n=1, titel="Küchendienst Küche Nord- Team A"))
+        self.assertIn("Folgendes Team hat diese Woche Küchendienst:", seite_erzeugen(ein_team)[0])
+        zwei = ics(GANZE_WOCHE.format(n=1, titel="Küchendienst Küche Nord- Team A"),
+                   GANZE_WOCHE.format(n=2, titel="Küchendienst Küche Süd- Team B"))
+        self.assertIn("Folgende Teams haben diese Woche Küchendienst:", seite_erzeugen(zwei)[0])
+        # Dasselbe Team in zwei Küchen ist ein Team
+        gleich = ics(GANZE_WOCHE.format(n=1, titel="Küchendienst Küche Nord- Team A"),
+                     GANZE_WOCHE.format(n=2, titel="Küchendienst Küche Süd- Team A"))
+        self.assertIn("Folgendes Team hat", seite_erzeugen(gleich)[0])
+
+    def test_leere_woche_ohne_ueberschrift(self):
+        self.assertNotIn("Folgende", seite_erzeugen(ics())[0])
+
+
+class Mosaik(unittest.TestCase):
+    def test_bild_eingebettet(self):
+        # Das Mosaik steckt als data:-URI in der Seite: kein Abruf, und auch ein übernommener Stand ist vollständig
+        seite, _ = seite_erzeugen(ics(GANZE_WOCHE.format(n=1, titel="Küchendienst Küche Nord- Team A")))
+        treffer = re.search(r'<img class="mosaik" width="910" height="910" alt="" src="data:image/jpeg;base64,([^"]+)">', seite)
+        self.assertIsNotNone(treffer)
+        self.assertEqual(base64.b64decode(treffer.group(1)), dienstseite.MOSAIK_DATEI.read_bytes())
+
+    def test_bild_ist_quadratisches_jpeg_in_der_richtigen_groesse(self):
+        daten = dienstseite.MOSAIK_DATEI.read_bytes()
+        self.assertEqual(daten[:3], b"\xff\xd8\xff")
+        # Breite und Höhe aus dem SOF-Abschnitt des JPEG
+        i = 2
+        while i < len(daten):
+            marke, laenge = daten[i + 1], int.from_bytes(daten[i + 2:i + 4], "big")
+            if marke in (0xC0, 0xC1, 0xC2):
+                hoehe = int.from_bytes(daten[i + 5:i + 7], "big")
+                breite = int.from_bytes(daten[i + 7:i + 9], "big")
+                break
+            i += 2 + laenge
+        self.assertEqual((breite, hoehe), (dienstseite.MOSAIK_GROESSE, dienstseite.MOSAIK_GROESSE))
+
+    def test_auch_der_platzhalter_hat_das_mosaik(self):
+        self.assertIn('<img class="mosaik"', dienstseite.platzhalter())
+
+
+class Wochentext(unittest.TestCase):
+    def test_monate(self):
+        self.assertEqual(dienstseite.wochen_text(date(2026, 12, 14)), "14.–18. Dezember 2026")
+        self.assertEqual(dienstseite.wochen_text(date(2026, 11, 30)), "30. November – 4. Dezember 2026")
+        self.assertEqual(dienstseite.wochen_text(date(2025, 12, 29)), "29. Dezember 2025 – 2. Januar 2026")
+
+
+if __name__ == "__main__":
+    unittest.main()
