@@ -474,10 +474,12 @@ dem Kalender (dieselbe ICS, dasselbe Secret, ein Aufruf). Die Kalenderseite blei
 - Aussehen (18.12.2026 vom Nutzer so gewünscht: seine Kopfzeile und Karten mit seinem eigenen Entwurf
   kombiniert): Kopfzeile wie die Wetterseiten (Vanguard mit Logo-Zeichen). Links auf Haze die Überschrift
   „Folgendes Team hat diese Woche Küchendienst:“ (bei mehreren Teams „Folgende Teams haben …“) in Vanguard und
-  die Karten, rechts sein Kachelmosaik mit Pixel-Symbolen als Bild (`assets/kuechendienst-mosaik.jpg`,
+  die Karten untereinander, rechts sein Kachelmosaik mit Pixel-Symbolen als Bild (`assets/kuechendienst-mosaik.jpg`,
   910×910, aus seinem Entwurf; als `data:`-URI eingebettet, also kein Abruf, und auch ein übernommener Stand
   ist vollständig). Selbst gezeichnete SVG-Symbole gab es kurz; Michael wollte sein Bild, weil es besser
-  erkennbar ist. Farben in `dienstseite.py`. Kartenbreite und Schriftgröße
+  erkennbar ist. Jede Karte ist eine breite Zeile: links die Küche im Vanguard-Feld, rechts wer und welche Tage.
+  Untereinander, weil es immer zwei Küchen gibt und die Teams wöchentlich wechseln (Nutzer, 18.12.2026); vorher
+  standen die Karten nebeneinander. Farben in `dienstseite.py`. Schriftgröße und Abstände
   richten sich nach der Zahl der Karten und der Länge der Namen (`_groesse_wer()`: das längste Wort bricht nie
   um; alle Namen möglichst gleich groß). Für Chromium 56: kein JavaScript, nur Flexbox mit
   `margin`, kein `gap`/Grid/`min()`/`clamp()` (prüft `test_tv_tauglich`).

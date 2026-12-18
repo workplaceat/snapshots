@@ -189,6 +189,15 @@ class Seite(unittest.TestCase):
         self.assertIn("Küchendienst Küche Nord- Team A", kal)
         self.assertNotIn("kuechendienst", kal)
 
+    def test_karten_stehen_untereinander(self):
+        # Immer zwei Küchen (Nutzer, 18.12.2026): die Karten als gleich breite Zeilen untereinander
+        inhalt = ics(GANZE_WOCHE.format(n=1, titel="Küchendienst Falco- PMI + PIM"),
+                     GANZE_WOCHE.format(n=2, titel="Küchendienst Maria Theresia- Ecommerce"))
+        seite, _ = seite_erzeugen(inhalt)
+        self.assertRegex(seite, r"\.karten \{[^}]*flex-direction: column")
+        breiten = re.findall(r'<section class="dienst" style="width:(\d+)px">', seite)
+        self.assertEqual(breiten, [str(dienstseite.KARTENBREITE)] * 2)
+
     def test_tv_tauglich(self):
         seite, _ = seite_erzeugen(ics(GANZE_WOCHE.format(n=1, titel="Küchendienst Küche Nord- Team A")))
         self.assertNotIn("<script", seite.lower())

@@ -7,8 +7,8 @@ margin (kein CSS-Grid, kein `gap`, kein min()/clamp()), feste Pixelmaße, Logo a
 
 Gestaltung nach dem Riverty-Styleguide: Kopfzeile in Vanguard mit dem Logo-Zeichen in Haze (wie die
 Wetterseiten). Darunter links auf Haze die Überschrift „Folgendes Team hat diese Woche Küchendienst:“ in
-Vanguard und je Dienst eine Karte (Küche im Vanguard-Balken, darunter groß, wer Dienst hat, und an welchen
-Tagen), rechts das Kachelmosaik aus dem Entwurf des Nutzers (assets/kuechendienst-mosaik.jpg, 910×910,
+Vanguard und je Dienst eine Karte als breite Zeile, die Karten untereinander (links die Küche im
+Vanguard-Feld, rechts groß, wer Dienst hat, und an welchen Tagen), rechts das Kachelmosaik aus dem Entwurf des Nutzers (assets/kuechendienst-mosaik.jpg, 910×910,
 als data:-URI eingebettet: kein Abruf, und die Seite bleibt eine einzige Datei, auch wenn der Workflow den
 veröffentlichten Stand übernimmt). So vom Nutzer gewünscht (18.12.2026): eigene Kopfzeile und Karten mit
 seinem Entwurf kombiniert, und statt nachgezeichneter Symbole sein Bild. Die Schriftgröße richtet sich nach der Zahl der Karten und der Länge des Namens, damit auch
@@ -75,30 +75,27 @@ body {{
   font-size: 62px; font-weight: 700; line-height: 1.12;
 }}
 .karten {{
-  flex: 1; display: flex; flex-wrap: wrap; align-items: stretch; align-content: center;
-  justify-content: center; padding: 16px 44px;
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 16px 44px;
 }}
 .mosaik {{ width: {MOSAIK_GROESSE}px; height: {MOSAIK_GROESSE}px; flex: none; display: block; }}
 .dienst {{
-  margin: 20px; background: {HAZE_50}; border-radius: 12px; overflow: hidden;
+  flex: none; margin: 20px 0; background: {HAZE_50}; border-radius: 12px; overflow: hidden;
   box-shadow: 0 10px 30px rgba(40,40,40,.10);
-  display: flex; flex-direction: column;
+  display: flex; flex-direction: row;
 }}
-.inhalt {{ flex: 1; display: flex; flex-direction: column; justify-content: center; }}
 .kueche {{
-  background: {VANGUARD}; color: {HAZE}; font-weight: 700; text-align: center;
-  padding: 18px 32px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  flex: none; display: flex; align-items: center; justify-content: center;
+  background: {VANGUARD}; color: {HAZE}; font-weight: 700; text-align: center; line-height: 1.15;
+  padding: 24px; word-wrap: break-word;
 }}
-.wer {{
-  padding: 48px 24px 12px; text-align: center; font-weight: 700; line-height: 1.1;
-  word-wrap: break-word;
-}}
-.tage {{ padding: 0 16px 44px; text-align: center; color: {CHARCOAL_70}; }}
+.inhalt {{ flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 44px 24px; }}
+.wer {{ text-align: center; font-weight: 700; line-height: 1.1; word-wrap: break-word; }}
+.tage {{ margin-top: 12px; text-align: center; color: {CHARCOAL_70}; }}
 .eng .ueberschrift {{ padding-top: 36px; font-size: 50px; }}
-.eng .dienst {{ margin: 14px 20px; }}
-.eng .kueche {{ padding: 10px 20px; }}
-.eng .wer {{ padding: 20px 20px 8px; }}
-.eng .tage {{ padding: 0 20px 20px; }}
+.eng .dienst {{ margin: 8px 0; }}
+.eng .inhalt {{ padding: 14px 24px; }}
+.eng .tage {{ margin-top: 6px; }}
 .leer {{ font-size: 52px; color: {CHARCOAL_70}; text-align: center; padding: 0 40px; }}
 .fuss {{
   height: 40px; flex: none; padding: 0 32px; font-size: 18px; color: {CHARCOAL_70};
@@ -107,17 +104,20 @@ body {{
 """
 
 
+# Karten stehen untereinander (es gibt immer zwei Küchen, Wunsch des Nutzers 18.12.2026): je Karte eine
+# breite Zeile, links die Küche im Vanguard-Feld, rechts wer Dienst hat und an welchen Tagen.
+KARTENBREITE = 880   # links 1010 px minus Rand
+
+
 def _masse(anzahl: int) -> tuple[int, int, int]:
-    """(Kartenbreite, Schriftgröße Wer, Schriftgröße Küche/Tage) je nach Zahl der Karten (links 1010 px)."""
-    if anzahl <= 1:
-        return 700, 112, 44
-    if anzahl == 2:
-        return 420, 80, 34
+    """(Breite des Küchenfelds, Schriftgröße Wer, Schriftgröße Küche/Tage) je nach Zahl der Karten."""
+    if anzahl <= 2:
+        return 300, 96 if anzahl == 1 else 84, 44
     if anzahl == 3:
-        return 266, 60, 24
+        return 280, 56, 30
     if anzahl == 4:
-        return 420, 60, 28
-    return 266, 52, 24   # ab 5: drei je Zeile
+        return 260, 52, 28
+    return 260, 44, 26
 
 
 # Platz für den Namen in einer Karte (Breite minus Innenabstand) und die geschätzte Breite eines Zeichens
@@ -125,13 +125,13 @@ def _masse(anzahl: int) -> tuple[int, int, int]:
 # Wort, das mitten im Wort umbricht.
 _INNENABSTAND = 48
 _ZEICHENBREITE = 0.72
-_ZEILEN = 3
+_ZEILEN = 2
 
 
 def _groesse_wer(wer: str, basis: int, breite: int) -> int:
     """
     Schriftgröße für einen Namen: kurze Namen in einer Zeile (bis auf 65 % der Grundgröße verkleinert),
-    sonst so, dass das längste Wort in eine Zeile und der Name in höchstens drei Zeilen passt.
+    sonst so, dass das längste Wort in eine Zeile und der Name in höchstens zwei Zeilen passt.
     """
     platz = breite - _INNENABSTAND
     eine_zeile = int(platz / (_ZEICHENBREITE * max(len(wer), 1)))
@@ -156,10 +156,18 @@ def wochen_text(montag: date) -> str:
     return f"{links} – {freitag.day}. {MONATE[freitag.month - 1]} {freitag.year}"
 
 
-def _karte(dienst: Dienst, montag: date, breite: int, wer_px: int, klein_px: int) -> str:
-    teile = [f'<section class="dienst" style="width:{breite}px">']
+def _platz(dienst: Dienst, kueche_breite: int) -> int:
+    """Breite, die der Name in seiner Karte hat (ohne Küche die ganze Karte)."""
+    return KARTENBREITE - (kueche_breite if dienst.kueche else 0)
+
+
+def _karte(dienst: Dienst, montag: date, kueche_breite: int, wer_px: int, klein_px: int) -> str:
+    teile = [f'<section class="dienst" style="width:{KARTENBREITE}px">']
     if dienst.kueche:
-        teile.append(f'<div class="kueche" style="font-size:{klein_px}px">{html.escape(dienst.kueche)}</div>')
+        teile.append(
+            f'<div class="kueche" style="width:{kueche_breite}px;font-size:{klein_px}px">'
+            f"{html.escape(dienst.kueche)}</div>"
+        )
     wer = dienst.wer or KEIN_NAME
     teile.append('<div class="inhalt">')
     teile.append(f'<div class="wer" style="font-size:{wer_px}px">{html.escape(wer)}</div>')
@@ -205,13 +213,13 @@ def ueberschrift(dienste: List[Dienst]) -> str:
 def render_dienstseite(dienste: List[Dienst], montag: date, jetzt: datetime) -> str:
     kalenderwoche = montag.isocalendar()[1]
     if dienste:
-        breite, basis, klein_px = _masse(len(dienste))
+        kueche_breite, basis, klein_px = _masse(len(dienste))
+        groessen = [_groesse_wer(d.wer or KEIN_NAME, basis, _platz(d, kueche_breite)) for d in dienste]
         # Namen möglichst gleich groß: die Größe des Namens, der am meisten Verkleinerung braucht, aber nicht
         # unter 60 % der Grundgröße; ein noch längerer Name wird nur in seiner eigenen Karte kleiner.
-        gemeinsam = max(min(_groesse_wer(d.wer or KEIN_NAME, basis, breite) for d in dienste), basis * 60 // 100)
+        gemeinsam = max(min(groessen), basis * 60 // 100)
         karten = "".join(
-            _karte(d, montag, breite, min(gemeinsam, _groesse_wer(d.wer or KEIN_NAME, basis, breite)), klein_px)
-            for d in dienste
+            _karte(d, montag, kueche_breite, min(gemeinsam, g), klein_px) for d, g in zip(dienste, groessen)
         )
         inhalt = f'<div class="ueberschrift">{ueberschrift(dienste)}</div><div class="karten">{karten}</div>'
     else:
@@ -221,7 +229,7 @@ def render_dienstseite(dienste: List[Dienst], montag: date, jetzt: datetime) -> 
         f"Kalenderwoche {kalenderwoche}",
         inhalt,
         f"Zuletzt aktualisiert am {jetzt:%d.%m.%Y} um {jetzt:%H:%M} Uhr",
-        eng=len(dienste) >= 4,
+        eng=len(dienste) >= 3,
     )
 
 
