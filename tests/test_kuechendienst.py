@@ -121,6 +121,8 @@ class Seite(unittest.TestCase):
         ])
         self.assertNotIn("Materialausgabe", seite)
         self.assertIn("Kalenderwoche 49", seite)
+        # Kopfzeile ohne das Wort „Küchendienst“: es steht schon in der Überschrift (Nutzer, 18.12.2026)
+        self.assertIn('<div class="titel">Kalenderwoche 49</div>', seite)
         self.assertIn("30. November – 4. Dezember 2026", seite)
         self.assertIn(dienstseite.MERKMAL, seite)
 

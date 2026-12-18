@@ -472,7 +472,7 @@ dem Kalender (dieselbe ICS, dasselbe Secret, ein Aufruf). Die Kalenderseite blei
 - Woche wie im Kalender (Mo–Fr; am Wochenende die vergangene). Keine Termine: „Diese Woche ist kein
   Küchendienst eingetragen.“
 - Aussehen (18.12.2026 vom Nutzer so gewünscht: seine Kopfzeile und Karten mit seinem eigenen Entwurf
-  kombiniert): Kopfzeile wie die Wetterseiten (Vanguard mit Logo-Zeichen). Links auf Haze die Überschrift
+  kombiniert): Kopfzeile wie die Wetterseiten (Vanguard mit Logo-Zeichen), darin nur Kalenderwoche und Datum, ohne das Wort „Küchendienst“ (steht schon in der Überschrift; Nutzer, 18.12.2026). Links auf Haze die Überschrift
   „Folgendes Team hat diese Woche Küchendienst:“ (bei mehreren Teams „Folgende Teams haben …“) in Vanguard und
   die Karten untereinander, rechts sein Kachelmosaik mit Pixel-Symbolen als Bild (`assets/kuechendienst-mosaik.jpg`,
   910×910, aus seinem Entwurf; als `data:`-URI eingebettet, also kein Abruf, und auch ein übernommener Stand

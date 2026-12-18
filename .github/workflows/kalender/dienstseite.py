@@ -5,7 +5,7 @@ Dienstseite: wer diese Woche Küchendienst hat, als HTML für die TVs (public/ku
 Ziel: Samsung-TV mit Tizen 4.0 (Chromium 56), 1920×1080, kein JavaScript. Deshalb nur Flexbox mit
 margin (kein CSS-Grid, kein `gap`, kein min()/clamp()), feste Pixelmaße, Logo als Inline-SVG.
 
-Gestaltung nach dem Riverty-Styleguide: Kopfzeile in Vanguard mit dem Logo-Zeichen in Haze (wie die
+Gestaltung nach dem Riverty-Styleguide: Kopfzeile in Vanguard mit dem Logo-Zeichen in Haze und der Kalenderwoche (wie die
 Wetterseiten). Darunter links auf Haze die Überschrift „Folgendes Team hat diese Woche Küchendienst:“ in
 Vanguard und je Dienst eine Karte als breite Zeile, die Karten untereinander (links die Küche im
 Vanguard-Feld, rechts groß, wer Dienst hat, und an welchen Tagen), rechts das Kachelmosaik aus dem Entwurf des Nutzers (assets/kuechendienst-mosaik.jpg, 910×910,
@@ -27,7 +27,6 @@ from .dienste import Dienst, tage_text
 
 # Riverty-Farben (wie wetter/farben.py)
 VANGUARD = "#527A42"
-VANGUARD_30 = "#CBD7C6"
 CHARCOAL = "#282828"
 CHARCOAL_70 = "#686868"
 HAZE = "#E7E4E2"
@@ -66,7 +65,6 @@ body {{
 }}
 .kopf .logo {{ display: block; flex: none; margin-right: 36px; }}
 .kopf .titel {{ flex: 1; font-size: 52px; font-weight: 700; }}
-.kopf .titel .zusatz {{ font-weight: 400; color: {VANGUARD_30}; margin-left: 20px; }}
 .kopf .woche {{ text-align: right; font-size: 40px; font-weight: 700; }}
 .flaeche {{ flex: 1; display: flex; }}
 .links {{ flex: 1; display: flex; flex-direction: column; overflow: hidden; }}
@@ -185,7 +183,7 @@ def mosaik() -> str:
     )
 
 
-def _dokument(kopf_rechts: str, zusatz: str, inhalt: str, fuss: str, eng: bool = False) -> str:
+def _dokument(kopf_rechts: str, titel: str, inhalt: str, fuss: str, eng: bool = False) -> str:
     return (
         "<!DOCTYPE html>\n"
         '<html lang="de">\n<head>\n<meta charset="UTF-8">\n'
@@ -195,7 +193,7 @@ def _dokument(kopf_rechts: str, zusatz: str, inhalt: str, fuss: str, eng: bool =
         f"<style>{_CSS}</style>\n</head>\n"
         f"<body {MERKMAL}>\n"
         f'<header class="kopf">{_LOGO}'
-        f'<div class="titel">Küchendienst<span class="zusatz">{zusatz}</span></div>'
+        f'<div class="titel">{titel}</div>'
         f'<div class="woche">{kopf_rechts}</div></header>\n'
         f'<main class="flaeche"><div class="links{" eng" if eng else ""}">{inhalt}'
         f'<footer class="fuss">{fuss}</footer></div>{mosaik()}</main>\n'
