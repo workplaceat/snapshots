@@ -37,7 +37,7 @@ EMBER = "#EF706B"
 MOSAIK_BREITE = 780
 _SPALTE_LINKS = ((EMBER, HAZE, "tasse"), (HAZE_50, VANGUARD, "spruehflasche"), (CHARCOAL, HAZE, "kuehlschrank"))
 _SPALTE_MITTE = (VANGUARD, HAZE, "geschirrspueler")
-_SPALTE_RECHTS = ((CHARCOAL, HAZE, "mistkuebel"), (HAZE_50, VANGUARD, "apfel"), (EMBER, HAZE, "besteck"))
+_SPALTE_RECHTS = ((CHARCOAL, HAZE, "mistkuebel"), (HAZE_50, VANGUARD, "apfel"), (EMBER, HAZE, "kuechenrolle"))
 # Funkeln um den Geschirrspüler: (links, oben, Größe) in Pixeln innerhalb der mittleren Spalte
 _FUNKELN = ((105, 115, 150), (20, 170, 150), (115, 665, 150), (20, 735, 150))
 
