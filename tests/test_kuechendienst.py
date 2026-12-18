@@ -204,6 +204,22 @@ class Seite(unittest.TestCase):
         breiten = re.findall(r'<section class="dienst" style="width:(\d+)px">', seite)
         self.assertEqual(breiten, [str(dienstseite.KARTENBREITE)] * 2)
 
+    def test_aufteilung_wie_ourriverty(self):
+        # Vorlage des Nutzers (18.12.2026): schmaler grüner Streifen oben, grüne Fußleiste unten mit Logo,
+        # Kalenderwoche und Datum; keine Kopfzeile mehr. Die beiden grünen Leisten bleiben so.
+        seite, _ = seite_erzeugen(ics(GANZE_WOCHE.format(n=1, titel="Küchendienst Falco- PMI + PIM")))
+        self.assertRegex(seite, r"\.streifen \{[^}]*height: 9px;[^}]*background: #527A42")
+        self.assertRegex(seite, r"\.leiste \{[^}]*height: 65px;[^}]*background: #527A42")
+        self.assertNotIn('class="kopf"', seite)
+        leiste = re.search(r'<footer class="leiste">(.*?)</footer>', seite, re.S).group(1)
+        self.assertIn('<svg class="logo" width="24" height="24"', leiste)
+        self.assertIn("Kalenderwoche 49", leiste)
+        self.assertIn("30. November – 4. Dezember 2026", leiste)
+        # Reihenfolge: Streifen, Fläche (grau links, weiß rechts mit Mosaik), Fußleiste
+        self.assertLess(seite.index('class="streifen"'), seite.index('class="flaeche"'))
+        self.assertLess(seite.index('class="flaeche"'), seite.index('class="leiste"'))
+        self.assertLess(seite.index('class="rechts"'), seite.index('class="mosaik"'))
+
     def test_tv_tauglich(self):
         seite, _ = seite_erzeugen(ics(GANZE_WOCHE.format(n=1, titel="Küchendienst Küche Nord- Team A")))
         self.assertNotIn("<script", seite.lower())
@@ -238,7 +254,7 @@ class Mosaik(unittest.TestCase):
     def test_bild_eingebettet(self):
         # Das Mosaik steckt als data:-URI in der Seite: kein Abruf, und auch ein übernommener Stand ist vollständig
         seite, _ = seite_erzeugen(ics(GANZE_WOCHE.format(n=1, titel="Küchendienst Küche Nord- Team A")))
-        treffer = re.search(r'<img class="mosaik" width="910" height="910" alt="" src="data:image/jpeg;base64,([^"]+)">', seite)
+        treffer = re.search(r'<img class="mosaik" width="920" height="920" alt="" src="data:image/jpeg;base64,([^"]+)">', seite)
         self.assertIsNotNone(treffer)
         self.assertEqual(base64.b64decode(treffer.group(1)), dienstseite.MOSAIK_DATEI.read_bytes())
 
