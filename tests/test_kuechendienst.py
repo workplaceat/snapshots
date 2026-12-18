@@ -56,8 +56,9 @@ def karten(seite: str) -> list[tuple[str, str, str]]:
     for block in seite.split('<section class="dienst"')[1:]:
         kueche = re.search(r'class="kueche"[^>]*>([^<]*)<', block)
         wer = re.search(r'class="wer"[^>]*>([^<]*)<', block).group(1)
-        tage = re.search(r'class="tage"[^>]*>([^<]*)<', block).group(1)
-        ergebnis.append((html.unescape(kueche.group(1)) if kueche else "", html.unescape(wer), html.unescape(tage)))
+        tage = re.search(r'class="tage"[^>]*>([^<]*)<', block)   # fehlt bei der ganzen Woche
+        ergebnis.append((html.unescape(kueche.group(1)) if kueche else "", html.unescape(wer),
+                         html.unescape(tage.group(1)) if tage else ""))
     return ergebnis
 
 
@@ -116,10 +117,13 @@ class Seite(unittest.TestCase):
             """,
         ))
         self.assertEqual(karten(seite), [
-            ("Küche Nord", "Team A + Team B", "Montag bis Freitag"),
-            ("Küche Süd", "Einkauf", "Montag bis Freitag"),
+            ("Küche Nord", "Team A + Team B", ""),
+            ("Küche Süd", "Einkauf", ""),
         ])
         self.assertNotIn("Materialausgabe", seite)
+        # Die ganze Woche ist der Normalfall: keine Tage auf der Karte (Nutzer, 18.12.2026)
+        self.assertNotIn("Montag bis Freitag", seite)
+        self.assertNotIn('class="tage"', seite)
         self.assertIn("Kalenderwoche 49", seite)
         # Kopfzeile ohne das Wort „Küchendienst“: es steht schon in der Überschrift (Nutzer, 18.12.2026)
         self.assertIn('<div class="titel">Kalenderwoche 49</div>', seite)
@@ -171,7 +175,7 @@ class Seite(unittest.TestCase):
 
     def test_titel_wird_maskiert(self):
         seite, _ = seite_erzeugen(ics(GANZE_WOCHE.format(n=1, titel="Küchendienst <b>Nord</b>- A & B")))
-        self.assertEqual(karten(seite), [("<b>Nord</b>", "A & B", "Montag bis Freitag")])
+        self.assertEqual(karten(seite), [("<b>Nord</b>", "A & B", "")])
         self.assertNotIn("<b>", seite)
         self.assertNotIn("&amp;amp;", seite)
 

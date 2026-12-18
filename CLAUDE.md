@@ -467,8 +467,9 @@ dem Kalender (dieselbe ICS, dasselbe Secret, ein Aufruf). Die Kalenderseite blei
 - Titelform im Kalender: „Küchendienst <Küche>- <Wer>“. Getrennt wird am ersten Bindestrich (oder
   Gedankenstrich) mit Leerzeichen auf mindestens einer Seite, damit „E-Commerce“ ganz bleibt. Ohne Trenner
   steht alles nach „Küchendienst“ als „Wer“ da, ohne Küche (`dienste.titel_zerlegen()`).
-- Je (Küche, Wer) eine Karte mit den Tagen („Montag bis Freitag“, „Montag, Mittwoch“); gleiche Einträge an
-  mehreren Tagen werden zusammengefasst. Wechselt der Dienst in der Woche, stehen zwei Karten da.
+- Je (Küche, Wer) eine Karte; gleiche Einträge an mehreren Tagen werden zusammengefasst. Die Tage stehen nur
+  dann auf der Karte, wenn es nicht die ganze Woche ist („Montag bis Mittwoch“, „Montag, Mittwoch“): Mo–Fr ist
+  der Normalfall, das wissen die Teams (Nutzer, 18.12.2026). Wechselt der Dienst in der Woche, stehen zwei Karten da.
 - Woche wie im Kalender (Mo–Fr; am Wochenende die vergangene). Keine Termine: „Diese Woche ist kein
   Küchendienst eingetragen.“
 - Aussehen (18.12.2026 vom Nutzer so gewünscht: seine Kopfzeile und Karten mit seinem eigenen Entwurf
@@ -477,7 +478,7 @@ dem Kalender (dieselbe ICS, dasselbe Secret, ein Aufruf). Die Kalenderseite blei
   die Karten untereinander, rechts sein Kachelmosaik mit Pixel-Symbolen als Bild (`assets/kuechendienst-mosaik.jpg`,
   910×910, aus seinem Entwurf; als `data:`-URI eingebettet, also kein Abruf, und auch ein übernommener Stand
   ist vollständig). Selbst gezeichnete SVG-Symbole gab es kurz; Michael wollte sein Bild, weil es besser
-  erkennbar ist. Jede Karte ist eine breite Zeile: links die Küche im Vanguard-Feld, rechts wer und welche Tage.
+  erkennbar ist. Jede Karte ist eine breite Zeile: links die Küche im Vanguard-Feld, rechts wer (und welche Tage, siehe oben).
   Untereinander, weil es immer zwei Küchen gibt und die Teams wöchentlich wechseln (Nutzer, 18.12.2026); vorher
   standen die Karten nebeneinander. Farben in `dienstseite.py`. Schriftgröße und Abstände
   richten sich nach der Zahl der Karten und der Länge der Namen (`_groesse_wer()`: das längste Wort bricht nie

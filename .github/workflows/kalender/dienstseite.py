@@ -159,6 +159,11 @@ def _platz(dienst: Dienst, kueche_breite: int) -> int:
     return KARTENBREITE - (kueche_breite if dienst.kueche else 0)
 
 
+def ganze_woche(dienst: Dienst) -> bool:
+    """Dienst an allen fünf Werktagen der Woche."""
+    return {tag.weekday() for tag in dienst.tage} >= set(range(5))
+
+
 def _karte(dienst: Dienst, montag: date, kueche_breite: int, wer_px: int, klein_px: int) -> str:
     teile = [f'<section class="dienst" style="width:{KARTENBREITE}px">']
     if dienst.kueche:
@@ -169,7 +174,9 @@ def _karte(dienst: Dienst, montag: date, kueche_breite: int, wer_px: int, klein_
     wer = dienst.wer or KEIN_NAME
     teile.append('<div class="inhalt">')
     teile.append(f'<div class="wer" style="font-size:{wer_px}px">{html.escape(wer)}</div>')
-    teile.append(f'<div class="tage" style="font-size:{klein_px}px">{html.escape(tage_text(dienst.tage, montag))}</div>')
+    if not ganze_woche(dienst):
+        # Die ganze Woche ist der Normalfall, das wissen die Teams (Nutzer, 18.12.2026): Tage nur bei einem Wechsel
+        teile.append(f'<div class="tage" style="font-size:{klein_px}px">{html.escape(tage_text(dienst.tage, montag))}</div>')
     teile.append("</div></section>")
     return "".join(teile)
 
