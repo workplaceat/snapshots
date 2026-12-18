@@ -5,14 +5,14 @@ Dienstseite: wer diese Woche Küchendienst hat, als HTML für die TVs (public/ku
 Ziel: Samsung-TV mit Tizen 4.0 (Chromium 56), 1920×1080, kein JavaScript. Deshalb nur Flexbox mit
 margin (kein CSS-Grid, kein `gap`, kein min()/clamp()), feste Pixelmaße, Logo als Inline-SVG.
 
-Gestaltung nach dem Riverty-Styleguide: Kopfzeile in Vanguard mit dem Logo-Zeichen in Haze und der Kalenderwoche (wie die
-Wetterseiten). Darunter links auf Haze die Überschrift „Folgendes Team hat diese Woche Küchendienst:“ in
-Vanguard und je Dienst eine Karte als breite Zeile, die Karten untereinander (links die Küche im
-Vanguard-Feld, rechts groß, wer Dienst hat, und an welchen Tagen), rechts das Kachelmosaik aus dem Entwurf des Nutzers (assets/kuechendienst-mosaik.jpg, 910×910,
-als data:-URI eingebettet: kein Abruf, und die Seite bleibt eine einzige Datei, auch wenn der Workflow den
-veröffentlichten Stand übernimmt). So vom Nutzer gewünscht (18.12.2026): eigene Kopfzeile und Karten mit
-seinem Entwurf kombiniert, und statt nachgezeichneter Symbole sein Bild. Die Schriftgröße richtet sich nach der Zahl der Karten und der Länge des Namens, damit auch
-lange Teamnamen ins Bild passen.
+Gestaltung wie die OurRiverty-Seiten (Vorlage des Nutzers, 18.12.2026): oben ein schmaler Streifen in Vanguard,
+unten eine Fußleiste in Vanguard mit dem Logo-Zeichen, der Kalenderwoche und dem Datum. Links auf Grau die
+Überschrift „Folgendes Team hat diese Woche Küchendienst:“ in Vanguard und je Dienst eine Karte als breite
+Zeile, die Karten untereinander (links die Küche im Vanguard-Feld, rechts groß, wer Dienst hat, und nur bei
+einem Wechsel in der Woche die Tage). Rechts auf Weiß das Kachelmosaik aus dem Entwurf des Nutzers
+(assets/kuechendienst-mosaik.jpg, als data:-URI eingebettet: kein Abruf, und die Seite bleibt eine einzige
+Datei, auch wenn der Workflow den veröffentlichten Stand übernimmt). Die Schriftgröße richtet sich nach der
+Zahl der Karten und der Länge des Namens, damit auch lange Teamnamen ins Bild passen.
 """
 
 from __future__ import annotations
@@ -30,11 +30,17 @@ VANGUARD = "#527A42"
 CHARCOAL = "#282828"
 CHARCOAL_70 = "#686868"
 HAZE = "#E7E4E2"
-HAZE_50 = "#F3F1F0"
+GRAU = "#F3F3F4"      # Fläche links, wie auf den OurRiverty-Seiten
+WEISS = "#FFFFFF"     # Fläche rechts und Karten
 
-# Mosaik rechts: Bild aus dem Entwurf des Nutzers, quadratisch in der Höhe unter der Kopfzeile
+# Aufteilung wie auf den OurRiverty-Seiten (aus der Vorlage des Nutzers gemessen)
+STREIFEN = 9          # Streifen oben
+LEISTE = 65           # Fußleiste unten
+LINKS_BREITE = 920    # grau; rechts bleiben 1000 px, damit das Mosaik ringsum gleich viel Rand hat
+
+# Mosaik rechts: Bild aus dem Entwurf des Nutzers, mittig auf der weißen Fläche (1000×1006), ringsum gut 40 px Rand
 MOSAIK_DATEI = Path(__file__).resolve().parents[3] / "assets" / "kuechendienst-mosaik.jpg"
-MOSAIK_GROESSE = 910   # 1080 minus Kopfzeile (170)
+MOSAIK_GROESSE = 920
 
 # Erkennungsmerkmal einer gültigen Seite: Der Workflow übernimmt den veröffentlichten Stand nur damit.
 MERKMAL = 'class="kuechendienst"'
@@ -44,9 +50,9 @@ KEIN_NAME = "nicht eingetragen"
 MONATE = ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September",
           "Oktober", "November", "Dezember")
 
-# Logo-Zeichen (das „r“ aus zwei Balken) wie auf den Wetterseiten
+# Logo-Zeichen (das „r“ aus zwei Balken) in der Fußleiste, so groß wie auf den OurRiverty-Seiten
 _LOGO = (
-    '<svg class="logo" width="64" height="64" viewBox="0 0 170 170" aria-hidden="true">'
+    '<svg class="logo" width="24" height="24" viewBox="0 0 170 170" aria-hidden="true">'
     f'<path d="M39 39H0V170H39ZM39 0V39H170V0Z" fill="{HAZE}"/></svg>'
 )
 
@@ -55,30 +61,28 @@ _CSS = f"""
 html, body {{ margin: 0; padding: 0; }}
 body {{
   width: 1920px; height: 1080px; overflow: hidden;
-  background: {HAZE}; color: {CHARCOAL};
+  background: {WEISS}; color: {CHARCOAL};
   font-family: Roboto, "Samsung One", SamsungOne, "Tizen Sans", "Helvetica Neue", Arial, sans-serif;
   display: flex; flex-direction: column;
 }}
-.kopf {{
-  height: 170px; flex: none; display: flex; align-items: center; padding: 0 48px;
-  background: {VANGUARD}; color: {HAZE};
-}}
-.kopf .logo {{ display: block; flex: none; margin-right: 36px; }}
-.kopf .titel {{ flex: 1; font-size: 52px; font-weight: 700; }}
-.kopf .woche {{ text-align: right; font-size: 40px; font-weight: 700; }}
+.streifen {{ height: {STREIFEN}px; flex: none; background: {VANGUARD}; }}
 .flaeche {{ flex: 1; display: flex; }}
-.links {{ flex: 1; display: flex; flex-direction: column; overflow: hidden; }}
+.links {{
+  width: {LINKS_BREITE}px; flex: none; display: flex; flex-direction: column; overflow: hidden;
+  background: {GRAU};
+}}
+.rechts {{ flex: 1; display: flex; align-items: center; justify-content: center; background: {WEISS}; }}
 .ueberschrift {{
-  flex: none; padding: 56px 64px 0; text-align: center; color: {VANGUARD};
-  font-size: 62px; font-weight: 700; line-height: 1.12;
+  flex: none; padding: 64px 32px 0; text-align: center; color: {VANGUARD};
+  font-size: 60px; font-weight: 700; line-height: 1.12;
 }}
 .karten {{
   flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  padding: 16px 44px;
+  padding: 16px 60px;
 }}
 .mosaik {{ width: {MOSAIK_GROESSE}px; height: {MOSAIK_GROESSE}px; flex: none; display: block; }}
 .dienst {{
-  flex: none; margin: 20px 0; background: {HAZE_50}; border-radius: 12px; overflow: hidden;
+  flex: none; margin: 20px 0; background: {WEISS}; border-radius: 12px; overflow: hidden;
   box-shadow: 0 10px 30px rgba(40,40,40,.10);
   display: flex; flex-direction: row;
 }}
@@ -95,27 +99,34 @@ body {{
 .eng .inhalt {{ padding: 14px 24px; }}
 .eng .tage {{ margin-top: 6px; }}
 .leer {{ font-size: 52px; color: {CHARCOAL_70}; text-align: center; padding: 0 40px; }}
-.fuss {{
+.stand {{
   height: 40px; flex: none; padding: 0 32px; font-size: 18px; color: {CHARCOAL_70};
   display: flex; align-items: center; justify-content: flex-start;
 }}
+.leiste {{
+  height: {LEISTE}px; flex: none; display: flex; align-items: center; padding: 0 48px 0 51px;
+  background: {VANGUARD}; color: {HAZE}; font-size: 28px; font-weight: 700;
+}}
+.leiste .logo {{ display: block; flex: none; margin-right: 28px; }}
+.leiste .titel {{ flex: 1; }}
+.leiste .woche {{ text-align: right; }}
 """
 
 
 # Karten stehen untereinander (es gibt immer zwei Küchen, Wunsch des Nutzers 18.12.2026): je Karte eine
 # breite Zeile, links die Küche im Vanguard-Feld, rechts wer Dienst hat und an welchen Tagen.
-KARTENBREITE = 880   # links 1010 px minus Rand
+KARTENBREITE = 800   # links 920 px minus Rand
 
 
 def _masse(anzahl: int) -> tuple[int, int, int]:
     """(Breite des Küchenfelds, Schriftgröße Wer, Schriftgröße Küche/Tage) je nach Zahl der Karten."""
     if anzahl <= 2:
-        return 300, 96 if anzahl == 1 else 84, 44
+        return 280, 96 if anzahl == 1 else 84, 44
     if anzahl == 3:
-        return 280, 56, 30
+        return 260, 56, 30
     if anzahl == 4:
-        return 260, 52, 28
-    return 260, 44, 26
+        return 240, 52, 28
+    return 240, 44, 26
 
 
 # Platz für den Namen in einer Karte (Breite minus Innenabstand) und die geschätzte Breite eines Zeichens
@@ -190,7 +201,7 @@ def mosaik() -> str:
     )
 
 
-def _dokument(kopf_rechts: str, titel: str, inhalt: str, fuss: str, eng: bool = False) -> str:
+def _dokument(leiste_rechts: str, titel: str, inhalt: str, fuss: str, eng: bool = False) -> str:
     return (
         "<!DOCTYPE html>\n"
         '<html lang="de">\n<head>\n<meta charset="UTF-8">\n'
@@ -199,11 +210,12 @@ def _dokument(kopf_rechts: str, titel: str, inhalt: str, fuss: str, eng: bool = 
         "<title>Küchendienst</title>\n"
         f"<style>{_CSS}</style>\n</head>\n"
         f"<body {MERKMAL}>\n"
-        f'<header class="kopf">{_LOGO}'
-        f'<div class="titel">{titel}</div>'
-        f'<div class="woche">{kopf_rechts}</div></header>\n'
+        '<div class="streifen"></div>\n'
         f'<main class="flaeche"><div class="links{" eng" if eng else ""}">{inhalt}'
-        f'<footer class="fuss">{fuss}</footer></div>{mosaik()}</main>\n'
+        f'<div class="stand">{fuss}</div></div><div class="rechts">{mosaik()}</div></main>\n'
+        f'<footer class="leiste">{_LOGO}'
+        f'<div class="titel">{titel}</div>'
+        f'<div class="woche">{leiste_rechts}</div></footer>\n'
         "</body>\n</html>\n"
     )
 

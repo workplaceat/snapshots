@@ -472,18 +472,20 @@ dem Kalender (dieselbe ICS, dasselbe Secret, ein Aufruf). Die Kalenderseite blei
   der Normalfall, das wissen die Teams (Nutzer, 18.12.2026). Wechselt der Dienst in der Woche, stehen zwei Karten da.
 - Woche wie im Kalender (Mo–Fr; am Wochenende die vergangene). Keine Termine: „Diese Woche ist kein
   Küchendienst eingetragen.“
-- Aussehen (18.12.2026 vom Nutzer so gewünscht: seine Kopfzeile und Karten mit seinem eigenen Entwurf
-  kombiniert): Kopfzeile wie die Wetterseiten (Vanguard mit Logo-Zeichen), darin nur Kalenderwoche und Datum, ohne das Wort „Küchendienst“ (steht schon in der Überschrift; Nutzer, 18.12.2026). Links auf Haze die Überschrift
-  „Folgendes Team hat diese Woche Küchendienst:“ (bei mehreren Teams „Folgende Teams haben …“) in Vanguard und
-  die Karten untereinander, rechts sein Kachelmosaik mit Pixel-Symbolen als Bild (`assets/kuechendienst-mosaik.jpg`,
-  910×910, aus seinem Entwurf; als `data:`-URI eingebettet, also kein Abruf, und auch ein übernommener Stand
-  ist vollständig). Selbst gezeichnete SVG-Symbole gab es kurz; Michael wollte sein Bild, weil es besser
-  erkennbar ist. Jede Karte ist eine breite Zeile: links die Küche im Vanguard-Feld, rechts wer (und welche Tage, siehe oben).
-  Untereinander, weil es immer zwei Küchen gibt und die Teams wöchentlich wechseln (Nutzer, 18.12.2026); vorher
-  standen die Karten nebeneinander. Farben in `dienstseite.py`. Schriftgröße und Abstände
-  richten sich nach der Zahl der Karten und der Länge der Namen (`_groesse_wer()`: das längste Wort bricht nie
-  um; alle Namen möglichst gleich groß). Für Chromium 56: kein JavaScript, nur Flexbox mit
-  `margin`, kein `gap`/Grid/`min()`/`clamp()` (prüft `test_tv_tauglich`).
+- Aussehen (18.12.2026 vom Nutzer so gewünscht, nach seiner Vorlage der OurRiverty-Seiten): oben ein grüner
+  Streifen (9 px, Vanguard), unten eine grüne Fußleiste (65 px) mit Logo-Zeichen (24 px), Kalenderwoche und
+  Datum; keine Kopfzeile. Die beiden grünen Leisten bleiben so (Nutzer); die Aufteilung grau/weiß darf sich
+  ändern. Links auf Grau (#F3F3F4) die Überschrift „Folgendes Team hat diese Woche Küchendienst:“ (bei mehreren
+  Teams „Folgende Teams haben …“) in Vanguard und die Karten untereinander, rechts auf Weiß sein Kachelmosaik mit
+  Pixel-Symbolen als Bild (`assets/kuechendienst-mosaik.jpg`, 920×920, aus seinem Entwurf; als `data:`-URI
+  eingebettet, also kein Abruf, und auch ein übernommener Stand ist vollständig). Grau 920 px breit, damit das
+  Mosaik ringsum gleich viel weißen Rand hat. Selbst gezeichnete SVG-Symbole gab es kurz; Michael wollte sein
+  Bild, weil es besser erkennbar ist. Jede Karte ist eine breite Zeile: links die Küche im Vanguard-Feld, rechts
+  wer (und welche Tage, siehe oben). Untereinander, weil es immer zwei Küchen gibt und die Teams wöchentlich
+  wechseln. Farben und Maße in `dienstseite.py`. Schriftgröße und Abstände richten sich nach der Zahl der Karten
+  und der Länge der Namen (`_groesse_wer()`: das längste Wort bricht nie um; alle Namen möglichst gleich groß).
+  Für Chromium 56: kein JavaScript, nur Flexbox mit `margin`, kein `gap`/Grid/`min()`/`clamp()` (prüft
+  `test_tv_tauglich`).
 - Styleguide-Schrift (GT Ultra) gibt es auf dem TV nicht; wie bei den Wetterseiten die Systemschrift.
 - Fehlerverhalten (`kalender_schritt.sh`): Lässt sich der Kalender nicht erstellen, wird wie beim Kalender der
   veröffentlichte Stand übernommen (Merkmal `class="kuechendienst"`); beim echten Erstlauf (404) ein
