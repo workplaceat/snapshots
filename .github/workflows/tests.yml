@@ -38,7 +38,7 @@ jobs:
         run: |
           set -o pipefail
           python -m unittest discover -s tests -v 2>&1 | tee "${RUNNER_TEMP}/tests.log"
-          # Ein übersprungener Test heißt hier: Dem Runner fehlt eine Voraussetzung (Chrome, bash, curl, file, cmp).
+          # Ein übersprungener Test heißt hier: Dem Runner fehlt eine Voraussetzung (Chrome, bash, curl, file).
           if grep -Eq '^(OK|FAILED) \(.*skipped=' "${RUNNER_TEMP}/tests.log"; then
             echo "::error::Tests wurden übersprungen – auf dem Runner fehlt eine Voraussetzung."
             exit 1

@@ -8,8 +8,8 @@ Erzeugt statische Seiten auf GitHub Pages, die per **EasySignage auf einem Samsu
 angezeigt werden:
 
 - 4 Snapshot-Seiten (`public/<ID>/`): Bild einer geheimen Quellseite, Vollbild. Das Bild rendert der Workflow
-  selbst (Chrome auf dem Runner); der frühere Screenshot-Dienst springt nur noch ein, wenn das scheitert,
-  siehe „Snapshots selbst rendern“
+  selbst (Chrome auf dem Runner), siehe „Snapshots selbst rendern“. Scheitert das, bleibt das veröffentlichte
+  Bild; den früheren Screenshot-Dienst gibt es seit 18.12.2026 nicht mehr
 - Wochenkalender Mo–Fr (`public/calendar/`) aus einer ICS-Quelle
 - Startseite mit Links (`public/index.html`)
 
@@ -40,7 +40,7 @@ nichts ändern („Aussehen nicht ändern“).
 - `.github/workflows/snapshot/` – das Render-Skript, ein Modul je Aufgabe (siehe „Aufbau“ unter „Snapshots
   selbst rendern“)
 - `.github/workflows/safe_fetch.sh` – aktualisiert eine Snapshot-Seite (`public/<ID>/image.png` und
-  `index.html`): selbst gerendertes Bild, sonst Screenshot-Dienst, sonst das veröffentlichte Bild
+  `index.html`): selbst gerendertes Bild, sonst bleibt das veröffentlichte Bild
 - `.github/workflows/erstelle_kalender.py` – Einstieg ICS → HTML (`public/calendar/index.html`); die Arbeit steckt
   im Paket `.github/workflows/kalender/` (`filter`, `zeit`, `quelle`, `sammler`, `seite`, `ablauf`)
 - `.github/workflows/repo-keepalive.yml` – wöchentlich; leerer Commit, wenn `main` ≥ 45 Tage still ist
@@ -70,18 +70,14 @@ Secrets:
 - `SNAPSHOT_URL_470`, `SNAPSHOT_URL_166`, `SNAPSHOT_URL_287` – Adressen der Quellseiten (seit 03.12.2026),
   `SNAPSHOT_URL_715` für die vierte Seite (seit 16.12.2026). Der Name endet auf die ersten drei Ziffern der
   Seiten-ID; die dürfen sich unter den Seiten nicht wiederholen (Test)
-- `PHANTOMJS_URL_470`, `PHANTOMJS_URL_166`, `PHANTOMJS_URL_287` – Abruf-Adressen des Screenshot-Dienstes
-  (bleiben dauerhaft: Ersatz, wenn das eigene Rendern scheitert). Die vierte Seite 715-733-686 hat **keinen**
-  Dienst (Entscheidung des Nutzers, siehe „Fachliche Entscheidungen“): Ihr Schritt ruft `safe_fetch.sh` mit leerem
-  zweiten Argument auf, sie steht in `OHNE_DIENST` (`tests/hilfen.py`)
 - `ICS_CALENDAR_URL` – ICS-Quelle des Kalenders
 
 Jedes Secret steht im Workflow nur an dem Schritt, der es braucht (`env:` am Schritt, nie am Job). Kein anderer
-Workflow als `snapshots.yml` nennt überhaupt ein Secret. Beides prüfen Tests.
+Workflow als `snapshots.yml` nennt überhaupt ein Secret. Beides prüfen Tests, ebenso, dass im Workflow genau diese
+Secrets stehen. Die früheren `PHANTOMJS_URL_*` des Screenshot-Dienstes nennt seit 18.12.2026 nichts mehr.
 
 **Weitere Snapshot-Seite ergänzen** (so am 16.12.2026 für die vierte): Der Nutzer legt `SNAPSHOT_URL_<ersten
-drei Ziffern>` an (die Adresse bekommt Claude nie zu sehen), dazu wenn gewünscht `PHANTOMJS_URL_<…>` (sonst die
-Seite in `OHNE_DIENST` eintragen und `safe_fetch.sh` mit leerem zweiten Argument aufrufen). Vor dem Merge die
+drei Ziffern>` an (die Adresse bekommt Claude nie zu sehen). Vor dem Merge die
 echte Seite einmal in einem Probelauf rendern (siehe „Geheimhaltung“), denn die Prüfungen erwarten den Aufbau
 der bisherigen Seiten (`article h1`). Im
 Workflow: Secret und Paar `<ID>=SNAPSHOT_URL_<…>` am Render-Schritt R4, Ordner in Schritt 4, ein eigener
@@ -103,13 +99,12 @@ Schrittnummern in `tests/test_workflow.py` anpassen; die Tests prüfen dann jede
   Beitrags: Er verlinkt auf denselben Rechner wie die Quellseiten, der Rechnername lässt sich also aus dem
   veröffentlichten Bild ablesen (schon vor dem Umbau so; vom Nutzer am 03.12.2026 akzeptiert, weil die
   QR-Codes nur mit Anmeldung funktionieren).
-- **Der Screenshot-Dienst bleibt dauerhaft als Ersatz**, wenn das eigene Rendern scheitert („Dauerhaft soll
-  der bisherige Dienst nur für einen Ausfall dienen“, 03.12.2026). Nur in der Probezeit wird er zusätzlich
-  bei jedem Lauf zum Vergleich abgerufen (ebenfalls so entschieden); veröffentlicht wird sein Bild dabei nie.
-  Das gilt für die drei ursprünglichen Seiten. Die vierte (715-733-686, seit 16.12.2026) bekommt keinen Dienst:
-  „Eine PHANTOMJS_URL_715 werde ich nicht anlegen. Der eigene Screenshot-Dienst läuft (bis jetzt) sehr gut.“
-  Scheitert ihr Rendern, bleibt ihr veröffentlichtes Bild stehen (beim allerersten Lauf ein schwarzer
-  Platzhalter), und in der Probezeit wird sie nicht verglichen.
+- **Kein Screenshot-Dienst mehr** (18.12.2026: „PHANTOMJS kann komplett entfernt werden. Ich bin mit unserem
+  Dienst extrem zufrieden!“). Der frühere Dienst ist samt Ersatzweg und Bildvergleich entfernt. Scheitert das
+  eigene Rendern, bleibt das veröffentlichte Bild stehen (beim allerersten Lauf ein schwarzer Platzhalter).
+  Die Abweichungen im Bildvergleich der Probezeit (03.–18.12.2026; ab 09.12. bei 287, später bei 470) erklärt
+  der Nutzer mit Animationen auf den Seiten; kein Handlungsbedarf. Vorher galt: Dienst dauerhaft als Ersatz
+  (03.12.2026), für die vierte Seite 715-733-686 schon keiner mehr (16.12.2026).
 - **Modularer Aufbau, kein Monolith** (03.12.2026): Das Render-Skript ist ein Paket mit einem Modul je
   Aufgabe, `safe_fetch.sh` eine eigene Datei mit einer Funktion je Schritt. Neues kommt in das Modul, zu dessen
   Aufgabe es gehört, oder in ein neues; nichts wandert zurück in den Workflow oder in eine einzige große Datei.
@@ -144,8 +139,8 @@ Schrittnummern in `tests/test_workflow.py` anpassen; die Tests prüfen dann jede
 - Paketversionen sind in `requirements.txt` fest (`requests`, `icalendar`, `python-dateutil`, `playwright` und
   dessen einzige Abhängigkeit `greenlet`); Python 3.11. Nur von Hand aktualisieren, danach Tests laufen lassen.
   Playwright installiert nur der Job `rendern` (Schritt R3), der Build-Job nur die übrigen Pakete (Schritt 3).
-  Lässt sich Playwright einmal nicht installieren, gibt es eine `::warning::`, und die Snapshots kommen über
-  den Dienst; der Kalender ist davon nie betroffen.
+  Lässt sich Playwright einmal nicht installieren, gibt es eine `::warning::`, und die veröffentlichten
+  Snapshots bleiben; der Kalender ist davon nie betroffen.
 - Actions sind per Commit-SHA gepinnt (Kommentar `# v4` usw. dahinter); Dependabot schlägt Updates vor.
 - Aufbau Kalender-Skript (Paket `kalender/`, ein Modul je Aufgabe wie bei Snapshots und Wetter):
   `quelle.lade_ics()` → `quelle.parse_ics()` → `sammler.WochenSammler(...).sammeln()` → `seite.render_html()`,
@@ -154,8 +149,8 @@ Schrittnummern in `tests/test_workflow.py` anpassen; die Tests prüfen dann jede
 - Fehlerverhalten: Kalender nicht erstellbar → veröffentlichter Stand wird übernommen (nur wenn er die
   Kalenderstruktur `class="grid"` enthält). Ist auch der nicht abrufbar, bricht der Lauf **bewusst** ab: Ein
   Deploy ohne Kalender würde die Kalenderseite durch einen 404 ersetzen; so bleibt die zuletzt
-  veröffentlichte Seite komplett online. Snapshot weder selbst renderbar noch über den Dienst ladbar
-  → altes Bild bleibt (`::warning::`). Pages-Deploy wird bei Fehler nach 60 s einmal wiederholt.
+  veröffentlichte Seite komplett online. Snapshot nicht selbst renderbar
+  → altes Bild bleibt (Warnung des Render-Skripts). Pages-Deploy wird bei Fehler nach 60 s einmal wiederholt.
 - Snapshot-Platzhalter (schwarzes 1×1-PNG) nur beim echten Erstlauf, also wenn das veröffentlichte Bild
   HTTP 404 liefert. Ist es aus anderem Grund nicht abrufbar (Netzwerk, 5xx, Übertragung zweimal abgebrochen)
   und gibt es auch kein neues Bild, bricht der Lauf ab (`::error::`), damit kein gutes Bild durch den
@@ -169,21 +164,19 @@ Schrittnummern in `tests/test_workflow.py` anpassen; die Tests prüfen dann jede
 
 ## Snapshots selbst rendern (seit Dezember 2026)
 
-Früher lieferte ein externer Screenshot-Dienst die Bilder. Jetzt öffnet Schritt R4 im Job `rendern` von
-`snapshots.yml` die Quellseiten im vorinstallierten Chrome des Runners (`erstelle_snapshot.py`) und legt die
-Bilder unter `${RUNNER_TEMP}/snapshots/<ID>.png` ab. Schritt R5 gibt nur diese PNGs als Artefakt
+Früher lieferte ein externer Screenshot-Dienst die Bilder (seit 18.12.2026 ganz entfernt). Jetzt öffnet
+Schritt R4 im Job `rendern` von `snapshots.yml` die Quellseiten im vorinstallierten Chrome des Runners
+(`erstelle_snapshot.py`) und legt die Bilder unter `${RUNNER_TEMP}/snapshots/<ID>.png` ab. Schritt R5 gibt nur diese PNGs als Artefakt
 `snapshots-bilder` weiter (1 Tag Aufbewahrung; im Fehlerfall gibt es keine Datei). Der Job `build-and-publish`
 lädt es in Schritt 6 an dieselbe Stelle, `safe_fetch.sh` (Schritte 7–10, ein Aufruf je Seite) bekommt den Pfad als
-5. Argument. Reihenfolge je Seite:
+4. Argument. Reihenfolge je Seite:
 
 1. das selbst gerenderte Bild (wenn die Datei da ist, ein PNG ≥ 20 KB ist und vollständig ankam, siehe unten),
-2. sonst der Screenshot-Dienst (bleibt dafür dauerhaft bestehen, siehe „Fachliche Entscheidungen“; nicht für
-   715-733-686),
-3. sonst bleibt das veröffentlichte Bild.
+2. sonst bleibt das veröffentlichte Bild (beim echten Erstlauf ein schwarzer Platzhalter).
 
 Der Render-Schritt lässt den Lauf nie scheitern (`timeout 300`, am Ende `exit 0`). Der Build-Job läuft auch,
 wenn der Render-Job scheitert (`needs: rendern`, `if: ${{ !cancelled() }}`), und Schritt 6 darf scheitern
-(`continue-on-error`): Kalender und Deploy laufen immer weiter, fehlende Bilder kommen vom Dienst. Scheitert
+(`continue-on-error`): Kalender und Deploy laufen immer weiter, für fehlende Bilder bleibt das veröffentlichte. Scheitert
 der Render-Job doch einmal (etwa der Checkout oder ein Zeitlimit), zeigt GitHub den Lauf als fehlgeschlagen an,
 auch wenn der Build-Job danach alles veröffentlicht hat.
 
@@ -194,18 +187,15 @@ liefe, ist nicht dokumentiert; in den eigenen Schritten kommt es so nicht dazu (
 „Complete job“ gibt es kein eigenes Limit; ob die Nacharbeiten der Actions das Limit ihres Schritts erben,
 ist nicht dokumentiert). R4 endet durch `timeout 300` von selbst,
 sein Limit greift nie. Auch Schritt 6 hat ein Limit (3 Minuten): Ein hängender Download hielte den Lauf sonst
-bis zum Limit des Build-Jobs auf, und es gäbe keinen Deploy. Greift eines dieser Limits, kommen die Bilder des
-Laufs vom Dienst. Auf GitHub nachgestellt ist das nicht (dafür bräuchte es einen Wegwerf-Workflow). Wer im Job
+bis zum Limit des Build-Jobs auf, und es gäbe keinen Deploy. Greift eines dieser Limits, bleiben in diesem Lauf
+die veröffentlichten Bilder. Auf GitHub nachgestellt ist das nicht (dafür bräuchte es einen Wegwerf-Workflow). Wer im Job
 `rendern` einen Schritt ergänzt, gibt ihm einen Namen und ein Limit und trägt die neue Zahl der Schritte im
 Test ein (`test_jeder_schritt_im_render_job_hat_ein_zeitlimit`; er prüft auch die Summe der Limits).
 
 **Vollständige Bilder:** Bricht die Übergabe aus dem Job `rendern` mittendrin ab, kann ein Teil einer Datei
 liegen bleiben: Dateityp und Größe stimmen, auf dem TV stünde ein halbes Bild. `safe_fetch.sh` übernimmt ein
-neues Bild deshalb nur, wenn es mit dem Schlussabschnitt eines PNG endet (`IEND`, `png_vollstaendig`). Das gilt
-für das selbst gerenderte Bild (sonst Warnung „selbst gerendertes Bild unvollständig“ und Ersatz über den
-Dienst) wie für das Bild vom Dienst (sonst Warnung „unvollständiges Bild erhalten“, und das vorherige Bild
-bleibt; im Vergleich der Probezeit heißt es dann „nicht möglich“ statt „abweichend“). Bricht die Übertragung
-vom Dienst ab, endet außerdem schon curl mit einem Fehler, sofern die Antwort ihre Länge nennt.
+neues Bild deshalb nur, wenn es mit dem Schlussabschnitt eines PNG endet (`IEND`, `png_vollstaendig`); sonst
+Warnung „selbst gerendertes Bild unvollständig“, und das vorherige Bild bleibt.
 
 Für das veröffentlichte Bild (Ausgangsstand) zählt nur eine Antwort, die curl als vollständig meldet: Bricht
 die Übertragung ab, nennt curl trotzdem den Status 200. Dann folgt ein zweiter Versuch (`--retry-all-errors`);
@@ -303,12 +293,12 @@ Dateiende.
 - Stünde doch einmal eine Adresse in einem Log: dem Nutzer sofort Bescheid geben. Das Log eines Laufs lässt sich
   auf GitHub löschen (Lauf öffnen, „Delete all logs“), der Lauf selbst ebenfalls.
 
-**Aussehen:** pixelgenau wie beim Dienst. Dafür maßgeblich: Playwright mit `channel="chrome"`
+**Aussehen:** pixelgenau wie beim früheren Dienst. Dafür maßgeblich: Playwright mit `channel="chrome"`
 (vorinstalliertes Google Chrome, neuer Headless-Modus), Fenster 1920×1080, `device_scale_factor=1`, Sprache
 `de-AT`, Zeitzone `Europe/Vienna`, `page.screenshot(type="png")`, keine eigenen Start-Schalter für Chrome.
 Am 03.12.2026 in vier Probeläufen auf je drei Runnern gemessen (Chrome 158.0.8127.36 und 158.0.8127.88, zwei
 Stände des Runner-Abbilds): alle 36 Bilder byte-identisch mit denen des Dienstes. Nicht ohne erneuten
-Bildvergleich ändern. Playwrights „Headless Shell“ (Start ohne `channel`) rendert die Schrift anders (Zeilen
+Bildvergleich ändern (Probelauf, die Bilder mit den veröffentlichten vergleichen). Playwrights „Headless Shell“ (Start ohne `channel`) rendert die Schrift anders (Zeilen
 bis 8 px versetzt). Reserve, falls Chrome auf dem Runner einmal fehlt: Playwrights volles Chromium
 (`channel="chromium"` nach `playwright install chromium`) war ebenfalls pixelgleich.
 
@@ -363,21 +353,14 @@ Daneben:
 - Die Zeile `Chrome <Version>, Playwright <Version>, Start … ms, Abbild <Runner-Abbild>.` zeigt, womit
   gerendert wurde. Ändert sich das Bild, lässt es sich so einer neuen Version zuordnen. Endet sie auf
   `, ohne Wächter`, ließ sich die Prozessnummer von Chrome nicht sicher ermitteln: Gerendert wird trotzdem,
-  aber ein hängender Aufruf endete dann erst mit dem `timeout 300` des Schritts (die Bilder kämen dann vom
-  Dienst). Träte das auf dem Runner auf, zuerst `prozessnummer()` in `browser.py` ansehen.
+  aber ein hängender Aufruf endete dann erst mit dem `timeout 300` des Schritts (dann blieben die
+  veröffentlichten Bilder). Träte das auf dem Runner auf, zuerst `prozessnummer()` in `browser.py` ansehen.
 - `Chrome lief nicht mehr und wurde neu gestartet.` (einfache Zeile) nach einem Absturz oder Eingriff des Wächters.
 
-**Probezeit** (ab dem Merge am 03.12.2026; empfohlen 2 Wochen bis 17.12.2026, höchstens 4 bis 31.12.2026):
-`safe_fetch.sh` holt in dieser Zeit bei jedem Lauf zusätzlich das Bild des Dienstes, aber nur zum Vergleich
-(ein Abruf je Seite ohne Wiederholung, also so viele wie vor dem Umbau). Veröffentlicht wird immer das selbst
-gerenderte Bild. Meldungen je Seite:
-
-- `Vergleich mit dem Screenshot-Dienst: identisch.` (einfache Zeile im Log),
-- `::warning::… Vergleich mit dem Screenshot-Dienst: abweichend (selbst N Bytes, Dienst M Bytes).`,
-- `::notice::… Vergleich mit dem Screenshot-Dienst nicht möglich (…)`, wenn der Dienst nicht antwortet oder
-  kein gültiges, vollständiges Bild liefert.
-
-Auswertung je Tag über die Meldungen der Läufe; die Zahl der Läufe ist die Bezugsgröße:
+**Probezeit** (03.12.–18.12.2026, abgeschlossen): In dieser Zeit holte `safe_fetch.sh` bei jedem Lauf zusätzlich
+das Bild des Dienstes zum Vergleich. Danach hat der Nutzer den Dienst ganz entfernen lassen (siehe „Fachliche
+Entscheidungen“). Wie oft das eigene Rendern scheitert, zeigen weiter die Meldungen der Läufe; Auswertung je Tag
+(die Zahl der Läufe ist die Bezugsgröße):
 
 ```bash
 TAG=2026-12-04
@@ -386,7 +369,7 @@ for SEITE in 1 2 3; do
     --jq '.workflow_runs[].id'
 done > laeufe.txt
 echo "Läufe am ${TAG}: $(wc -l < laeufe.txt)"
-# Alle Jobs: Die Meldungen zum Rendern stehen im Job „rendern“, die zum Vergleich im Build-Job
+# Alle Jobs: Die Meldungen zum Rendern stehen im Job „rendern“, die zur Übernahme im Build-Job
 while read -r RUN; do
   for JOB in $(gh api "repos/workplaceat/snapshots/actions/runs/${RUN}/jobs" --jq '.jobs[].id'); do
     gh api "repos/workplaceat/snapshots/check-runs/${JOB}/annotations?per_page=100" --jq '.[].message'
@@ -394,13 +377,11 @@ while read -r RUN; do
 done < laeufe.txt | sed -E 's/[0-9]+ Bytes/N Bytes/g' | sort | uniq -c | sort -rn
 ```
 
-„Identisch“ ist eine einfache Zeile im Log und erscheint in dieser Auswertung nicht: Ein Lauf ohne Meldung zu
-einer Seite heißt „identisch“ – oder der Vergleich fand gar nicht statt (etwa weil `PHANTOMJS_URL_*` leer ist).
-Zur Kontrolle deshalb die Zeilen in den Logs zählen (je Seite sollte die Zahl nahe an der Zahl der Läufe liegen);
-dieselbe Abfrage zeigt, mit welchen Chrome-Versionen gerendert wurde:
+Mit welchen Chrome-Versionen gerendert wurde und wie oft ein Bild übernommen wurde, steht nur als einfache Zeile
+im Log:
 
 ```bash
-MUSTER='Snapshot [0-9-]+: Vergleich mit dem Screenshot-Dienst: identisch\.|Chrome [0-9.]+, Playwright [0-9.]+'
+MUSTER='Snapshot [0-9-]+: selbst gerendertes Bild übernommen\.|Chrome [0-9.]+, Playwright [0-9.]+'
 while read -r RUN; do
   for JOB in $(gh api "repos/workplaceat/snapshots/actions/runs/${RUN}/jobs" --jq '.jobs[].id'); do
     gh api "repos/workplaceat/snapshots/actions/jobs/${JOB}/logs" | grep -o -E "${MUSTER}"
@@ -408,35 +389,24 @@ while read -r RUN; do
 done < laeufe.txt | sort | uniq -c
 ```
 
-Nach Häufigkeit bewerten, nicht nach Einzelfällen: Einzelne „abweichend“ sind zu erwarten, wenn sich der Inhalt
-zwischen beiden Aufnahmen ändert (neuer Beitrag, Datumsangabe um Mitternacht). „Abweichend“ in fast jedem Lauf
-ab einem bestimmten Zeitpunkt deutet auf eine geänderte Darstellung, etwa nach einem Chrome-Update auf dem
-Runner. Die Probezeit sollte mindestens einen neuen Beitrag je Seite und ein Chrome-Update erlebt haben.
-
-Nach der Probezeit entfällt nur der Vergleich: in `safe_fetch.sh` die Funktion `mit_dienst_vergleichen` und
-ihren Aufruf am Dateiende entfernen (der Dienst wird dann nur noch geholt, wenn kein eigenes Bild übernommen
-wurde) und die Tests `test_vergleich_*` in `tests/test_safe_fetch.py` anpassen (bei eigenem Bild darf der
-Dienst dann nicht mehr abgerufen werden). Der Ersatzweg über den Dienst (`bild_vom_dienst_holen`) und
-`PHANTOMJS_URL_*` bleiben.
-
 **Bekannte Grenzen:**
 
 - Die Prüfung hängt am Aufbau der Seite (`article h1`). Baut der Hersteller die Seite um oder zeigt eine Seite
   einen Inhalt ohne Beitragstitel (z. B. eine reine Bild- oder Video-Folie), gilt sie als nicht bereit
-  (`kein_beitrag`, bei verborgenem Titel `inhalt_fehlt`): Das Bild kommt dann vom Dienst, bis die Prüfungen in
-  `pruefungen.py` angepasst sind. Bewusst so: lieber kein eigenes Bild als ein falsches. Eine Regel „großes
+  (`kein_beitrag`, bei verborgenem Titel `inhalt_fehlt`): Das veröffentlichte Bild bleibt dann stehen, bis die
+  Prüfungen in `pruefungen.py` angepasst sind. Bewusst so: lieber kein eigenes Bild als ein falsches. Eine Regel „großes
   sichtbares Bild genügt“ gab es kurz; sie hätte auch Anmelde- und Fehlerseiten übernommen und ist deshalb
   wieder entfernt.
 - Was über dem Beitrag liegt, wird mitfotografiert: Ein Hinweis, der den fertigen Beitrag überdeckt (Abfrage
   zu Cookies, „Sitzung abgelaufen“, Wartungshinweis), hält die Aufnahme nicht auf. Geprüft wird, ob der Titel
-  per CSS sichtbar ist und im Fenster liegt, nicht, ob etwas darüber liegt. Der Dienst zeigte dasselbe Bild,
-  der Vergleich in der Probezeit deckt es also nicht auf. Eine Prüfung dafür (`document.elementFromPoint()`)
+  per CSS sichtbar ist und im Fenster liegt, nicht, ob etwas darüber liegt. Der frühere Dienst zeigte dasselbe
+  Bild. Eine Prüfung dafür (`document.elementFromPoint()`)
   bräuchte erst einen Probelauf mit den echten Seiten: Läge dort eine durchsichtige Ebene über dem Text,
   scheiterte sonst jeder Lauf.
 - Mehrere Beiträge auf einer Seite (heute hat jede genau einen; am 03.12.2026 mit künstlich vervielfachten
   Daten geprüft): Die Seite wechselt dann alle 30 s und zeigt eine laufende Fortschrittsanzeige. Fotografiert
   wird der Beitrag, der nach dem Laden zuerst erscheint. Das Bild steht nie still, deshalb erscheint in jedem
-  Lauf der Hinweis „bewegt sich dauerhaft“, und der Vergleich mit dem Dienst meldet „abweichend“.
+  Lauf der Hinweis „bewegt sich dauerhaft“.
 - Scheitert ein Bild, eine Schrift oder ein Datenabruf der Seite dauerhaft (`ressource_…`), wird ebenfalls
   nicht selbst gerendert. Heute lädt die Seite nur, was sie für die Anzeige braucht (Skripte, Schriften, einen
   Datenabruf, Logo und Foto), die Strenge kostet also nichts. Kämen später Nebenabrufe dazu (z. B. Statistik),
@@ -445,7 +415,7 @@ Dienst dann nicht mehr abgerufen werden). Der Ersatzweg über den Dienst (`bild_
 - Ein Foto, das mit einem Status unter 400 ankommt, aber kein brauchbares Bild ist (Fehler- oder Anmeldeseite,
   leere, beschädigte oder schon auf dem Server abgeschnittene Datei), fällt nicht auf: Das Bild entsteht so,
   wie die Seite dann aussieht, also ohne Foto oder mit einem halben (das gilt auch für ein abgeschnittenes
-  sichtbares `<img>`). Beim Dienst war das genauso. Bemerkt werden gescheiterte Anfragen (Status ab 400,
+  sichtbares `<img>`). Beim früheren Dienst war das genauso. Bemerkt werden gescheiterte Anfragen (Status ab 400,
   Netzfehler, abgebrochene Übertragung, sofern die Antwort ihre Länge nennt oder stückweise kommt), ein
   sichtbares `<img>`, das sich nicht anzeigen lässt, sofern es dann noch Platz belegt (feste Größe oder
   Ersatztext; ein `<img alt="">` ohne feste Größe schrumpft auf 0×0 und fällt nicht auf), und unbrauchbare
@@ -458,13 +428,14 @@ Dienst dann nicht mehr abgerufen werden). Der Ersatzweg über den Dienst (`bild_
   Inhalt und macht vorher einen Probelauf mit den echten Seiten.
 - Ein Foto, das die Seite erst mehr als etwa 1,5 s nach dem fertigen Text anfordert, würde verpasst.
 - Fehlschläge erscheinen nur als Warnung am Lauf; niemand wird benachrichtigt. Scheitert das eigene Rendern
-  dauerhaft, liefert unbemerkt wieder der Dienst die Bilder (wie vor dem Umbau).
+  dauerhaft, bleibt auf dem TV unbemerkt das zuletzt veröffentlichte Bild stehen (es gibt keinen Ersatzweg
+  mehr). Auffallen kann das nur an den Warnungen der Läufe oder an einem veralteten Beitrag auf dem TV.
 - Chrome auf dem Runner wird von GitHub laufend aktualisiert, Playwright ist fest (`requirements.txt`). Startet
   Chrome nicht mehr oder häufen sich `fehler_…`, zuerst Playwright von Hand anheben und Tests laufen lassen.
-  Playwright bestimmt die Start-Schalter von Chrome und damit das Bild mit: Nach dem Anheben den Bildvergleich
-  wiederholen (in der Probezeit zeigt ihn jeder Lauf, danach ein Probelauf wie unter „Geheimhaltung“).
+  Playwright bestimmt die Start-Schalter von Chrome und damit das Bild mit: Nach dem Anheben einen Probelauf wie
+  unter „Geheimhaltung“ machen und die Bilder ansehen (einen Vergleich mit dem Dienst gibt es nicht mehr).
 - Die Tests laufen nur bei PRs und Pushes auf `main`. Verträgt sich ein neues Chrome des Runners nicht mehr mit
-  dem festen Playwright, fällt das erst an den Warnungen der Läufe auf (das Bild kommt dann vom Dienst). Wer
+  dem festen Playwright, fällt das erst an den Warnungen der Läufe auf (bis dahin bleiben die veröffentlichten Bilder). Wer
   das früher erfahren will, startet `tests.yml` regelmäßig über den externen Auslöser (`workflow_dispatch` ist
   vorhanden): Ein fehlgeschlagener Lauf benachrichtigt dann das Konto, das ihn ausgelöst hat (sofern dort
   Benachrichtigungen für Actions eingeschaltet sind).
@@ -575,8 +546,8 @@ python -m unittest discover -s tests -v
 Neue Fälle (Serienlogik, Filter) immer als Test ergänzen. Die Tests laufen automatisch über
 `.github/workflows/tests.yml` (bei PRs und Push auf `main`).
 Die Workflows mit `actionlint` prüfen, `safe_fetch.sh` mit `shellcheck`. `safe_fetch.sh` testet
-`tests/test_safe_fetch.py` (lokaler HTTP-Server statt Pages und Dienst, auch mit abgeschnittenen Bildern, ob
-selbst gerendert oder vom Dienst, und abgebrochenen Übertragungen; braucht `bash`, `curl`, `file`, `cmp`).
+`tests/test_safe_fetch.py` (lokaler HTTP-Server statt Pages, auch mit abgeschnittenen Bildern und abgebrochenen
+Übertragungen; braucht `bash`, `curl`, `file`).
 Die Snapshot-HTML-Ausgabe muss byte-identisch bleiben.
 
 Das Render-Skript hat drei Arten von Tests:
@@ -609,7 +580,7 @@ Das Render-Skript hat drei Arten von Tests:
   gescheiterten und bei übersprungenen Tests.
 
 Auf GitHub ist Chrome vorinstalliert; fehlt es dort, schlagen die Tests fehl. Fehlt dem Runner ein anderes
-Werkzeug (`bash`, `curl`, `file`, `cmp`), überspringen sich die betroffenen Tests; `tests.yml` lässt den Lauf
+Werkzeug (`bash`, `curl`, `file`), überspringen sich die betroffenen Tests; `tests.yml` lässt den Lauf
 dann scheitern, damit das auffällt. Lokal werden die Tests, die Chrome brauchen, ohne Chrome übersprungen;
 `SNAPSHOT_CHROME_PFAD` kann auf eine Chrome- oder Chromium-Datei zeigen. Neue Fälle (Seitenverhalten,
 Fehlerarten) immer als Szenario in `tests/quellseite.py` ergänzen, neue Logik in einem Modul zusätzlich als
@@ -621,10 +592,3 @@ abgesichert (vor dem Merge mit 69 solchen Kontrollversuchen geprüft).
 Tests, die vom Zeitverhalten abhängen (hängende Seite, Absturz), müssen auch auf einem ausgelasteten Rechner
 dasselbe Ergebnis liefern: vor dem Merge mehrfach gleichzeitig laufen lassen (beim Umbau 24 Durchläufe, je
 sechs zugleich auf vier Kernen).
-
-## Offene Punkte aus dem Audit (Dezember 2026, niedrige Priorität)
-
-- Snapshot-Prüfung nur über Dateityp, Größe ≥ 20 KB und Dateiende: Eine als PNG gerenderte Fehler- oder
-  Login-Seite würde das gute Bild ersetzen. Das gilt seit dem Umbau nur noch für den Ersatzweg über den
-  Screenshot-Dienst (beim selbst gerenderten Bild wird vor der Aufnahme die Seite geprüft; was dabei nicht
-  auffällt, steht unter „Bekannte Grenzen“).

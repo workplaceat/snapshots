@@ -48,25 +48,24 @@ jobs:
 
       - name: R3. Playwright installieren
         # Nur Playwright und seine Abhängigkeit (feste Versionen aus requirements.txt). Scheitert das, rendert
-        # Schritt R4 nichts (Warnung „Playwright ist nicht verfügbar“), und die Bilder kommen vom Dienst.
+        # Schritt R4 nichts (Warnung „Playwright ist nicht verfügbar“), und die veröffentlichten Bilder bleiben.
         timeout-minutes: 3
         shell: bash
         run: |
           set -uo pipefail
           grep -i -E '^(playwright|greenlet)==' requirements.txt > "${RUNNER_TEMP}/requirements-rendern.txt"
           if ! pip install -r "${RUNNER_TEMP}/requirements-rendern.txt"; then
-            echo "::warning::Playwright konnte nicht installiert werden – Snapshots über den Ersatzweg."
+            echo "::warning::Playwright konnte nicht installiert werden – veröffentlichte Snapshots bleiben."
           fi
           exit 0
 
       - name: R4. Snapshots direkt auf dem Runner rendern (Chrome)
-        # Statt des externen Screenshot-Dienstes: Die Quellseiten werden im vorinstallierten Chrome
-        # geöffnet und als Bild gespeichert (siehe erstelle_snapshot.py). Die Adressen der Seiten
-        # stehen nur diesem einen Schritt zur Verfügung und erscheinen nie im Log.
-        # Der Schritt lässt den Lauf nie scheitern: Fehlt danach das Bild einer Seite, nimmt
-        # safe_fetch.sh im Build-Job (Schritte 7–10) den Screenshot-Dienst als Ersatz (er bleibt dafür
-        # dauerhaft bestehen). Das Skript endet durch „timeout 300“ unten von selbst; das Limit des Schritts
-        # greift deshalb nie und steht nur da, damit jeder Schritt eines hat.
+        # Die Quellseiten werden im vorinstallierten Chrome geöffnet und als Bild gespeichert (siehe
+        # erstelle_snapshot.py). Die Adressen der Seiten stehen nur diesem einen Schritt zur Verfügung und
+        # erscheinen nie im Log.
+        # Der Schritt lässt den Lauf nie scheitern: Fehlt danach das Bild einer Seite, behält safe_fetch.sh
+        # im Build-Job (Schritte 7–10) das veröffentlichte Bild. Das Skript endet durch „timeout 300“ unten von
+        # selbst; das Limit des Schritts greift deshalb nie und steht nur da, damit jeder Schritt eines hat.
         timeout-minutes: 6
         shell: bash
         env:
@@ -84,7 +83,7 @@ jobs:
             || CODE=$?
           # Code 1 = einzelne Seiten gescheitert (dort schon als Warnung gemeldet)
           if [ "${CODE}" -gt 1 ]; then
-            echo "::warning::Snapshots: Rendern abgebrochen (Code ${CODE}) – Ersatz über den Screenshot-Dienst."
+            echo "::warning::Snapshots: Rendern abgebrochen (Code ${CODE}) – veröffentlichte Bilder bleiben."
           fi
           exit 0
 
@@ -100,7 +99,7 @@ jobs:
           retention-days: 1
 
   build-and-publish:
-    # Läuft auch, wenn das Rendern scheiterte: Dann kommen die Snapshots vom Screenshot-Dienst.
+    # Läuft auch, wenn das Rendern scheiterte: Dann bleiben die veröffentlichten Snapshots.
     needs: rendern
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
@@ -166,7 +165,7 @@ jobs:
 
       - name: 6. Selbst gerenderte Bilder übernehmen
         # Aus dem Job „rendern“ (nur Bilder, die das Skript geprüft hat). Fehlt das Artefakt, weil keine Seite
-        # gerendert wurde oder der Job scheiterte, nehmen die Schritte 7–10 von selbst den Screenshot-Dienst.
+        # gerendert wurde oder der Job scheiterte, behalten die Schritte 7–10 die veröffentlichten Bilder.
         # Das gilt auch, wenn der Download hängt: Nach dem Zeitlimit geht es ohne die Bilder weiter.
         continue-on-error: true
         timeout-minutes: 3
@@ -176,24 +175,16 @@ jobs:
           path: ${{ runner.temp }}/snapshots
 
       - name: 7. Snapshot 470-842-351 aktualisieren
-        env:
-          URL_470: ${{ secrets.PHANTOMJS_URL_470 }}
-        run: bash .github/workflows/safe_fetch.sh "470-842-351" "$URL_470" "$BASE_URL" "$TS" "${RUNNER_TEMP}/snapshots/470-842-351.png"
+        run: bash .github/workflows/safe_fetch.sh "470-842-351" "$BASE_URL" "$TS" "${RUNNER_TEMP}/snapshots/470-842-351.png"
 
       - name: 8. Snapshot 287-953-334 aktualisieren
-        env:
-          URL_287: ${{ secrets.PHANTOMJS_URL_287 }}
-        run: bash .github/workflows/safe_fetch.sh "287-953-334" "$URL_287" "$BASE_URL" "$TS" "${RUNNER_TEMP}/snapshots/287-953-334.png"
+        run: bash .github/workflows/safe_fetch.sh "287-953-334" "$BASE_URL" "$TS" "${RUNNER_TEMP}/snapshots/287-953-334.png"
 
       - name: 9. Snapshot 166-544-332 aktualisieren
-        env:
-          URL_166: ${{ secrets.PHANTOMJS_URL_166 }}
-        run: bash .github/workflows/safe_fetch.sh "166-544-332" "$URL_166" "$BASE_URL" "$TS" "${RUNNER_TEMP}/snapshots/166-544-332.png"
+        run: bash .github/workflows/safe_fetch.sh "166-544-332" "$BASE_URL" "$TS" "${RUNNER_TEMP}/snapshots/166-544-332.png"
 
       - name: 10. Snapshot 715-733-686 aktualisieren
-        # Diese Seite hat bewusst keinen Screenshot-Dienst als Ersatz (leeres zweites Argument): Scheitert das
-        # eigene Rendern, bleibt das veröffentlichte Bild, beim allerersten Lauf ein schwarzer Platzhalter.
-        run: bash .github/workflows/safe_fetch.sh "715-733-686" "" "$BASE_URL" "$TS" "${RUNNER_TEMP}/snapshots/715-733-686.png"
+        run: bash .github/workflows/safe_fetch.sh "715-733-686" "$BASE_URL" "$TS" "${RUNNER_TEMP}/snapshots/715-733-686.png"
 
       - name: 11. Haupt-Indexseite erstellen
         shell: bash

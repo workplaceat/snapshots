@@ -25,7 +25,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # die Hilfsmodule liegen neben den Tests
-from hilfen import KENNUNGEN, OHNE_DIENST, WORKFLOW, WURZEL
+from hilfen import KENNUNGEN, WORKFLOW, WURZEL
 
 
 def schritt_run_block(name: str, datei: Path = WORKFLOW) -> str:
@@ -114,15 +114,13 @@ class WorkflowSchritt(unittest.TestCase):
     def test_snapshot_schritte_nehmen_das_gerenderte_bild(self):
         text = WORKFLOW.read_text(encoding="utf-8")
         aufrufe = re.findall(
-            r'run: bash \.github/workflows/safe_fetch\.sh "([0-9-]+)" "(?:\$URL_(\d+))?" "\$BASE_URL" "\$TS" '
-            r'"\$\{RUNNER_TEMP\}/snapshots/([0-9-]+)\.png"',
+            r'run: bash \.github/workflows/safe_fetch\.sh "([0-9-]+)" "\$BASE_URL" "\$TS" '
+            r'"\$\{RUNNER_TEMP\}/snapshots/([0-9-]+)\.png"\n',
             text)
         self.assertEqual(sorted(a[0] for a in aufrufe), sorted(KENNUNGEN))
-        for kennung, nummer, datei in aufrufe:
+        for kennung, datei in aufrufe:
             self.assertEqual(kennung, datei)
-            # Ohne Dienst ist das zweite Argument leer (safe_fetch.sh: „kein Dienst“), sonst dessen Adresse
-            self.assertEqual(nummer, "" if kennung in OHNE_DIENST else kennung[:3])
-        # Kein Aufruf ohne das fünfte Argument, und keiner in anderer Form
+        # Kein Aufruf ohne das vierte Argument, und keiner in anderer Form
         self.assertEqual(len(re.findall(r"^\s*run:.*safe_fetch\.sh", text, flags=re.M)), len(aufrufe))
 
     def test_jede_seite_hat_ordner_und_link_auf_der_startseite(self):
@@ -234,10 +232,8 @@ class WorkflowSchritt(unittest.TestCase):
         # Der Browser im Render-Schritt führt den Code der Quellseiten aus und erbt die Umgebung seines
         # Schritts. Deshalb gilt kein Secret für den ganzen Job: Jedes steht nur dort, wo es gebraucht wird.
         erwartet = {"ICS_CALENDAR_URL": "5. Kalender-HTML erstellen"}
-        for nummer, kennung in zip((7, 8, 9, 10), KENNUNGEN):
+        for kennung in KENNUNGEN:
             erwartet[f"SNAPSHOT_URL_{kennung[:3]}"] = RENDER_SCHRITT
-            if kennung not in OHNE_DIENST:
-                erwartet[f"PHANTOMJS_URL_{kennung[:3]}"] = f"{nummer}. Snapshot {kennung} aktualisieren"
         text = WORKFLOW.read_text(encoding="utf-8")
         gefunden = self.secrets_je_schritt(text)
         # Jede Nennung hat die Form secrets.NAME. Eine andere (etwa toJSON(secrets)) entginge der Auswertung.
@@ -254,20 +250,16 @@ class WorkflowSchritt(unittest.TestCase):
 
     def test_jedes_secret_kommt_unter_dem_namen_an_den_der_schritt_liest(self):
         # Ein vertippter Name ließe keinen Lauf scheitern: Der Kalender bliebe (mit Warnung) auf dem
-        # veröffentlichten Stand stehen, der Vergleich mit dem Dienst entfiele ohne jede Meldung, und dass der
-        # Dienst als Ersatz fehlt, fiele erst auf, wenn er gebraucht wird (eine leere Adresse heißt für
-        # safe_fetch.sh „kein Dienst“).
+        # veröffentlichten Stand stehen, und eine Seite würde nicht mehr selbst gerendert (nur „::notice::“).
         text = WORKFLOW.read_text(encoding="utf-8")
         erwartet = {"ICS_URL": "ICS_CALENDAR_URL"}
         for kennung in KENNUNGEN:
-            if kennung not in OHNE_DIENST:
-                erwartet[f"URL_{kennung[:3]}"] = f"PHANTOMJS_URL_{kennung[:3]}"
             erwartet[f"SNAPSHOT_URL_{kennung[:3]}"] = f"SNAPSHOT_URL_{kennung[:3]}"
         zuweisungen = dict(re.findall(r"^\s+([A-Za-z0-9_]+): \$\{\{ secrets\.([A-Za-z0-9_]+) \}\}\s*$", text, flags=re.M))
         self.assertEqual(zuweisungen, erwartet)
         self.assertEqual(len(re.findall(r"\bsecrets\b", text)), len(erwartet))
-        # Den Namen ICS_URL liest das Kalender-Skript; die Namen URL_… und SNAPSHOT_URL_… prüfen
-        # test_snapshot_schritte_nehmen_das_gerenderte_bild und test_aufruf_des_skripts an den Aufrufen.
+        # Den Namen ICS_URL liest das Kalender-Skript; die Namen SNAPSHOT_URL_… prüft test_aufruf_des_skripts
+        # am Aufruf.
         dateien = [WORKFLOW.parent / "erstelle_kalender.py", *sorted((WORKFLOW.parent / "kalender").glob("*.py"))]
         kalender = "".join(d.read_text(encoding="utf-8") for d in dateien)
         self.assertTrue(re.search(r"""(getenv\(|environ\.get\(|environ\[)["']ICS_URL["']""", kalender),
@@ -335,7 +327,7 @@ class Jobs(unittest.TestCase):
     """
     Chrome läuft ohne Sandbox und führt den Code der Quellseiten aus. Deshalb rendert ein eigener Job ohne
     Deploy-Rechte und ohne andere Secrets; er gibt nur fertige PNGs weiter. Der Lauf darf am Rendern nie
-    scheitern: Fehlen die Bilder, nehmen die Schritte 7–10 den Screenshot-Dienst.
+    scheitern: Fehlen die Bilder, behalten die Schritte 7–10 die veröffentlichten Bilder.
     """
 
     def test_nur_der_build_job_darf_deployen(self):
@@ -358,7 +350,7 @@ class Jobs(unittest.TestCase):
         build = job_text("build-and-publish")
         self.assertIn("    needs: rendern", build)
         self.assertIn("    if: ${{ !cancelled() }}", build)
-        # Der Download darf scheitern (kein Bild gerendert); dann nimmt safe_fetch.sh den Dienst. Auch ein
+        # Der Download darf scheitern (kein Bild gerendert); dann bleiben die veröffentlichten Bilder. Auch ein
         # hängender Download hält den Lauf nicht auf: Nach dem Zeitlimit des Schritts geht es ohne Bilder weiter.
         download = schritte("build-and-publish")["6. Selbst gerenderte Bilder übernehmen"]
         self.assertIn("uses: actions/download-artifact@", download)
@@ -371,8 +363,8 @@ class Jobs(unittest.TestCase):
         # Kalender, Wetterseiten und Snapshots brechen den Lauf bewusst ab, wenn weder ein neuer noch der
         # veröffentlichte Stand zu haben ist: Ein Deploy ohne sie ersetzte die Seite auf dem TV durch einen 404
         # oder ein gutes Bild durch den Platzhalter. Ein „continue-on-error“ an einem dieser Schritte oder an
-        # einem Job höbe das stillschweigend auf. Scheitern dürfen nur der Download der Bilder (dann springt
-        # der Dienst ein) und der erste Deploy (Schritt 15 wiederholt ihn).
+        # einem Job höbe das stillschweigend auf. Scheitern dürfen nur der Download der Bilder (dann bleibt
+        # das veröffentlichte Bild) und der erste Deploy (Schritt 15 wiederholt ihn).
         duerfen = [name for job in ("rendern", "build-and-publish")
                    for name, text in schritte(job).items() if "continue-on-error" in re.sub(r"#.*", "", text)]
         self.assertEqual(duerfen, ["6. Selbst gerenderte Bilder übernehmen", "13. Auf GitHub Pages deployen"])
@@ -446,7 +438,7 @@ def schritt_run_block_einzeilig(name: str) -> str:
 @unittest.skipUnless(shutil.which("bash"), "bash benötigt")
 class TestSchritt(unittest.TestCase):
     """
-    Der Testlauf auf GitHub (tests.yml). Fehlt dem Runner eine Voraussetzung (Chrome, bash, curl, file, cmp),
+    Der Testlauf auf GitHub (tests.yml). Fehlt dem Runner eine Voraussetzung (Chrome, bash, curl, file),
     überspringen sich die betroffenen Tests – ohne die Prüfung im Schritt bliebe der Lauf dann grün, obwohl
     nichts geprüft wurde.
     """
