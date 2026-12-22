@@ -139,7 +139,9 @@ Schrittnummern in `tests/test_workflow.py` anpassen; die Tests prüfen dann jede
 - Fehlermeldungen dürfen **keine Secret-URLs und keine Termininhalte** enthalten (öffentliche Logs):
   keine Exception-Texte von `requests` oder des ICS-Parsers ausgeben, nur den Fehlertyp; Termine nur über
   ihre laufende Nummer in der ICS-Datei benennen („Termin Nr. 3“), nie Titel, Ort o. Ä.;
-  curl für Secret-URLs ohne `-S`.
+  curl für Secret-URLs ohne `-S`. Warnungen der Python-Bibliotheken bleiben stumm (`main()` in `kalender/ablauf.py`):
+  icalendar nennt darin Werte aus der ICS-Datei, z. B. den Namen einer Zeitzone. Auch Testdaten zeigen außer
+  Küchendiensten keine echten Termine, nur erfundene Titel und Zeiten.
 - Paketversionen sind in `requirements.txt` fest (`requests`, `icalendar`, `python-dateutil`, `playwright` und
   dessen einzige Abhängigkeit `greenlet`); Python 3.11. Nur von Hand aktualisieren, danach Tests laufen lassen.
   Playwright installiert nur der Job `rendern` (Schritt R3), der Build-Job nur die übrigen Pakete (Schritt 3).

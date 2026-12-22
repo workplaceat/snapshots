@@ -92,7 +92,7 @@ class TitelZerlegen(unittest.TestCase):
                 self.assertEqual(dienste.titel_zerlegen(titel), erwartet)
 
     def test_kein_kuechendienst(self):
-        for titel in ("Office Materialausgabe", "Kuchen im Büro", ""):
+        for titel in ("Materialausgabe Lager", "Kuchen im Büro", ""):
             with self.subTest(titel=titel):
                 self.assertIsNone(dienste.titel_zerlegen(titel))
 
@@ -114,9 +114,9 @@ class Seite(unittest.TestCase):
             GANZE_WOCHE.format(n=2, titel="Küchendienst Küche Süd- Einkauf"),
             """
             UID:mat-1
-            DTSTART;TZID=Europe/Vienna:20261130T133000
-            DTEND;TZID=Europe/Vienna:20261130T140000
-            SUMMARY:Office Materialausgabe
+            DTSTART;TZID=Europe/Vienna:20261130T094500
+            DTEND;TZID=Europe/Vienna:20261130T101500
+            SUMMARY:Materialausgabe Lager
             """,
         ))
         self.assertEqual(karten(seite), [
@@ -268,8 +268,8 @@ class NurKuechendienste(unittest.TestCase):
         # früher im Kalender zu sehen
         """
         UID:GEHEIM-uid-2
-        DTSTART;TZID=Europe/Vienna:20261130T133000
-        DTEND;TZID=Europe/Vienna:20261130T140000
+        DTSTART;TZID=Europe/Vienna:20261130T094500
+        DTEND;TZID=Europe/Vienna:20261130T101500
         SUMMARY:Materialausgabe GEHEIM-Lager
         """,
         # Serie mit geändertem Einzeltermin
@@ -317,7 +317,7 @@ class NurKuechendienste(unittest.TestCase):
         SUMMARY:Küchendienst GEHEIM-Küche- GEHEIM-Team
         """,
     )
-    VERBOTEN = ("GEHEIM", "Materialausgabe", "Ohne Titel", "07:07", "08:18", "13:30")
+    VERBOTEN = ("GEHEIM", "Materialausgabe", "Ohne Titel", "07:07", "08:18", "09:45")
 
     def test_nur_der_kuechendienst_wird_veroeffentlicht(self):
         dateien = dateien_erzeugen(ics(self.KUECHENDIENST, *self.ANDERE))

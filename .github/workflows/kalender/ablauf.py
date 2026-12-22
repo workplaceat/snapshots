@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import os
 import sys
+import warnings
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -88,13 +89,16 @@ def main() -> None:
     """
     Einstieg für den Workflow. Unerwartete Fehler werden abgefangen und nur mit ihrem
     Typ gemeldet: ein Traceback enthielte den Fehlertext, und der kann die (geheime)
-    ICS-URL oder Termininhalte enthalten (die Action-Logs sind öffentlich).
+    ICS-URL oder Termininhalte enthalten (die Action-Logs sind öffentlich). Warnungen der
+    Bibliotheken bleiben deshalb stumm: icalendar nennt darin Werte aus der ICS-Datei,
+    z. B. den Namen einer Zeitzone.
     """
     try:
-        if sys.argv[1:] == ["--platzhalter"]:
-            platzhalter_schreiben()
-            return
-        erstelle_dienstseite()
+        with warnings.catch_warnings(action="ignore"):
+            if sys.argv[1:] == ["--platzhalter"]:
+                platzhalter_schreiben()
+                return
+            erstelle_dienstseite()
     except Exception as e:
         print(f"Fehler: Küchendienst-Seite konnte nicht erstellt werden ({type(e).__name__})", file=sys.stderr)
         sys.exit(3)
