@@ -12,6 +12,8 @@ angezeigt werden:
   Bild; den früheren Screenshot-Dienst gibt es seit 18.12.2026 nicht mehr
 - Küchendienst-Seite (`public/kuechendienst/`): wer diese Woche Küchendienst hat, aus einer ICS-Quelle (siehe
   „Küchendienst-Seite“)
+- 10 Störungsseiten (`public/stoerungen/1/` bis `10/`): je Meldung eines RSS-Feeds zum öffentlichen Verkehr in Wien
+  eine Seite (siehe „Störungsseiten“)
 - Startseite mit Links (`public/index.html`)
 
 Repo und Pages sind **öffentlich**, ebenso die Action-Logs.
@@ -29,9 +31,11 @@ statt `gap`, kein `min()`/`clamp()`, kein `aspect-ratio`; Grid ohne Not meiden.
 
 - `.github/workflows/snapshots.yml` – baut alles und deployt auf Pages. Zwei Jobs: `rendern` (Snapshots in
   Chrome, Schritt R4, gibt nur die PNGs als Artefakt weiter) und `build-and-publish` (Küchendienst Schritt 5,
-  Wetter 5b, übernimmt die Bilder in Schritt 6, ruft je Seite `safe_fetch.sh` auf (Schritte 7–10), Deploy).
-- `.github/workflows/kalender_schritt.sh`, `wetter_schritt.sh` – Schritte 5 und 5b samt Ersatz (veröffentlichten
-  Stand übernehmen oder Lauf abbrechen); eine Funktion je Schritt, die Reihenfolge steht am Dateiende
+  Wetter 5b, Störungen 5c, übernimmt die Bilder in Schritt 6, ruft je Seite `safe_fetch.sh` auf (Schritte 7–10),
+  Deploy).
+- `.github/workflows/kalender_schritt.sh`, `wetter_schritt.sh`, `stoerungen_schritt.sh` – Schritte 5, 5b und 5c samt
+  Ersatz (veröffentlichten Stand übernehmen oder Lauf abbrechen); eine Funktion je Schritt, die Reihenfolge steht am
+  Dateiende
 - `.github/workflows/erstelle_snapshot.py` – Einstieg zum Rendern der Snapshot-Bilder auf dem Runner
   (vorinstalliertes Chrome über Playwright). Die Arbeit steckt im Paket daneben:
 - `.github/workflows/snapshot/` – das Render-Skript, ein Modul je Aufgabe (siehe „Aufbau“ unter „Snapshots
@@ -166,7 +170,7 @@ Schrittnummern in `tests/test_workflow.py` anpassen; die Tests prüfen dann jede
   statt einer leeren. Unerwartete Ausnahmen fängt `main()` ab und meldet nur den Typ (kein Traceback im Log).
 - Am Wochenende zeigt die Küchendienst-Seite die vergangene Woche (vom Nutzer am 18.12.2026 akzeptiert).
 - Alle Seiten (Snapshots, Küchendienst, Wetter) laden sich per `<meta http-equiv="refresh" content="1800">` alle
-  30 Minuten selbst neu, unabhängig davon, ob EasySignage neu lädt.
+  30 Minuten selbst neu, unabhängig davon, ob EasySignage neu lädt; die Störungsseiten alle 10 Minuten (`600`).
 
 ## Snapshots selbst rendern (seit Dezember 2026)
 
@@ -572,6 +576,46 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
   Hitze/Kälte, Starkregen, Station/Wind/MET ausgefallen). Vorschau zum Ansehen im Browser:
   `python tests/wetterlagen.py ZIEL` (schreibt `ZIEL/<wetterlage>/<seite>.html`). Nach Layout-Änderungen die
   Vorschau im Browser auf Überlauf prüfen (dreistellige Temperaturen, längster Text „Schweres Gewitter mit Schneeregen“).
+
+## Störungsseiten (seit Dezember 2026)
+
+Ersetzen das RSS-Widget von EasySignage: Es lud den Feed zu selten neu, sodass die TVs alte Meldungen zeigten, und hat
+anders als Webseiten keine Einstellung dafür (Nutzer, 22.12.2026). So umgesetzt wie von ihm vorgeschlagen: je Meldung
+eine Seite, alle zusammen in einer Playlist, Full HD, kein JavaScript. `public/stoerungen/1/` bis `10/`, dazu die
+Linkliste `public/stoerungen/index.html`; Workflow-Schritt **5c** (ohne Secrets).
+
+- **Quelle:** `https://origamihase.github.io/wien-oepnv/feed.xml`, ein eigenes Projekt des Nutzers
+  (`Origamihase/wien-oepnv`), öffentlich. Der Feed wird Tag und Nacht alle 30 Minuten neu erstellt (kurz nach :00 und
+  :30) und enthält immer 10 Meldungen (in allen 867 Ständen vom 14.10. bis 22.12.2026). Auswahl, Reihenfolge und
+  Kürzung der Texte sind Sache des Feeds; hier wird nichts aussortiert oder umgeschrieben.
+- **Aktualität:** Die Seiten sind so aktuell wie der letzte Lauf von `snapshots.yml` (siehe „Bekanntes Problem“). Bei
+  den Auslösern um :15/:45 ist der Feed dann etwa 15 Minuten alt. „Stand“ in der Fußleiste ist die Zeit, zu der der
+  Feed erstellt wurde (`lastBuildDate`), nicht die des Laufs. Ist der Feed älter als 3 Stunden, warnt der Lauf
+  (`FEED_ALT_AB`). Neu laden sich die Seiten alle 10 Minuten (`NEU_LADEN`), passend zur „Refresh rate“ von 10 Minuten
+  in EasySignage; so lange darf der Browser eine Seite von GitHub Pages auch behalten.
+- **Immer 10 Seiten**, weil in der Playlist feste Adressen stehen. Hat der Feed einmal weniger Meldungen, beginnen die
+  übrigen Seiten wieder von vorn; ohne Meldungen steht auf allen „Derzeit sind keine Störungen gemeldet.“.
+- Aufbau: Einstieg `erstelle_stoerungen.py`, Paket `.github/workflows/stoerungen/` mit einem Modul je Aufgabe
+  (`meldung`, `quelle`, `linien`, `herkunft`, `masse`, `seite`, `ablauf`); Abhängigkeiten nur `ablauf` →
+  `quelle`/`seite` → die übrigen (Test `Aufbau` in `tests/test_stoerungen.py`).
+- Aussehen wie die Küchendienst-Seite (grüne Leisten). Links auf Grau die Linien als Kacheln in den in Wien üblichen
+  Farben (`linien.py`), bei Bahnmeldungen ohne Linie „Bahn“; rechts Überschrift, Text und Zeitraum. Der Zeitraum ist
+  rot, wenn die Störung heute begonnen hat („Seit 09:32“, „Seit heute“), sonst grün. Pfeile (→ ↔) sind als SVG
+  gezeichnet, weil „↔“ auf manchen Geräten als buntes Emoji erscheint.
+- Ohne JavaScript kann die Seite nicht nachmessen, was hineinpasst: `masse.py` schätzt die Größen aus der Textlänge,
+  großzügig, weil die Schrift des TVs nicht genau bekannt ist. Beim Bau mit allen 2647 verschiedenen Meldungen jener
+  867 Stände in Chromium nachgemessen, die längsten auch mit einer viel breiteren Schrift, eine Auswahl in Chromium 56.
+  Wer Größen ändert, misst wieder nach (`PasstInsBild` in `tests/test_stoerungen.py` tut das mit Extremfällen).
+- Unter jeder Meldung steht die Quelle (`herkunft.py`, nach `NOTICE.md` im Repo des Feeds): Wiener Linien und Stadt Wien
+  unter CC BY 4.0 (Quelle, Lizenz und Hinweis auf die Bearbeitung sind Pflicht), © ÖBB. Für die Texte der ÖBB gibt es
+  keine offene Lizenz: In Tests und Beispielen stehen deshalb nur erfundene Meldungen (`tests/stoerungsfeed.py`).
+- Fehlerverhalten (`stoerungen_schritt.sh`) wie bei Küchendienst und Wetter: Feed nicht abrufbar oder unbrauchbar → je
+  Seite veröffentlichten Stand übernehmen (nur mit Merkmal `class="stoerung"` und vollständig angekommen); HTTP 404
+  (Erstlauf) → Platzhalter; sonst Abbruch des Laufs. Meldungen nur mit Fehlertyp, ohne Traceback.
+- Aus Cloud-Sessions ist die Adresse des Feeds nicht erreichbar (Proxy); dieselbe Datei liegt als `docs/feed.xml` im
+  Repo des Feeds. Vorschau: `python .github/workflows/erstelle_stoerungen.py --datei feed.xml --ziel ZIEL`.
+- Tests: `tests/test_stoerungen.py`, `tests/test_stoerungen_workflow.py` (Schritt 5c gegen lokalen Server, der auch den
+  Feed spielt).
 
 ## Testen
 

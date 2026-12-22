@@ -141,12 +141,12 @@ class WorkflowSchritt(unittest.TestCase):
             for kennung in KENNUNGEN:
                 self.assertIn(f'<li><a href="./{kennung}/">Snapshot {kennung}</a></li>', startseite)
             self.assertIn('<li><a href="./kuechendienst/">Küchendienst</a></li>', startseite)
-            # Dazu Küchendienst und Wetter (dessen Ordner legt Schritt 5b an), sonst nichts: Den öffentlichen
-            # Kalender gibt es seit 22.12.2026 nicht mehr
+            # Dazu Küchendienst, Wetter und Störungen (deren Ordner legen die Schritte 5b und 5c an), sonst nichts:
+            # Den öffentlichen Kalender gibt es seit 22.12.2026 nicht mehr
             angelegt = {p.name for p in (ordner / "public").iterdir() if p.is_dir()}
             self.assertEqual(angelegt, {*KENNUNGEN, "kuechendienst"})
             self.assertEqual(sorted(re.findall(r'href="([^"]*)"', startseite)),
-                             sorted(f"./{ziel}/" for ziel in (*KENNUNGEN, "kuechendienst", "wetter")))
+                             sorted(f"./{ziel}/" for ziel in (*KENNUNGEN, "kuechendienst", "wetter", "stoerungen")))
 
     def test_adressen_stehen_nur_dem_render_schritt_zur_verfuegung(self):
         zeilen = WORKFLOW.read_text(encoding="utf-8").splitlines()
@@ -424,12 +424,14 @@ class Jobs(unittest.TestCase):
             if "uses:" in zeile:
                 self.assertRegex(zeile, r"uses: [\w.-]+/[\w.-]+@[0-9a-f]{40} # v\d", zeile)
 
-    def test_schritte_5_und_5b_rufen_ihre_skripte(self):
+    def test_schritte_5_bis_5c_rufen_ihre_skripte(self):
         # Die Logik steht in eigenen Skripten (modular), nicht als Bash im Workflow
         self.assertEqual(schritt_run_block_einzeilig("5. Küchendienst-Seite erstellen"),
                          "bash .github/workflows/kalender_schritt.sh")
         self.assertEqual(schritt_run_block_einzeilig("5b. Wetterseiten erstellen"),
                          "bash .github/workflows/wetter_schritt.sh")
+        self.assertEqual(schritt_run_block_einzeilig("5c. Störungsseiten erstellen"),
+                         "bash .github/workflows/stoerungen_schritt.sh")
 
 
 def schritt_run_block_einzeilig(name: str) -> str:
