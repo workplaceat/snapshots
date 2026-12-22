@@ -3,8 +3,8 @@
 Dienste: wer in der angezeigten Woche Küchendienst hat (für die Seite public/kuechendienst/).
 
 Grundlage sind die Termine der Woche, wie sie der Sammler liefert (also schon gefiltert: nie privat oder
-vertraulich, Serien, Absagen und Ausnahmen berücksichtigt). Hier zählen nur Termine mit „Küchendienst“ im
-Titel. Der Titel hat im Kalender die Form „Küchendienst <Küche>- <Wer>“, z. B. „Küchendienst Küche Nord- Team A“:
+vertraulich, Serien, Absagen und Ausnahmen berücksichtigt). Hier zählen nur Termine, deren Titel mit „Küchendienst“
+beginnt. Er hat im Kalender die Form „Küchendienst <Küche>- <Wer>“, z. B. „Küchendienst Küche Nord- Team A“:
 Der Trenner ist ein Bindestrich mit Leerzeichen auf mindestens einer Seite, damit Namen wie „E-Commerce“
 ganz bleiben. Fehlt der Trenner, steht alles nach „Küchendienst“ als „Wer“ da (ohne Küche).
 
@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 BEGRIFF = "Küchendienst"
 
-_BEGRIFF_RE = re.compile(re.escape(BEGRIFF), re.IGNORECASE)
+_BEGRIFF_RE = re.compile(re.escape(BEGRIFF) + r"\b", re.IGNORECASE)
 # Bindestrich oder Gedankenstrich mit Leerzeichen auf mindestens einer Seite
 _TRENNER_RE = re.compile(r"\s*[-–—]\s+|\s+[-–—]\s*")
 _RAND = " \t:;,-–—"
@@ -39,7 +39,7 @@ class Dienst:
 def titel_zerlegen(titel: str) -> Optional[Tuple[str, str]]:
     """(Küche, Wer) aus einem Termintitel (Klartext); None, wenn es kein Küchendienst ist."""
     text = " ".join(unicodedata.normalize("NFC", titel).split())
-    treffer = _BEGRIFF_RE.search(text)
+    treffer = _BEGRIFF_RE.match(text)
     if not treffer:
         return None
     rest = text[treffer.end():].strip(_RAND)

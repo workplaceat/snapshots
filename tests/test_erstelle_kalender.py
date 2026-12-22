@@ -527,8 +527,33 @@ class Regression(KalenderTestBasis):
             DESCRIPTION:Küchendienst übernimmt Team B
             LOCATION:Küchendienst
             """,
+            # … und dort nur das erste Wort
+            """
+            UID:e@test
+            DTSTART;VALUE=DATE:20261203
+            DTEND;VALUE=DATE:20261204
+            SUMMARY:Besprechung Küchendienst
+            """,
+            """
+            UID:f@test
+            DTSTART;VALUE=DATE:20261204
+            DTEND;VALUE=DATE:20261205
+            SUMMARY:Küchendienstplan
+            """,
         ))
         self.assertWoche(tage, {"Montag": [("08:00", "KÜCHENDIENST Team A")]})
+
+    def test_leerzeichen_vor_dem_titel_stoert_nicht(self):
+        tage, _ = erzeuge(ics(
+            """
+            UID:a@test
+            DTSTART;TZID=Europe/Vienna:20261130T080000
+            DTEND;TZID=Europe/Vienna:20261130T090000
+            SUMMARY:  Küchendienst Team A
+            """,
+        ))
+        self.assertEqual([[titel.strip() for _, titel in termine] for termine in tage.values() if termine],
+                         [["Küchendienst Team A"]])
 
     def test_privater_einzeltermin_wird_nicht_angezeigt(self):
         tage, _ = erzeuge(ics(

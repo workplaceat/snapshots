@@ -31,7 +31,10 @@ jobs:
           python-version: '3.11'
 
       - name: Python-Abhängigkeiten installieren
-        run: pip install -r requirements.txt
+        # Wie in snapshots.yml nur, was in der Liste steht. „pip check“ scheitert, wenn dort etwas fehlt.
+        run: |
+          pip install --no-deps -r requirements.txt
+          pip check
 
       - name: Regressionstests
         shell: bash

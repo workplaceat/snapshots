@@ -1,8 +1,16 @@
 # Feste, im Betrieb erprobte Versionen (keine ungeprüften Updates).
-# Werden von snapshots.yml und tests.yml installiert.
+# Werden von snapshots.yml und tests.yml installiert, beide mit --no-deps: Es kommt nur, was hier steht.
 requests==2.34.2
 icalendar==7.3.2
 python-dateutil==4.0.0
+# Was diese drei selbst brauchen. Ohne feste Version holte jeder Lauf die neueste Fassung: ungeprüften Code in den
+# Job, der die ICS-Adresse kennt und veröffentlichen darf.
+certifi==2026.11.20
+charset-normalizer==3.5.3
+idna==3.22
+typing-extensions==4.16.0
+tzdata==2026.6
+urllib3==2.8.1
 # Steuert das auf dem Runner vorinstallierte Chrome für die Snapshots (erstelle_snapshot.py).
 # Es wird kein eigener Browser heruntergeladen (kein "playwright install").
 # greenlet ist die einzige Abhängigkeit von Playwright (verlangt: >=3.1.1,<4) und hier ebenfalls fest.

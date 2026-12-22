@@ -82,7 +82,6 @@ class TitelZerlegen(unittest.TestCase):
             "Küchendienst Küche Süd – Einkauf": ("Küche Süd", "Einkauf"),
             "Küchendienst: E-Commerce": ("", "E-Commerce"),
             "küchendienst  Anna   Muster": ("", "Anna Muster"),
-            "Office Küchendienst Küche Nord- Team A": ("Küche Nord", "Team A"),
             "Küchendienst": ("", ""),
             # zerlegtes „ü“ (NFD) wie aus manchen Kalendern
             "Ku\u0308chendienst Küche Nord- Team A": ("Küche Nord", "Team A"),
@@ -92,7 +91,8 @@ class TitelZerlegen(unittest.TestCase):
                 self.assertEqual(dienste.titel_zerlegen(titel), erwartet)
 
     def test_kein_kuechendienst(self):
-        for titel in ("Materialausgabe Lager", "Kuchen im Büro", ""):
+        for titel in ("Materialausgabe Lager", "Kuchen im Büro", "", "Besprechung Küchendienst- Team A",
+                      "Office Küchendienst Küche Nord- Team A", "Küchendienstplan- Team A"):
             with self.subTest(titel=titel):
                 self.assertIsNone(dienste.titel_zerlegen(titel))
 
@@ -294,6 +294,19 @@ class NurKuechendienste(unittest.TestCase):
         DTEND;VALUE=DATE:20261203
         SUMMARY:GEHEIM-Urlaub
         DESCRIPTION:Küchendienst GEHEIM-Vertretung
+        """,
+        # „Küchendienst“ steht im Titel, aber nicht als erstes Wort
+        """
+        UID:GEHEIM-uid-7
+        DTSTART;VALUE=DATE:20261202
+        DTEND;VALUE=DATE:20261203
+        SUMMARY:GEHEIM-Besprechung Küchendienst- GEHEIM-Person
+        """,
+        """
+        UID:GEHEIM-uid-8
+        DTSTART;VALUE=DATE:20261202
+        DTEND;VALUE=DATE:20261203
+        SUMMARY:Küchendienstplan GEHEIM-Abteilung- GEHEIM-Person
         """,
         # ohne Titel
         """
