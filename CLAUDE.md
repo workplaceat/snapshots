@@ -595,6 +595,13 @@ Linkliste `public/stoerungen/index.html`; Workflow-Schritt **5c** (ohne Secrets)
   (`Origamihase/wien-oepnv`), öffentlich. Der Feed wird Tag und Nacht alle 30 Minuten neu erstellt (kurz nach :00 und
   :30) und enthält immer 10 Meldungen (in allen 867 Ständen vom 14.10. bis 22.12.2026). Auswahl, Reihenfolge und
   Kürzung der Texte sind Sache des Feeds; hier wird nichts aussortiert oder umgeschrieben.
+- **Zwei Adressen, die neuere Fassung zählt** (`quelle.neuester_feed()`): die offizielle auf GitHub Pages und dieselbe
+  Datei direkt im Repo des Feeds (`raw.githubusercontent.com`, `docs/feed.xml`). Auf GitHub Pages kommt eine neue
+  Fassung erst mit dem nächsten Pages-Build an, und davor sitzt ein Zwischenspeicher (10 Minuten), den ein Zusatz in der
+  Adresse (`?t=…`) nicht umgeht. Am 22.12.2026 bekam der Lauf von 12:45 von dort noch den Feed von 12:00, obwohl der von
+  12:32 im Repo lag; so stand auf den TVs bis 13:16 ein veralteter Stand (dem Nutzer aufgefallen; sein Ziel: alle 30
+  Minuten der neueste Feed). Ist eine Adresse nicht verwendbar, genügt die andere (`::notice::`). Was von wo kam, steht
+  im Log (`Störungs-Feed: Repo 22.12. 12:32, GitHub Pages 22.12. 12:00`).
 - **Aktualität:** Die Seiten sind so aktuell wie der letzte Lauf von `snapshots.yml` (siehe „Bekanntes Problem“). Bei
   den Auslösern um :15/:45 ist der Feed dann etwa 15 Minuten alt. „Stand“ in der Fußleiste ist die Zeit, zu der der
   Feed erstellt wurde (`lastBuildDate`), nicht die des Laufs. Ist der Feed älter als 3 Stunden, warnt der Lauf
@@ -610,6 +617,10 @@ Linkliste `public/stoerungen/index.html`; Workflow-Schritt **5c** (ohne Secrets)
   Stammstrecke) oder „Baustelle“ (Stadt Wien: Der Titel ist dort nur die Straße). Rechts Überschrift, Text und
   Zeitraum. Der Zeitraum ist rot, wenn die Störung heute begonnen hat („Seit 09:32“, „Seit heute“), sonst grün.
   Pfeile (→ ↔) sind als SVG gezeichnet, weil „↔“ auf manchen Geräten als buntes Emoji erscheint.
+- **Farben der Bahn** wie bei der ÖBB (Frage des Nutzers, 22.12.2026), nach dem Netzplan „Nahverkehr Ostregion“ von ÖBB
+  und VOR: S-Bahn blau, S45 gelbgrün, REX dunkelgrau, R hellgrau, CJX rot; Fernzüge (RJ, IC, NJ …) stehen dort nicht und
+  sind grau wie REX. Auf Gelbgrün und Hellgrau ist die Schrift dunkel statt weiß wie im Plan, sonst wäre sie am TV kaum
+  zu lesen.
 - Ohne JavaScript kann die Seite nicht nachmessen, was hineinpasst: `masse.py` schätzt die Größen aus der Textlänge,
   großzügig, weil die Schrift des TVs nicht genau bekannt ist. Wer Größen ändert, misst wieder nach (`PasstInsBild` in
   `tests/test_stoerungen.py` tut das mit Extremfällen).
@@ -624,8 +635,8 @@ Linkliste `public/stoerungen/index.html`; Workflow-Schritt **5c** (ohne Secrets)
 - Fehlerverhalten (`stoerungen_schritt.sh`) wie bei Küchendienst und Wetter: Feed nicht abrufbar oder unbrauchbar → je
   Seite veröffentlichten Stand übernehmen (nur mit Merkmal `class="stoerung"` und vollständig angekommen); HTTP 404
   (Erstlauf) → Platzhalter; sonst Abbruch des Laufs. Meldungen nur mit Fehlertyp, ohne Traceback.
-- Aus Cloud-Sessions ist die Adresse des Feeds nicht erreichbar (Proxy); dieselbe Datei liegt als `docs/feed.xml` im
-  Repo des Feeds. Vorschau: `python .github/workflows/erstelle_stoerungen.py --datei feed.xml --ziel ZIEL`.
+- Vorschau: `python .github/workflows/erstelle_stoerungen.py --ziel ZIEL`. Das geht auch in Cloud-Sessions: Dort ist zwar
+  GitHub Pages gesperrt (Proxy), die Adresse im Repo des Feeds aber erreichbar. Mit `--datei feed.xml` aus einer Datei.
 - Tests: `tests/test_stoerungen.py`, `tests/test_stoerungen_workflow.py` (Schritt 5c gegen lokalen Server, der auch den
   Feed spielt).
 

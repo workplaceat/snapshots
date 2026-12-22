@@ -147,17 +147,30 @@ class FeedEinlesen(unittest.TestCase):
 
 
 class LadeFeed(unittest.TestCase):
-    def laden(self, *antworten) -> tuple[object, mock.Mock, str]:
-        """lade_feed() mit nachgestellten Antworten; liefert (Ergebnis oder Ausnahme, Mock, Ausgabe)."""
-        get = mock.Mock(side_effect=antworten)
+    """Abruf mit nachgestellten Antworten: je Adresse eine Liste, die der Reihe nach verbraucht wird."""
+
+    REPO = "https://raw.githubusercontent.com/Origamihase/wien-oepnv/main/docs/feed.xml"
+    PAGES = "https://origamihase.github.io/wien-oepnv/feed.xml"
+
+    def laden(self, repo: list, pages: list) -> tuple[object, list[str], str]:
+        """neuester_feed(); liefert (Ergebnis oder Ausnahme, die abgefragten Adressen, Ausgabe)."""
+        antworten, abfragen = {self.REPO: list(repo), self.PAGES: list(pages)}, []
+
+        def get(adresse, *, timeout):
+            abfragen.append(adresse)
+            antwort = antworten[adresse].pop(0)
+            if isinstance(antwort, Exception):
+                raise antwort
+            return antwort
+
         ausgabe = io.StringIO()
         with mock.patch.object(quelle.requests, "get", get), mock.patch.object(quelle.time, "sleep"), \
-             contextlib.redirect_stderr(ausgabe):
+             contextlib.redirect_stdout(ausgabe), contextlib.redirect_stderr(ausgabe):
             try:
-                ergebnis = quelle.lade_feed()
+                ergebnis = quelle.neuester_feed()
             except quelle.AbrufFehler as e:
                 ergebnis = e
-        return ergebnis, get, ausgabe.getvalue()
+        return ergebnis, abfragen, ausgabe.getvalue()
 
     @staticmethod
     def antwort(status: int, inhalt: bytes = b"") -> requests.Response:
@@ -165,25 +178,47 @@ class LadeFeed(unittest.TestCase):
         r.status_code, r._content = status, inhalt
         return r
 
-    def test_adresse_und_umgehen_des_zwischenspeichers(self):
-        ergebnis, get, _ = self.laden(self.antwort(200, b"feed"))
-        self.assertEqual(ergebnis, b"feed")
-        self.assertEqual(get.call_args.args, ("https://origamihase.github.io/wien-oepnv/feed.xml",))
-        self.assertRegex(get.call_args.kwargs["params"]["t"], r"^\d{10}$")
-        self.assertIsNotNone(get.call_args.kwargs["timeout"])
+    def fassung(self, uhrzeit: str) -> requests.Response:
+        """Der Feed, erstellt um uhrzeit; seine einzige Meldung nennt sie im Titel."""
+        return self.antwort(200, feed_xml((f"U6: Fassung {uhrzeit}", "[Heute]", "Wiener Linien"),
+                                          stand=f"Tue, 22 Dec 2026 {uhrzeit}:17 +0100"))
 
-    def test_neuer_versuch_nach_fehlern(self):
-        ergebnis, get, ausgabe = self.laden(
-            self.antwort(503), requests.ConnectionError("Einzelheiten"), self.antwort(200, b"feed"))
-        self.assertEqual(ergebnis, b"feed")
-        self.assertEqual(get.call_count, 3)
-        self.assertEqual(ausgabe, "Versuch 1: Störungs-Feed nicht abrufbar (HTTP 503)\n"
-                                  "Versuch 2: Störungs-Feed nicht abrufbar (ConnectionError)\n")
+    def test_die_neuere_fassung_zaehlt(self):
+        # Wie am 22.12.2026 um 12:46: GitHub Pages lieferte noch den Feed von 12:00
+        for repo, pages in (("12:32", "12:00"), ("12:00", "12:32"), ("12:32", "12:32")):
+            with self.subTest(repo=repo, pages=pages):
+                feed, abfragen, ausgabe = self.laden([self.fassung(repo)], [self.fassung(pages)])
+                self.assertEqual([m.titel for m in feed.meldungen], ["Fassung 12:32"])
+                self.assertEqual(f"{feed.stand:%H:%M}", "12:32")
+                self.assertEqual(abfragen, [self.REPO, self.PAGES])
+                self.assertEqual(ausgabe, f"Störungs-Feed: Repo 22.12. {repo}, GitHub Pages 22.12. {pages}\n")
 
-    def test_dauerhaft_nicht_abrufbar(self):
-        ergebnis, get, _ = self.laden(*[self.antwort(404)] * 3)
+    def test_eine_adresse_genuegt(self):
+        kaputt = {
+            "HTTP 404": ([self.antwort(404)] * 2, "nicht abrufbar, HTTP 404"),
+            "keine Verbindung": ([requests.ConnectionError("Einzelheiten")] * 2, "nicht abrufbar, ConnectionError"),
+            "Wartungsseite": ([self.antwort(200, b"<html>Wartung</html>")], "kein RSS-Kanal"),
+        }
+        for name, (antworten, grund) in kaputt.items():
+            for ort in ("Repo", "GitHub Pages"):
+                with self.subTest(name, ort=ort):
+                    gut = [self.fassung("12:32")]
+                    feed, _, ausgabe = self.laden(*((antworten, gut) if ort == "Repo" else (gut, antworten)))
+                    self.assertEqual([m.titel for m in feed.meldungen], ["Fassung 12:32"])
+                    self.assertIn(f"::notice::Störungen: Feed ({ort}) nicht verwendbar ({grund}).\n", ausgabe)
+                    self.assertNotIn("Einzelheiten", ausgabe)
+
+    def test_zweiter_versuch_nach_einem_fehler(self):
+        feed, abfragen, ausgabe = self.laden([self.antwort(503), self.fassung("12:32")], [self.fassung("12:00")])
+        self.assertEqual(f"{feed.stand:%H:%M}", "12:32")
+        self.assertEqual(abfragen, [self.REPO, self.REPO, self.PAGES])
+        self.assertNotIn("::notice::", ausgabe)
+
+    def test_keine_adresse_brauchbar(self):
+        ergebnis, abfragen, _ = self.laden([self.antwort(429)] * 2, [self.antwort(200, b"")])
         self.assertIsInstance(ergebnis, quelle.AbrufFehler)
-        self.assertEqual(get.call_count, 3)
+        self.assertEqual(str(ergebnis), "Störungs-Feed an keiner Adresse verwendbar.")
+        self.assertEqual(abfragen, [self.REPO, self.REPO, self.PAGES])
 
 
 class LinienFarben(unittest.TestCase):
@@ -200,7 +235,8 @@ class LinienFarben(unittest.TestCase):
                    "25BR 44BR 49BR 41AR 86AR 89AR",
         "Nachtbus": "N6 N8 N20 N23 N25 N29 N31 N35 N38 N41 N43 N46 N49 N60 N62 N65 N66 N67 N71 N75 "
                     "N17R N24R N30R N35R N36R N54R N61R N64R N68R N81R N84R N90R N91R",
-        "S-Bahn": "S1 S2 S3 S4 S7 S40 S45 S50 S60 S80",
+        "S-Bahn": "S1 S2 S3 S4 S7 S40 S50 S60 S80",
+        "S45": "S45",
     }
     # Was nicht in der Liste steht: Ersatzlinien, Züge, ältere Schreibweisen und die Wörter für Meldungen ohne Linie
     WEITERE = {
@@ -208,7 +244,9 @@ class LinienFarben(unittest.TestCase):
         "Badner Bahn": ("WLB",),
         "Autobus": ("26E", "41E", "71E", "U6E", "SEV U1", "250", "250A"),
         "S-Bahn": ("S-Bahn",),
-        "Regionalzug": ("R40", "REX41", "CJX9", "REX"),
+        "Regionalzug": ("R40", "R81", "R"),
+        "Cityjet Xpress": ("CJX5", "CJX9"),
+        "REX und Fernzug": ("REX", "REX41", "RJ", "RJX", "RJ162", "IC", "ICE", "EC", "EN", "NJ", "D816", "WB", "CAT"),
         "Baustelle": ("Baustelle",),
         "sonst": ("Bahn", "U7", "U", "…"),
     }
@@ -479,9 +517,9 @@ class Ablauf(unittest.TestCase):
 
     def lauf(self, *argumente: str, feed: bytes | Exception | None = None) -> tuple[int, str]:
         """main() mit nachgestelltem Feed; liefert (Exit-Code, Ausgabe)."""
-        laden = mock.Mock(side_effect=feed) if isinstance(feed, Exception) else mock.Mock(return_value=feed)
+        laden = mock.Mock(side_effect=feed) if isinstance(feed, Exception) else lambda: quelle.feed_einlesen(feed)
         ausgabe = io.StringIO()
-        with mock.patch.object(ablauf, "lade_feed", laden), \
+        with mock.patch.object(ablauf, "neuester_feed", laden), \
              contextlib.redirect_stdout(ausgabe), contextlib.redirect_stderr(ausgabe):
             code = ablauf.main(["--ziel", str(self.ziel), *argumente])
         return code, ausgabe.getvalue()
@@ -526,7 +564,7 @@ class Ablauf(unittest.TestCase):
 
     def test_fehler_schreiben_nichts_und_nennen_keine_inhalte(self):
         faelle = {
-            "Abruf": (quelle.AbrufFehler("Störungs-Feed konnte nicht geladen werden."), 2),
+            "Abruf": (quelle.AbrufFehler("Störungs-Feed an keiner Adresse verwendbar."), 2),
             "Daten": (b"<html>GEHEIM", 3),
             "unerwartet": (RuntimeError("GEHEIM"), 3),
         }
