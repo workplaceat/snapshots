@@ -1,12 +1,18 @@
 # -*- coding: utf-8 -*-
 """
-Linien: Verkehrsmittel und Farben einer Linie, damit man die eigene auf einen Blick erkennt.
+Linien: was links auf den Kacheln steht und in welchen Farben, damit man die eigene Linie auf einen Blick erkennt.
 
-Die Kennzeichnung folgt den Wiener Liniennummern: „U6“ U-Bahn, „S80“ S-Bahn, „REX41“/„R40“/„CJX9“ Regionalzug,
-„N31“ Nachtbus, „13A“/„58B“ Autobus, „71“/„D“/„O“ Straßenbahn. Ein „R“ am Ende steht für den Rufbus.
+Die Kennzeichnung folgt den Wiener Liniennummern: „U6“ U-Bahn, „S80“ S-Bahn, „REX41“/„R40“/„CJX9“ Regionalzug, „LB“
+Badner Bahn, „N31“ Nachtbus, „13A“/„58B“ und dreistellige Nummern Autobus, „71“/„D“/„O“ Straßenbahn. Ein „R“ am Ende
+steht für den Rufbus. Ersatzlinien fahren als Bus, wenn das „E“ am Ende steht oder „SEV“ am Anfang („Ersatzbus 26E“,
+„Schienenersatzverkehr U6E“, „SEV U1“), mit dem „E“ am Anfang als Straßenbahn („Ersatzstraßenbahnlinie E3“).
+
+Nennt eine Meldung keine Linie, sagt die Kachel, worum es geht: „Bahn“ (die ÖBB nennen oft nur die Strecke), „S-Bahn“
+(Verspätungen auf der Stammstrecke), „Baustelle“ (Stadt Wien, dort ist der Titel nur der Name der Straße).
+
 Farben: Linienfarben der U-Bahn, sonst die in Wien üblichen Farben des Verkehrsmittels (Quelle: Vorlage „ÖPNV Wien“
-und Artikel „U-Bahn Wien“ der deutschen Wikipedia, abgerufen am 22.12.2026). Alles andere (etwa Ersatzlinien) ist
-neutral grau. Meldungen der Bahn nennen oft nur die Strecke; statt einer Linie steht dort „Bahn“.
+und Artikel „U-Bahn Wien“ der deutschen Wikipedia, abgerufen am 22.12.2026). Badner Bahn weiß auf blau wie ihre
+Stationsschilder, Baustelle schwarz auf gelb wie Baustellenschilder, alles andere neutral grau.
 """
 
 from __future__ import annotations
@@ -23,6 +29,7 @@ class Farben(NamedTuple):
 
 
 NEUTRAL = Farben("#4A4A4A", WEISS)
+BAUSTELLE = Farben("#FFC800", "#282828")
 
 U_BAHN = {
     "U1": Farben("#E3000F", WEISS),
@@ -35,21 +42,27 @@ U_BAHN = {
 
 # Der erste Treffer zählt (die ganze Linie muss passen)
 _VERKEHRSMITTEL = (
-    (re.compile(r"S\d+"), Farben("#009DDD", WEISS)),                # S-Bahn
-    (re.compile(r"(?:R|REX|CJX)\d*"), Farben("#696969", WEISS)),    # Regionalzug
-    (re.compile(r"N\d+R?"), Farben("#122A5E", "#F5E700")),          # Nachtbus (gelb auf blau)
-    (re.compile(r"\d+[AB]R?"), Farben("#122A5E", WEISS)),           # Autobus
-    (re.compile(r"\d+|D|O"), Farben("#B80000", WEISS)),             # Straßenbahn
+    (re.compile(r"S\d+|S-Bahn"), Farben("#009DDD", WEISS)),                       # S-Bahn
+    (re.compile(r"(?:R|REX|CJX)\d*"), Farben("#696969", WEISS)),                  # Regionalzug
+    (re.compile(r"W?LB"), Farben("#0060A8", WEISS)),                              # Badner Bahn (bis Mitte 2026 „WLB“)
+    (re.compile(r"N\d+R?"), Farben("#122A5E", "#F5E700")),                        # Nachtbus (gelb auf blau)
+    (re.compile(r"\d+[A-Z]R?|\d{3,}|U\dE|SEV.*"), Farben("#122A5E", WEISS)),      # Autobus, auch als Ersatz
+    (re.compile(r"\d+|D|O|E\d"), Farben("#B80000", WEISS)),                       # Straßenbahn
+    (re.compile(r"Baustelle"), BAUSTELLE),
 )
 
-
 # Kennzeichen für Meldungen ohne Linie, je Quelle
-_OHNE_LINIE = {"ÖBB": ("Bahn",), "VOR/VAO": ("Bahn",)}
+_OHNE_LINIE = {"ÖBB": "Bahn", "VOR/VAO": "Bahn", "Stadt Wien": "Baustelle"}
 
 
-def kennzeichen(linien: tuple[str, ...], quelle: str) -> tuple[str, ...]:
-    """Was links auf den Kacheln steht: die Linien, bei der Bahn sonst „Bahn“, sonst nichts."""
-    return linien or _OHNE_LINIE.get(quelle, ())
+def kennzeichen(linien: tuple[str, ...], titel: str, quelle: str) -> tuple[str, ...]:
+    """Was links auf den Kacheln steht: die Linien, sonst das Verkehrsmittel oder „Baustelle“, sonst nichts."""
+    if linien:
+        # Der Feed schreibt „SEVU1“ (er entfernt Leerzeichen in Linien), die Wiener Linien schreiben „SEV U1“
+        return tuple(re.sub(r"^SEV(?=\w)", "SEV ", linie) for linie in linien)
+    if titel.startswith("S-Bahn"):
+        return ("S-Bahn",)
+    return (_OHNE_LINIE[quelle],) if quelle in _OHNE_LINIE else ()
 
 
 def farben(linie: str) -> Farben:

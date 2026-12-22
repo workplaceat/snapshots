@@ -606,13 +606,18 @@ Linkliste `public/stoerungen/index.html`; Workflow-Schritt **5c** (ohne Secrets)
   (`meldung`, `quelle`, `linien`, `herkunft`, `masse`, `seite`, `ablauf`); Abhängigkeiten nur `ablauf` →
   `quelle`/`seite` → die übrigen (Test `Aufbau` in `tests/test_stoerungen.py`).
 - Aussehen wie die Küchendienst-Seite (grüne Leisten). Links auf Grau die Linien als Kacheln in den in Wien üblichen
-  Farben (`linien.py`), bei Bahnmeldungen ohne Linie „Bahn“; rechts Überschrift, Text und Zeitraum. Der Zeitraum ist
-  rot, wenn die Störung heute begonnen hat („Seit 09:32“, „Seit heute“), sonst grün. Pfeile (→ ↔) sind als SVG
-  gezeichnet, weil „↔“ auf manchen Geräten als buntes Emoji erscheint.
+  Farben (`linien.py`); nennt die Meldung keine Linie, steht dort „Bahn“ (ÖBB), „S-Bahn“ (Verspätungen der
+  Stammstrecke) oder „Baustelle“ (Stadt Wien: Der Titel ist dort nur die Straße). Rechts Überschrift, Text und
+  Zeitraum. Der Zeitraum ist rot, wenn die Störung heute begonnen hat („Seit 09:32“, „Seit heute“), sonst grün.
+  Pfeile (→ ↔) sind als SVG gezeichnet, weil „↔“ auf manchen Geräten als buntes Emoji erscheint.
 - Ohne JavaScript kann die Seite nicht nachmessen, was hineinpasst: `masse.py` schätzt die Größen aus der Textlänge,
-  großzügig, weil die Schrift des TVs nicht genau bekannt ist. Beim Bau mit allen 2647 verschiedenen Meldungen jener
-  867 Stände in Chromium nachgemessen, die längsten auch mit einer viel breiteren Schrift, eine Auswahl in Chromium 56.
-  Wer Größen ändert, misst wieder nach (`PasstInsBild` in `tests/test_stoerungen.py` tut das mit Extremfällen).
+  großzügig, weil die Schrift des TVs nicht genau bekannt ist. Wer Größen ändert, misst wieder nach (`PasstInsBild` in
+  `tests/test_stoerungen.py` tut das mit Extremfällen).
+- **Alle Linien, alle Arten von Meldungen** (Frage des Nutzers, 22.12.2026) geprüft: mit der Linienliste der Wiener
+  Linien (204 Linien) und allen Meldungen seit September 2025, in die heutige Form gebracht (12.792 verschiedene
+  Seiten, in Chromium nachgemessen, die längsten auch mit einer viel breiteren Schrift, je Art eine in Chromium 56).
+  Eine Linie, deren Bezeichnung `linien.py` nicht kennt, erscheint auf einer grauen Kachel, sonst ändert sich nichts.
+  Vergangene Meldungen stehen in der Git-Historie des Feed-Repos: `docs/feed.xml` (fertig) und `cache/` (roh).
 - Unter jeder Meldung steht die Quelle (`herkunft.py`, nach `NOTICE.md` im Repo des Feeds): Wiener Linien und Stadt Wien
   unter CC BY 4.0 (Quelle, Lizenz und Hinweis auf die Bearbeitung sind Pflicht), © ÖBB. Für die Texte der ÖBB gibt es
   keine offene Lizenz: In Tests und Beispielen stehen deshalb nur erfundene Meldungen (`tests/stoerungsfeed.py`).

@@ -33,7 +33,7 @@ import requests  # noqa: E402
 
 from stoerungen import ablauf, herkunft, linien, masse, quelle, seite  # noqa: E402
 from stoerungen.meldung import Feed, Meldung, meldung, text_zerlegen, titel_zerlegen  # noqa: E402
-from stoerungsfeed import BEISPIELE, LANGE, NBSP, feed_xml, zehn  # noqa: E402
+from stoerungsfeed import BEISPIELE, LANGE, NBSP, OHNE_LINIE, feed_xml, zehn  # noqa: E402
 
 STAND = datetime(2026, 12, 22, 11, 2, tzinfo=ZoneInfo("Europe/Vienna"))
 
@@ -94,6 +94,11 @@ class Zerlegen(unittest.TestCase):
         m = meldung("  U6:\n  Neue   Station ", f" Erste Zeile\n   zweite. [Seit{NBSP}09:32]\n", " Wiener Linien ")
         self.assertEqual(m, Meldung(("U6",), "Neue Station", "Erste Zeile zweite.", f"Seit{NBSP}09:32", "Wiener Linien"))
         self.assertEqual(meldung(None, None, None), Meldung((), "", "", "", ""))
+
+    def test_zahl_und_einheit_bleiben_in_einer_zeile(self):
+        m = meldung("18: Kein Halt bis 22:30 Uhr", "Etwa 10 Minuten, 24.2 min, 30 Meter, 3 Minderheiten. [Heute]", "")
+        self.assertEqual(m.titel, f"Kein Halt bis 22:30{NBSP}Uhr")
+        self.assertEqual(m.text, f"Etwa 10{NBSP}Minuten, 24.2{NBSP}min, 30{NBSP}Meter, 3 Minderheiten.")
 
 
 class FeedEinlesen(unittest.TestCase):
@@ -182,23 +187,44 @@ class LadeFeed(unittest.TestCase):
 
 
 class LinienFarben(unittest.TestCase):
-    # Je Verkehrsmittel eine Farbe
-    GRUPPEN = {
-        "Straßenbahn": ("1", "62", "D", "O"),
-        "Autobus": ("5B", "13A", "96A", "41AR", "250A"),
-        "Nachtbus": ("N8", "N31", "N91R"),
-        "S-Bahn": ("S1", "S45", "S80"),
-        "Regionalzug": ("R40", "REX41", "CJX9", "REX"),
-        "sonst": ("26E", "E4", "LB", "Bahn", "U7", "…"),
+    # Je Verkehrsmittel eine Farbe. Alle Linien aus der offenen Liste der Wiener Linien (data.wien.gv.at, CC BY 4.0,
+    # Stand Dezember 2026), damit keine grau bleibt; die 26E steht dort als Straßenbahn, siehe WEITERE.
+    AMTLICH = {
+        "Straßenbahn": "1 2 5 6 9 10 11 12 18 25 26 27 30 31 37 38 40 41 42 43 44 46 49 52 60 62 71 D O E4",
+        "Badner Bahn": "LB",
+        "Autobus": "1A 2A 3A 4A 5A 7A 8A 9A 10A 11A 12A 13A 14A 15A 16A 17A 19A 20A 22A 24A 25A 26A 27A 28A 29A 30A "
+                   "31A 32A 33A 34A 35A 36A 37A 38A 39A 40A 41A 42A 43A 44A 45A 46A 47A 48A 49A 50A 51A 52A 53A 54A "
+                   "56A 57A 58A 59A 60A 61A 62A 63A 64A 65A 66A 67A 68A 69A 70A 71A 72A 73A 74A 76A 77A 78A 79A 80A "
+                   "82A 84A 85A 86A 87A 88A 89A 92A 93A 94A 95A 96A 97A 98A 99A 5B 7B 20B 27B 29B 36B 38B 39B 43B 46B "
+                   "47B 50B 51B 52B 54B 56B 58B 61B 64B 67B 68B 71B 73B 76B 79B 88B 92B 95B 99B "
+                   "25BR 44BR 49BR 41AR 86AR 89AR",
+        "Nachtbus": "N6 N8 N20 N23 N25 N29 N31 N35 N38 N41 N43 N46 N49 N60 N62 N65 N66 N67 N71 N75 "
+                    "N17R N24R N30R N35R N36R N54R N61R N64R N68R N81R N84R N90R N91R",
+        "S-Bahn": "S1 S2 S3 S4 S7 S40 S45 S50 S60 S80",
     }
+    # Was nicht in der Liste steht: Ersatzlinien, Züge, ältere Schreibweisen und die Wörter für Meldungen ohne Linie
+    WEITERE = {
+        "Straßenbahn": ("E3", "33"),
+        "Badner Bahn": ("WLB",),
+        "Autobus": ("26E", "41E", "71E", "U6E", "SEV U1", "250", "250A"),
+        "S-Bahn": ("S-Bahn",),
+        "Regionalzug": ("R40", "REX41", "CJX9", "REX"),
+        "Baustelle": ("Baustelle",),
+        "sonst": ("Bahn", "U7", "U", "…"),
+    }
+
+    def gruppen(self) -> dict[str, tuple[str, ...]]:
+        return {name: (*self.AMTLICH.get(name, "").split(), *self.WEITERE.get(name, ()))
+                for name in {**self.AMTLICH, **self.WEITERE}}
 
     def test_verkehrsmittel(self):
         farben = {}
-        for name, gruppe in self.GRUPPEN.items():
-            with self.subTest(name):
-                self.assertEqual(len({linien.farben(linie) for linie in gruppe}), 1)
+        for name, gruppe in self.gruppen().items():
             farben[name] = linien.farben(gruppe[0])
-        self.assertEqual(len(set(farben.values())), len(self.GRUPPEN))
+            for linie in gruppe:
+                with self.subTest(name, linie=linie):
+                    self.assertEqual(linien.farben(linie), farben[name])
+        self.assertEqual(len(set(farben.values())), len(farben))
         self.assertEqual(farben["sonst"], linien.NEUTRAL)
 
     def test_u_bahn_linien_haben_eigene_farben(self):
@@ -213,16 +239,27 @@ class LinienFarben(unittest.TestCase):
             werte = [int(farbe[i:i + 2], 16) / 255 for i in (1, 3, 5)]
             r, g, b = (w / 12.92 if w <= 0.03928 else ((w + 0.055) / 1.055) ** 2.4 for w in werte)
             return 0.2126 * r + 0.7152 * g + 0.0722 * b
-        for linie in (*linien.U_BAHN, *(gruppe[0] for gruppe in self.GRUPPEN.values())):
+        for linie in (*linien.U_BAHN, *(gruppe[-1] for gruppe in self.gruppen().values())):
             hell, dunkel = sorted(map(helligkeit, linien.farben(linie)), reverse=True)
             with self.subTest(linie=linie):
-                self.assertGreater((hell + 0.05) / (dunkel + 0.05), 2.7 if linie in ("U3", "S1") else 3)
+                self.assertGreater((hell + 0.05) / (dunkel + 0.05), 2.7 if linie in ("U3", "S-Bahn") else 3)
 
-    def test_meldungen_ohne_linie(self):
-        self.assertEqual(linien.kennzeichen((), "ÖBB"), ("Bahn",))
-        self.assertEqual(linien.kennzeichen((), "VOR/VAO"), ("Bahn",))
-        self.assertEqual(linien.kennzeichen(("S80",), "ÖBB"), ("S80",))
-        self.assertEqual(linien.kennzeichen((), "Stadt Wien"), ())
+    def test_kennzeichen(self):
+        faelle = {
+            (("S80",), "Wien Nord ↔ Wien Süd", "ÖBB"): ("S80",),
+            # Der Feed zieht „SEV U1“ (Schienenersatzverkehr) zusammen, in der Linienzeile stört das
+            (("N25", "SEVU1"), "Testplatz", "Wiener Linien"): ("N25", "SEV U1"),
+            # ohne Linie im Titel
+            ((), "Wien Nord ↔ Wien Süd", "ÖBB"): ("Bahn",),
+            ((), "S-Bahn Stammstrecke Verspätungen", "VOR/VAO"): ("S-Bahn",),
+            ((), "Verspätungen", "VOR/VAO"): ("Bahn",),
+            ((), "Testgasse 67", "Stadt Wien"): ("Baustelle",),
+            ((), "Haltestelle Testplatz aufgelassen", "Wiener Linien"): (),
+            ((), "Test", ""): (),
+        }
+        for (alle, titel, name), erwartet in faelle.items():
+            with self.subTest(titel=titel, quelle=name):
+                self.assertEqual(linien.kennzeichen(alle, titel, name), erwartet)
 
 
 class Seite(unittest.TestCase):
@@ -251,8 +288,13 @@ class Seite(unittest.TestCase):
         self.assertNotIn('class="text"', ohne_text)
         self.assertIn('<div class="zeit">Heute</div>', ohne_text)
         self.assertNotIn('class="zeit', seite_zu("12: Umleitung", "Ohne Zeitangabe."))
-        self.assertEqual(kacheln(seite_zu("Wien Nord ↔ Wien Süd", quelle_name="ÖBB")), ["Bahn"])
-        self.assertNotIn('class="linien"', seite_zu("Baustelle Testgasse", quelle_name="Stadt Wien"))
+
+    def test_ohne_linie_sagt_die_kachel_worum_es_geht(self):
+        self.assertEqual([kacheln(seite_zu(*eintrag)) for eintrag in (BEISPIELE[2], *OHNE_LINIE)],
+                         [["Bahn"], ["Baustelle"], ["S-Bahn"], ["N25", "SEV U1"], []])
+        self.assertIn(f"background:{linien.BAUSTELLE.flaeche};color:{linien.BAUSTELLE.schrift}",
+                      seite_zu(*OHNE_LINIE[0]))
+        self.assertNotIn('class="linien"', seite_zu(*OHNE_LINIE[3]))   # keine leere graue Fläche
 
     def test_alles_wird_maskiert(self):
         boese = '<img src=x onerror="alert(1)">'
@@ -324,6 +366,15 @@ class Masse(unittest.TestCase):
             with self.subTest(linien=n):
                 self.assertLessEqual(reihen * (k.hoehe + rand), hoehe - 40)
 
+    def test_wort_ist_aus_der_ferne_lesbar(self):
+        # „Baustelle“ in der Kachel für eine Linie hätte nur 54 px; die für Wörter ist breiter und flacher
+        linie = masse.kachel(("N91R",))
+        for wort in ("Bahn", "S-Bahn", "Baustelle"):
+            k = masse.kachel((wort,))
+            with self.subTest(wort=wort):
+                self.assertGreaterEqual(k.schrift, 72)
+                self.assertTrue(k.breite > linie.breite and k.hoehe < linie.hoehe)
+
     def test_mehr_linien_als_platz(self):
         alle = tuple(f"{n}A" for n in range(1, 60))
         gezeigt = kacheln(seite.meldungsseite(Meldung(alle, "Test", "", "", ""), 1, 10, STAND))
@@ -350,14 +401,14 @@ _NACHMESSEN = """() => {
   const eins = wahl => document.querySelector(wahl), kasten = e => e.getBoundingClientRect(), fehler = [];
   // Der Text selbst, nicht das Element: Ein Element kann mit zu breitem Text mitwachsen
   const text = e => { const r = document.createRange(); r.selectNodeContents(e); return kasten(r); };
-  const titel = eins('.titel'), zeit = eins('.zeit'), grau = kasten(eins('.linien'));
+  const titel = eins('.titel'), zeit = eins('.zeit');
   if (kasten(titel).top < 9 + 24) fehler.push('Titel zu weit oben');
   if (kasten(zeit).bottom > kasten(eins('.herkunft')).top) fehler.push('Inhalt überdeckt die Quellenangabe');
   for (const e of [titel, eins('.text'), zeit]) {
     if (text(e).right > 1920 - 70 + 1) fehler.push('ragt rechts hinaus: ' + e.className);
   }
   for (const e of document.querySelectorAll('.linie')) {
-    const k = kasten(e);
+    const k = kasten(e), grau = kasten(eins('.linien'));
     if (text(e).width > k.width - 10) fehler.push('Kürzel breiter als die Kachel: ' + e.textContent);
     if (k.left < 0 || k.right > grau.right || k.top < grau.top || k.bottom > grau.bottom) {
       fehler.push('Kachel außerhalb: ' + e.textContent);
@@ -394,9 +445,9 @@ class PasstInsBild(unittest.TestCase):
         self.fenster.set_content(seite_html)
         return self.fenster.evaluate(_NACHMESSEN)
 
-    def test_lange_meldungen(self):
+    def test_jede_art_und_lange_meldungen(self):
         # Auch mit einer deutlich breiteren Schrift: Welche der TV nimmt, ist nicht genau bekannt
-        for eintrag in (*BEISPIELE, *LANGE):
+        for eintrag in (*BEISPIELE, *OHNE_LINIE, *LANGE):
             s = seite_zu(*eintrag)
             breiter = re.sub(r"font-family: [^;]+", "font-family: 'DejaVu Sans', Verdana", s)
             self.assertNotEqual(breiter, s)

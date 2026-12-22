@@ -24,6 +24,8 @@ _TITEL = re.compile(rf"({_LINIE}(?:\s*/\s*{_LINIE})*):\s+(\S.*)", re.DOTALL)
 _TEXT = re.compile(r"(.*?)\s*\[([^\[\]]+)\]\s*", re.DOTALL)
 # Zeilenumbrüche und mehrfache Leerzeichen; das geschützte Leerzeichen (U+00A0) der Zeitangabe bleibt
 _LEERRAUM = re.compile(r"[ \t\r\n]+")
+# „22:30 Uhr“, „10 Minuten“: Zahl und Einheit bleiben in derselben Zeile
+_VOR_EINHEIT = re.compile(r"(?<=\d) (?=(?:Uhr|min|Minuten|Meter)\b)")
 
 
 @dataclass(frozen=True)
@@ -42,7 +44,7 @@ class Feed:
 
 
 def glaetten(text: str | None) -> str:
-    return _LEERRAUM.sub(" ", text or "").strip()
+    return _VOR_EINHEIT.sub("\u00a0", _LEERRAUM.sub(" ", text or "").strip())
 
 
 def titel_zerlegen(titel: str) -> tuple[tuple[str, ...], str]:

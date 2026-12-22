@@ -172,7 +172,7 @@ def _dokument(inhalt: str, titel: str, nummer: str = "", stand: datetime | None 
 
 def meldungsseite(meldung: Meldung, nummer: int, gesamt: int, stand: datetime) -> str:
     """Eine Meldung. nummer/gesamt: „Meldung 3 von 10“, stand: wann der Feed erstellt wurde."""
-    kennzeichen = linien.kennzeichen(meldung.linien, meldung.quelle)
+    kennzeichen = linien.kennzeichen(meldung.linien, meldung.titel, meldung.quelle)
     satz = masse.satz(meldung.titel, meldung.text, bool(meldung.zeit), bool(kennzeichen))
     inhalt = [
         _linien(kennzeichen) if kennzeichen else "",
