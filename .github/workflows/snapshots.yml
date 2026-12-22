@@ -164,6 +164,11 @@ jobs:
         # Daten von GeoSphere Austria und MET Norway (frei, ohne Schlüssel); Ersatz siehe wetter_schritt.sh
         run: bash .github/workflows/wetter_schritt.sh
 
+      - name: 5c. Störungsseiten erstellen
+        # Meldungen aus dem öffentlichen RSS-Feed „ÖPNV Störungen Wien & Pendler“ (ohne Schlüssel), je Meldung eine
+        # Seite; Ersatz siehe stoerungen_schritt.sh
+        run: bash .github/workflows/stoerungen_schritt.sh
+
       - name: 6. Selbst gerenderte Bilder übernehmen
         # Aus dem Job „rendern“ (nur Bilder, die das Skript geprüft hat). Fehlt das Artefakt, weil keine Seite
         # gerendert wurde oder der Job scheiterte, behalten die Schritte 7–10 die veröffentlichten Bilder.
@@ -203,6 +208,7 @@ jobs:
             printf '%s\n' '  <li><a href="./715-733-686/">Snapshot 715-733-686</a></li>'
             printf '%s\n' '  <li><a href="./kuechendienst/">Küchendienst</a></li>'
             printf '%s\n' '  <li><a href="./wetter/">Wetter</a></li>'
+            printf '%s\n' '  <li><a href="./stoerungen/">ÖPNV-Störungen</a></li>'
             printf '%s\n' '</ul>'
           } > public/index.html
 

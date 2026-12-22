@@ -1,0 +1,563 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Tests für die Störungsseiten (public/stoerungen/<Nummer>/index.html, Paket .github/workflows/stoerungen/).
+
+Der Feed ist nachgebaut (stoerungsfeed.py). Geprüft wird, wie Meldungen zerlegt werden, was auf den Seiten steht,
+dass sie auf dem TV funktionieren (ohne JavaScript, nur CSS für Chromium 56), dass alles ins Bild passt (in echtem
+Chrome nachgemessen) und was bei Fehlern passiert. Den Workflow-Schritt prüft test_stoerungen_workflow.py.
+"""
+
+from __future__ import annotations
+
+import ast
+import contextlib
+import html
+import io
+import os
+import re
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest import mock
+from zoneinfo import ZoneInfo
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # die Hilfsmodule liegen neben den Tests
+from hilfen import WORKFLOWS  # noqa: E402
+
+sys.path.insert(0, str(WORKFLOWS))
+
+import requests  # noqa: E402
+
+from stoerungen import ablauf, herkunft, linien, masse, quelle, seite  # noqa: E402
+from stoerungen.meldung import Feed, Meldung, meldung, text_zerlegen, titel_zerlegen  # noqa: E402
+from stoerungsfeed import BEISPIELE, LANGE, NBSP, feed_xml, zehn  # noqa: E402
+
+STAND = datetime(2026, 12, 22, 11, 2, tzinfo=ZoneInfo("Europe/Vienna"))
+
+
+def sichtbar(seite_html: str) -> str:
+    """Der sichtbare Text einer Seite (ohne Kopf, Markup und Maskierung)."""
+    rumpf = re.sub(r"<[^>]+>", " ", seite_html.partition("<body")[2].partition(">")[2])
+    return " ".join(html.unescape(rumpf).replace(NBSP, " ").split())
+
+
+def kacheln(seite_html: str) -> list[str]:
+    """Die Linien auf den Kacheln in der Reihenfolge der Seite."""
+    return [html.unescape(linie) for linie in re.findall(r'<div class="linie"[^>]*>([^<]*)</div>', seite_html)]
+
+
+def seite_zu(titel: str, text: str = "Text. [Heute]", quelle_name: str = "Wiener Linien") -> str:
+    return seite.meldungsseite(meldung(titel, text, quelle_name), 1, 10, STAND)
+
+
+class Zerlegen(unittest.TestCase):
+    def test_titel(self):
+        faelle = {
+            "U6: Neue Station": (("U6",), "Neue Station"),
+            "1/71/D: Testplatz, Theater": (("1", "71", "D"), "Testplatz, Theater"),
+            "93A/96A/N91R: Haltestellenverlegung": (("93A", "96A", "N91R"), "Haltestellenverlegung"),
+            "R40/REX41/S40: Teststadt ↔ Testdorf": (("R40", "REX41", "S40"), "Teststadt ↔ Testdorf"),
+            "60/O/LB/26E: Unfall": (("60", "O", "LB", "26E"), "Unfall"),
+            "U1 / U4: Störung": (("U1", "U4"), "Störung"),
+            "13A/13A: Störung": (("13A",), "Störung"),
+            "2: Demonstration: Umleitung": (("2",), "Demonstration: Umleitung"),
+            # keine Linie davor: Der ganze Titel bleibt stehen
+            "Wien Testfeld ↔ Teststadt": ((), "Wien Testfeld ↔ Teststadt"),
+            "Verzögerung auf der Strecke: Wien": ((), "Verzögerung auf der Strecke: Wien"),
+            "Achtung: Stau": ((), "Achtung: Stau"),
+            "U6:": ((), "U6:"),
+            "": ((), ""),
+        }
+        for titel, erwartet in faelle.items():
+            with self.subTest(titel=titel):
+                self.assertEqual(titel_zerlegen(titel), erwartet)
+
+    def test_text(self):
+        faelle = {
+            "Wegen Arbeiten. [Bis 15.03.2027]": ("Wegen Arbeiten.", "Bis 15.03.2027"),
+            f"Text … [Ab{NBSP}Mi{NBSP}24.12.]": ("Text …", f"Ab{NBSP}Mi{NBSP}24.12."),
+            "[Heute]": ("", "Heute"),   # manche Meldungen haben nur die Zeitangabe
+            "Gleis [1] gesperrt. [Heute]": ("Gleis [1] gesperrt.", "Heute"),
+            "Ohne Zeitangabe.": ("Ohne Zeitangabe.", ""),
+            "Gleis [1] gesperrt.": ("Gleis [1] gesperrt.", ""),
+            "Text []": ("Text []", ""),
+            "": ("", ""),
+        }
+        for text, erwartet in faelle.items():
+            with self.subTest(text=text):
+                self.assertEqual(text_zerlegen(text), erwartet)
+
+    def test_leerraum(self):
+        m = meldung("  U6:\n  Neue   Station ", f" Erste Zeile\n   zweite. [Seit{NBSP}09:32]\n", " Wiener Linien ")
+        self.assertEqual(m, Meldung(("U6",), "Neue Station", "Erste Zeile zweite.", f"Seit{NBSP}09:32", "Wiener Linien"))
+        self.assertEqual(meldung(None, None, None), Meldung((), "", "", "", ""))
+
+
+class FeedEinlesen(unittest.TestCase):
+    def test_meldungen_in_der_reihenfolge_des_feeds(self):
+        feed = quelle.feed_einlesen(feed_xml(*BEISPIELE))
+        self.assertEqual([m.linien for m in feed.meldungen], [("U6",), ("U4", "13A", "N31R"), (), ("74A",)])
+        self.assertEqual(
+            feed.meldungen[1],
+            Meldung(linien=("U4", "13A", "N31R"), titel="Bahnsteigsanierung Teststation",
+                    text="Die Züge halten nur in einer Richtung.", zeit="Bis 15.03.2027", quelle="Wiener Linien"))
+
+    def test_stand_in_wiener_zeit(self):
+        for uhrzeit in ("11:02:23 +0100", "10:02:23 +0000", "10:02:23 GMT"):
+            with self.subTest(uhrzeit=uhrzeit):
+                stand = quelle.feed_einlesen(feed_xml(stand=f"Tue, 22 Dec 2026 {uhrzeit}")).stand
+                self.assertEqual(f"{stand:%d.%m.%Y %H:%M}", "22.12.2026 11:02")
+
+    def test_ohne_meldungen_ist_gueltig(self):
+        self.assertEqual(quelle.feed_einlesen(feed_xml()).meldungen, ())
+
+    def test_leere_meldung_wird_uebergangen(self):
+        feed = quelle.feed_einlesen(feed_xml(("", "", "ÖBB"), BEISPIELE[0]))
+        self.assertEqual([m.titel for m in feed.meldungen], ["Rettungseinsatz"])
+
+    def test_sonderzeichen_und_fehlende_quelle(self):
+        (m,) = quelle.feed_einlesen(feed_xml(("18: Lauf & Fest <Wien>", "A & B < C. [Heute]", ""))).meldungen
+        self.assertEqual((m.titel, m.text, m.quelle), ("Lauf & Fest <Wien>", "A & B < C.", ""))
+
+    def test_unbrauchbar(self):
+        gueltig = feed_xml(*BEISPIELE)
+        faelle = {
+            "leer": b"",
+            "Webseite": b"<html><body>Wartung</body></html>",
+            "abgeschnitten": gueltig[:len(gueltig) // 2],
+            "kein RSS": b"<?xml version='1.0'?><feed/>",
+            "ohne Zeitpunkt": feed_xml(*BEISPIELE, stand=None),
+            "Zeitpunkt ungültig": feed_xml(*BEISPIELE, stand="GEHEIM"),
+            "Zeitpunkt ohne Zone": feed_xml(*BEISPIELE, stand="Tue, 22 Dec 2026 11:02:23"),
+            "eigene Entitäten": gueltig.replace(b"<rss", b'<!DOCTYPE rss [<!ENTITY a "GEHEIM">]><rss', 1),
+            "riesig": gueltig + b" " * quelle.MAX_BYTES,
+        }
+        for name, daten in faelle.items():
+            with self.subTest(name), self.assertRaises(quelle.DatenFehler) as fehler:
+                quelle.feed_einlesen(daten)
+            self.assertNotRegex(str(fehler.exception), "GEHEIM|Rettungseinsatz")   # der Text kommt ins Log
+
+
+class LadeFeed(unittest.TestCase):
+    def laden(self, *antworten) -> tuple[object, mock.Mock, str]:
+        """lade_feed() mit nachgestellten Antworten; liefert (Ergebnis oder Ausnahme, Mock, Ausgabe)."""
+        get = mock.Mock(side_effect=antworten)
+        ausgabe = io.StringIO()
+        with mock.patch.object(quelle.requests, "get", get), mock.patch.object(quelle.time, "sleep"), \
+             contextlib.redirect_stderr(ausgabe):
+            try:
+                ergebnis = quelle.lade_feed()
+            except quelle.AbrufFehler as e:
+                ergebnis = e
+        return ergebnis, get, ausgabe.getvalue()
+
+    @staticmethod
+    def antwort(status: int, inhalt: bytes = b"") -> requests.Response:
+        r = requests.Response()
+        r.status_code, r._content = status, inhalt
+        return r
+
+    def test_adresse_und_umgehen_des_zwischenspeichers(self):
+        ergebnis, get, _ = self.laden(self.antwort(200, b"feed"))
+        self.assertEqual(ergebnis, b"feed")
+        self.assertEqual(get.call_args.args, ("https://origamihase.github.io/wien-oepnv/feed.xml",))
+        self.assertRegex(get.call_args.kwargs["params"]["t"], r"^\d{10}$")
+        self.assertIsNotNone(get.call_args.kwargs["timeout"])
+
+    def test_neuer_versuch_nach_fehlern(self):
+        ergebnis, get, ausgabe = self.laden(
+            self.antwort(503), requests.ConnectionError("Einzelheiten"), self.antwort(200, b"feed"))
+        self.assertEqual(ergebnis, b"feed")
+        self.assertEqual(get.call_count, 3)
+        self.assertEqual(ausgabe, "Versuch 1: Störungs-Feed nicht abrufbar (HTTP 503)\n"
+                                  "Versuch 2: Störungs-Feed nicht abrufbar (ConnectionError)\n")
+
+    def test_dauerhaft_nicht_abrufbar(self):
+        ergebnis, get, _ = self.laden(*[self.antwort(404)] * 3)
+        self.assertIsInstance(ergebnis, quelle.AbrufFehler)
+        self.assertEqual(get.call_count, 3)
+
+
+class LinienFarben(unittest.TestCase):
+    # Je Verkehrsmittel eine Farbe
+    GRUPPEN = {
+        "Straßenbahn": ("1", "62", "D", "O"),
+        "Autobus": ("5B", "13A", "96A", "41AR", "250A"),
+        "Nachtbus": ("N8", "N31", "N91R"),
+        "S-Bahn": ("S1", "S45", "S80"),
+        "Regionalzug": ("R40", "REX41", "CJX9", "REX"),
+        "sonst": ("26E", "E4", "LB", "Bahn", "U7", "…"),
+    }
+
+    def test_verkehrsmittel(self):
+        farben = {}
+        for name, gruppe in self.GRUPPEN.items():
+            with self.subTest(name):
+                self.assertEqual(len({linien.farben(linie) for linie in gruppe}), 1)
+            farben[name] = linien.farben(gruppe[0])
+        self.assertEqual(len(set(farben.values())), len(self.GRUPPEN))
+        self.assertEqual(farben["sonst"], linien.NEUTRAL)
+
+    def test_u_bahn_linien_haben_eigene_farben(self):
+        alle = {linien.farben(f"U{n}").flaeche for n in range(1, 7)}
+        self.assertEqual(len(alle), 6)
+        self.assertNotIn(linien.NEUTRAL.flaeche, alle)
+
+    def test_schrift_auf_jeder_farbe_lesbar(self):
+        # Kontrast nach WCAG, ab 3:1 für große, fette Schrift. U3 und S-Bahn liegen mit Weiß knapp darunter: So
+        # sehen die Schilder in Wien aus, und die Kürzel sind auf dem TV mindestens 40 px groß.
+        def helligkeit(farbe: str) -> float:
+            werte = [int(farbe[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+            r, g, b = (w / 12.92 if w <= 0.03928 else ((w + 0.055) / 1.055) ** 2.4 for w in werte)
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b
+        for linie in (*linien.U_BAHN, *(gruppe[0] for gruppe in self.GRUPPEN.values())):
+            hell, dunkel = sorted(map(helligkeit, linien.farben(linie)), reverse=True)
+            with self.subTest(linie=linie):
+                self.assertGreater((hell + 0.05) / (dunkel + 0.05), 2.7 if linie in ("U3", "S1") else 3)
+
+    def test_meldungen_ohne_linie(self):
+        self.assertEqual(linien.kennzeichen((), "ÖBB"), ("Bahn",))
+        self.assertEqual(linien.kennzeichen((), "VOR/VAO"), ("Bahn",))
+        self.assertEqual(linien.kennzeichen(("S80",), "ÖBB"), ("S80",))
+        self.assertEqual(linien.kennzeichen((), "Stadt Wien"), ())
+
+
+class Seite(unittest.TestCase):
+    def test_was_auf_der_seite_steht(self):
+        s = seite.meldungsseite(meldung(*BEISPIELE[1]), 3, 10, STAND)
+        self.assertEqual(
+            sichtbar(s),
+            "U4 13A N31R Bahnsteigsanierung Teststation Die Züge halten nur in einer Richtung. Bis 15.03.2027 "
+            "Quelle: Wiener Linien – data.wien.gv.at (CC BY 4.0), gekürzt und bearbeitet, ohne Gewähr "
+            "ÖPNV-Störungen Wien & Pendler Meldung 3 von 10 Stand 22.12.2026, 11:02 Uhr")
+        self.assertEqual(kacheln(s), ["U4", "13A", "N31R"])
+        self.assertIn(f"background:{linien.U_BAHN['U4'].flaeche}", s)
+
+    def test_zeitraum_rot_nur_wenn_heute_begonnen(self):
+        faelle = {
+            f"Seit{NBSP}09:32": True, f"Seit{NBSP}heute": True,
+            "Seit 16.11.": False, "Heute": False, "Bis 15.03.2027": False, f"Ab{NBSP}Mi{NBSP}23.12.": False,
+        }
+        for zeit, rot in faelle.items():
+            with self.subTest(zeit=zeit):
+                klasse = "zeit heute" if rot else "zeit"
+                self.assertIn(f'<div class="{klasse}">{zeit}</div>', seite_zu("U6: Test", f"Text. [{zeit}]"))
+
+    def test_fehlende_teile(self):
+        ohne_text = seite_zu("12: Umleitung", "[Heute]")
+        self.assertNotIn('class="text"', ohne_text)
+        self.assertIn('<div class="zeit">Heute</div>', ohne_text)
+        self.assertNotIn('class="zeit', seite_zu("12: Umleitung", "Ohne Zeitangabe."))
+        self.assertEqual(kacheln(seite_zu("Wien Nord ↔ Wien Süd", quelle_name="ÖBB")), ["Bahn"])
+        self.assertNotIn('class="linien"', seite_zu("Baustelle Testgasse", quelle_name="Stadt Wien"))
+
+    def test_alles_wird_maskiert(self):
+        boese = '<img src=x onerror="alert(1)">'
+        s = seite_zu(f"U6: {boese} → {boese}", f"{boese} & Text. [{boese}]", boese)
+        self.assertNotIn("<img", s)
+        self.assertEqual(sichtbar(s).count(boese), 5)
+        self.assertNotIn("&amp;amp;", s)
+
+    def test_pfeile_sind_gezeichnet(self):
+        # Ob die Schrift des TVs Pfeile enthält, ist nicht bekannt, und „↔“ kann als buntes Emoji erscheinen
+        s = seite_zu("S80: Wien Nord ↔ Wien Süd", "Testgasse 1-3 → Testgasse 5. A→B. [Heute]")
+        self.assertNotRegex(s, "[→↔]")
+        self.assertEqual(s.count('<svg class="pfeil"'), 3)
+        # Ein Pfeil bleibt beim Wort davor (nie am Anfang einer Zeile), und keine Station bricht um
+        self.assertIn('<span class="fest">1-3 <svg class="pfeil"', s)
+        self.assertRegex(s, r'<span class="fest">Wien <span class="fest">Nord <svg .*?</svg></span></span> '
+                            r'<span class="fest">Wien Süd</span></h1>')
+
+    def test_herkunft_und_lizenz(self):
+        # CC BY 4.0 verlangt Quelle, Link zur Lizenz und den Hinweis auf die Bearbeitung
+        for name in ("Wiener Linien", "Stadt Wien"):
+            with self.subTest(name):
+                s = seite_zu("13A: Test", quelle_name=name)
+                self.assertIn(f"Quelle: {name} – data.wien.gv.at (CC BY 4.0), gekürzt und bearbeitet", s)
+                self.assertIn(f'<link rel="license" href="{herkunft.CC_BY}">', s)
+        bahn = seite_zu("S1: Test", quelle_name="ÖBB")
+        self.assertIn("Quelle: © ÖBB", bahn)
+        self.assertNotIn("license", bahn)
+        self.assertIn("VAO-„Start“-Zugang der Verkehrsauskunft Österreich VAO GmbH",
+                      seite_zu("Test", quelle_name="VOR/VAO"))
+        self.assertIn("Quelle: Neue Quelle,", seite_zu("Test", quelle_name="Neue Quelle"))
+        self.assertNotIn("Quelle:", seite_zu("Test", quelle_name=""))
+
+    def test_tv_tauglich(self):
+        seiten = {"Meldung": seite_zu(*BEISPIELE[2][:2]), "leer": seite.leerseite(STAND),
+                  "Platzhalter": seite.platzhalter()}
+        for name, s in seiten.items():
+            with self.subTest(name):
+                self.assertNotIn("<script", s.lower())
+                # Kann Chromium 56 nicht (oder, bei align-content, nur mit mehreren Reihen)
+                for verboten in ("gap:", "grid", "min(", "max(", "clamp(", "aspect-ratio", "inset:", "align-content"):
+                    self.assertNotIn(verboten, s)
+                # Keine Abrufe; die einzige Adresse ist der Link zur Lizenz
+                self.assertNotRegex(s, r"\b(?:src|srcset)=|url\(|@import")
+                self.assertNotRegex(s.replace(herkunft.CC_BY, ""), r"https?://")
+                self.assertIn('<meta http-equiv="refresh" content="600">', s)
+                self.assertRegex(s, r"body \{[^}]*width: 1920px; height: 1080px; overflow: hidden")
+                self.assertIn(seite.MERKMAL, s)
+
+    def test_gruene_leisten_wie_kuechendienst(self):
+        s = seite_zu("U6: Test")
+        self.assertRegex(s, r"\.streifen \{[^}]*height: 9px;[^}]*background: #527A42")
+        self.assertRegex(s, r"\.leiste \{[^}]*height: 65px;[^}]*background: #527A42")
+        self.assertIn('<svg class="logo" width="24" height="24"', s)
+
+
+class Masse(unittest.TestCase):
+    def test_je_mehr_linien_desto_kleiner(self):
+        groessen = [masse.kachel(("13A",) * n) for n in range(1, masse.MAX_LINIEN + 1)]
+        for gross, klein in zip(groessen, groessen[1:]):
+            self.assertTrue(all(k <= g for k, g in zip(klein, gross)), (gross, klein))
+
+    def test_kacheln_passen_in_die_graue_flaeche(self):
+        hoehe = masse.HOEHE - masse.STREIFEN - masse.LEISTE
+        rand = 2 * masse.KACHEL_ABSTAND
+        for n in range(1, masse.MAX_LINIEN + 1):
+            k = masse.kachel(("N91R",) * n)
+            reihen = -(-n // (masse.LINKS_BREITE // (k.breite + rand)))
+            with self.subTest(linien=n):
+                self.assertLessEqual(reihen * (k.hoehe + rand), hoehe - 40)
+
+    def test_mehr_linien_als_platz(self):
+        alle = tuple(f"{n}A" for n in range(1, 60))
+        gezeigt = kacheln(seite.meldungsseite(Meldung(alle, "Test", "", "", ""), 1, 10, STAND))
+        self.assertEqual(gezeigt, [*alle[:masse.MAX_LINIEN - 1], "…"])
+
+    def test_langer_text_wird_kleiner_statt_abgeschnitten(self):
+        kurz, lang = (masse.satz("Störung", "Wort " * n, mit_zeit=True, mit_linien=True).text_px for n in (10, 90))
+        self.assertGreater(kurz, lang)
+
+    def test_stationen_brechen_nicht_um(self):
+        faelle = {
+            "Wien Nord ↔ Wien Süd / Wien West": ("Wien Nord ↔", "Wien Süd /", "Wien West"),
+            # zu lang für eine Zeile: Umbruch zwischen den Wörtern, der Pfeil bleibt beim letzten
+            "Teststadt am langen Fluss ↔ Wien Süd": ("Teststadt", "am", "langen", "Fluss ↔", "Wien Süd"),
+            "Umleitung zum Testplatz": ("Umleitung", "zum", "Testplatz"),
+        }
+        for titel, erwartet in faelle.items():
+            with self.subTest(titel=titel):
+                self.assertEqual(masse.stuecke(titel, 20), erwartet)
+
+
+# Läuft in der Seite und nennt alles, was nicht passt
+_NACHMESSEN = """() => {
+  const eins = wahl => document.querySelector(wahl), kasten = e => e.getBoundingClientRect(), fehler = [];
+  // Der Text selbst, nicht das Element: Ein Element kann mit zu breitem Text mitwachsen
+  const text = e => { const r = document.createRange(); r.selectNodeContents(e); return kasten(r); };
+  const titel = eins('.titel'), zeit = eins('.zeit'), grau = kasten(eins('.linien'));
+  if (kasten(titel).top < 9 + 24) fehler.push('Titel zu weit oben');
+  if (kasten(zeit).bottom > kasten(eins('.herkunft')).top) fehler.push('Inhalt überdeckt die Quellenangabe');
+  for (const e of [titel, eins('.text'), zeit]) {
+    if (text(e).right > 1920 - 70 + 1) fehler.push('ragt rechts hinaus: ' + e.className);
+  }
+  for (const e of document.querySelectorAll('.linie')) {
+    const k = kasten(e);
+    if (text(e).width > k.width - 10) fehler.push('Kürzel breiter als die Kachel: ' + e.textContent);
+    if (k.left < 0 || k.right > grau.right || k.top < grau.top || k.bottom > grau.bottom) {
+      fehler.push('Kachel außerhalb: ' + e.textContent);
+    }
+  }
+  if (Math.abs(kasten(eins('.leiste')).bottom - 1080) > 0.5) fehler.push('Leiste nicht am unteren Rand');
+  return fehler;
+}"""
+
+
+class PasstInsBild(unittest.TestCase):
+    """
+    Zeigt lange Meldungen in echtem Chrome und misst nach. Ohne Chrome übersprungen (lokal kann SNAPSHOT_CHROME_PFAD
+    auf eine Chrome- oder Chromium-Datei zeigen); auf GitHub lässt tests.yml übersprungene Tests nicht durchgehen.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from playwright.sync_api import Error, sync_playwright
+        except ImportError:
+            raise unittest.SkipTest("Playwright nicht installiert") from None
+        playwright = sync_playwright().start()
+        cls.addClassCleanup(playwright.stop)
+        pfad = os.environ.get("SNAPSHOT_CHROME_PFAD")
+        try:
+            browser = playwright.chromium.launch(**({"executable_path": pfad} if pfad else {"channel": "chrome"}))
+        except Error:
+            raise unittest.SkipTest("Chrome nicht verfügbar (SNAPSHOT_CHROME_PFAD setzen)") from None
+        cls.addClassCleanup(browser.close)
+        cls.fenster = browser.new_page(viewport={"width": 1920, "height": 1080})
+
+    def maengel(self, seite_html: str) -> list[str]:
+        self.fenster.set_content(seite_html)
+        return self.fenster.evaluate(_NACHMESSEN)
+
+    def test_lange_meldungen(self):
+        # Auch mit einer deutlich breiteren Schrift: Welche der TV nimmt, ist nicht genau bekannt
+        for eintrag in (*BEISPIELE, *LANGE):
+            s = seite_zu(*eintrag)
+            breiter = re.sub(r"font-family: [^;]+", "font-family: 'DejaVu Sans', Verdana", s)
+            self.assertNotEqual(breiter, s)
+            for schrift, inhalt in (("üblich", s), ("breit", breiter)):
+                with self.subTest(titel=eintrag[0], schrift=schrift):
+                    self.assertEqual(self.maengel(inhalt), [])
+
+    def test_titel_braucht_hoechstens_drei_zeilen(self):
+        for eintrag in LANGE:
+            self.fenster.set_content(seite_zu(*eintrag))
+            hoehe, schrift = self.fenster.evaluate(
+                "() => { const t = document.querySelector('.titel'); "
+                "return [t.getBoundingClientRect().height, parseFloat(getComputedStyle(t).fontSize)]; }")
+            with self.subTest(titel=eintrag[0]):
+                self.assertLessEqual(round(hoehe / (schrift * masse.ZEILENHOEHE_TITEL)), 3)
+
+    def test_nachmessen_bemerkt_zu_grosse_schrift(self):
+        # Gegenprobe: Mit viel größerem Text schlägt die Messung an
+        s = re.sub(r'(class="text" style="font-size:)\d+', r"\g<1>120", seite_zu(*LANGE[2]))
+        self.assertIn("Inhalt überdeckt die Quellenangabe", self.maengel(s))
+
+
+class Ablauf(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ordner = Path(tmp.name)
+        self.ziel = self.ordner / "stoerungen"
+
+    def lauf(self, *argumente: str, feed: bytes | Exception | None = None) -> tuple[int, str]:
+        """main() mit nachgestelltem Feed; liefert (Exit-Code, Ausgabe)."""
+        laden = mock.Mock(side_effect=feed) if isinstance(feed, Exception) else mock.Mock(return_value=feed)
+        ausgabe = io.StringIO()
+        with mock.patch.object(ablauf, "lade_feed", laden), \
+             contextlib.redirect_stdout(ausgabe), contextlib.redirect_stderr(ausgabe):
+            code = ablauf.main(["--ziel", str(self.ziel), *argumente])
+        return code, ausgabe.getvalue()
+
+    def lies(self, nummer: int) -> str:
+        return (self.ziel / str(nummer) / "index.html").read_text(encoding="utf-8")
+
+    def test_je_meldung_eine_seite(self):
+        code, ausgabe = self.lauf(feed=feed_xml(*zehn()))
+        self.assertEqual(code, 0, ausgabe)
+        dateien = {p.relative_to(self.ziel).as_posix() for p in self.ziel.rglob("*") if p.is_file()}
+        self.assertEqual(dateien, {"index.html", *(f"{n}/index.html" for n in range(1, 11))})
+        for n in range(1, 11):
+            self.assertIn(f"Meldung Nummer {n} Text {n}. Heute", sichtbar(self.lies(n)))
+            self.assertIn(f"Meldung {n} von 10", sichtbar(self.lies(n)))
+
+    def test_weniger_meldungen_beginnen_von_vorn(self):
+        # Die Adressen stehen fest in der Playlist: Keine Seite bleibt leer, und keine liefert einen 404
+        self.lauf(feed=feed_xml(*zehn()[:4]))
+        gezeigt = [re.search(r"Meldung (\d+) von (\d+)", sichtbar(self.lies(n))).groups() for n in range(1, 11)]
+        self.assertEqual(gezeigt, [(str(n), "4") for n in (1, 2, 3, 4, 1, 2, 3, 4, 1, 2)])
+        self.assertEqual(self.lies(5), self.lies(1))
+
+    def test_mehr_meldungen_als_seiten(self):
+        self.lauf(feed=feed_xml(*zehn(), *BEISPIELE))
+        self.assertIn("Meldung 10 von 10", sichtbar(self.lies(10)))
+        self.assertFalse((self.ziel / "11").exists())
+
+    def test_keine_meldungen(self):
+        code, _ = self.lauf(feed=feed_xml())
+        self.assertEqual(code, 0)
+        for n in range(1, 11):
+            self.assertEqual(sichtbar(self.lies(n)), "Derzeit sind keine Störungen gemeldet. "
+                                                     "ÖPNV-Störungen Wien & Pendler Stand 22.12.2026, 11:02 Uhr")
+
+    def test_uebersicht(self):
+        self.lauf(feed=feed_xml(*zehn()))
+        s = (self.ziel / "index.html").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r'<li><a href="\./(\d+)/">', s), [str(n) for n in range(1, 11)])
+        for link in (herkunft.CC_BY, herkunft.HINWEISE, quelle.FEED_URL):
+            self.assertIn(f'href="{link}"', s)
+
+    def test_fehler_schreiben_nichts_und_nennen_keine_inhalte(self):
+        faelle = {
+            "Abruf": (quelle.AbrufFehler("Störungs-Feed konnte nicht geladen werden."), 2),
+            "Daten": (b"<html>GEHEIM", 3),
+            "unerwartet": (RuntimeError("GEHEIM"), 3),
+        }
+        for name, (feed, erwartet) in faelle.items():
+            with self.subTest(name):
+                code, ausgabe = self.lauf(feed=feed)
+                self.assertEqual(code, erwartet)
+                self.assertFalse(self.ziel.exists())
+                self.assertRegex(ausgabe, r"\AFehler: [^\n]+\n\Z")
+                self.assertNotIn("GEHEIM", ausgabe)
+
+    def test_scheitert_eine_seite_bleibt_nichts_halb_fertig(self):
+        echt = seite.meldungsseite
+        with mock.patch.object(seite, "meldungsseite", side_effect=lambda m, n, *a: echt(m, n, *a) if n < 7 else 1 / 0):
+            code, ausgabe = self.lauf(feed=feed_xml(*zehn()))
+        self.assertEqual(code, 3)
+        self.assertEqual(ausgabe, "Fehler: Störungsseiten konnten nicht erstellt werden (ZeroDivisionError)\n")
+        self.assertFalse(self.ziel.exists())
+
+    def test_platzhalter_nur_fuer_fehlende_seiten(self):
+        (self.ziel / "2").mkdir(parents=True)
+        (self.ziel / "2" / "index.html").write_text("bleibt", encoding="utf-8")
+        code, ausgabe = self.lauf("--platzhalter")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.lies(2), "bleibt")
+        self.assertIn("derzeit nicht verfügbar", self.lies(1))
+        self.assertTrue((self.ziel / "index.html").exists())
+        self.assertIn("::warning::Störungen: noch keine Seite veröffentlicht – Platzhalter für 9 Seiten.", ausgabe)
+        self.assertNotIn("::warning::", self.lauf("--platzhalter")[1])   # jetzt fehlt keine mehr
+
+    def test_liste(self):
+        self.assertEqual(self.lauf("--liste"), (0, "".join(f"{n}\n" for n in range(1, 11))))
+
+    def test_datei_statt_netz(self):
+        datei = self.ordner / "feed.xml"
+        datei.write_bytes(feed_xml(*BEISPIELE))
+        code, _ = self.lauf("--datei", str(datei), feed=AssertionError("kein Abruf erwartet"))
+        self.assertEqual(code, 0)
+        self.assertIn("Rettungseinsatz", self.lies(1))
+
+    def test_warnung_wenn_der_feed_stillsteht(self):
+        for alter, stunden in ((timedelta(minutes=45), None), (timedelta(hours=2, minutes=59), None),
+                               (timedelta(hours=5, minutes=20), 5)):
+            ausgabe = io.StringIO()
+            with self.subTest(alter=alter), contextlib.redirect_stdout(ausgabe):
+                ablauf.alter_pruefen(Feed(stand=STAND, meldungen=()), STAND.astimezone(timezone.utc) + alter)
+            self.assertEqual(ausgabe.getvalue(), "" if stunden is None else "::warning::Störungen: Der Feed ist seit "
+                                                 f"{stunden} Stunden nicht mehr aktualisiert worden.\n")
+        # main() ruft die Prüfung auf; die Seiten entstehen trotzdem
+        code, ausgabe = self.lauf(feed=feed_xml(*BEISPIELE, stand="Thu, 01 Oct 2026 08:00:00 +0200"))
+        self.assertEqual(code, 0)
+        self.assertIn("::warning::Störungen: Der Feed ist seit ", ausgabe)
+        self.assertIn("Stand 01.10.2026, 08:00 Uhr", self.lies(1))
+
+
+class Aufbau(unittest.TestCase):
+    """Ein Modul je Aufgabe; Abhängigkeiten nur in eine Richtung (siehe stoerungen/__init__.py)."""
+
+    PAKET = WORKFLOWS / "stoerungen"
+
+    # Modul -> Module des Pakets, die es benutzen darf
+    ERLAUBT = {
+        "meldung": set(),
+        "linien": set(),
+        "herkunft": set(),
+        "masse": set(),
+        "quelle": {"meldung"},
+        "seite": {"meldung", "linien", "herkunft", "masse"},
+        "ablauf": {"meldung", "quelle", "seite"},
+    }
+
+    def test_jedes_modul_ist_erfasst(self):
+        self.assertEqual({p.stem for p in self.PAKET.glob("*.py")} - {"__init__"}, set(self.ERLAUBT))
+
+    def test_abhaengigkeiten_laufen_nur_in_eine_richtung(self):
+        for name, erlaubt in self.ERLAUBT.items():
+            benutzt = set()
+            for knoten in ast.walk(ast.parse((self.PAKET / f"{name}.py").read_text(encoding="utf-8"))):
+                if isinstance(knoten, ast.ImportFrom) and knoten.level == 1:
+                    benutzt.update([knoten.module] if knoten.module else [alias.name for alias in knoten.names])
+            self.assertLessEqual(benutzt, erlaubt, f"{name}.py benutzt {sorted(benutzt - erlaubt)}")
+
+
+if __name__ == "__main__":
+    unittest.main()
