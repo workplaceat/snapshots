@@ -13,7 +13,6 @@ Gleiche Einträge an mehreren Tagen werden zu einem zusammengefasst (mit ihren T
 
 from __future__ import annotations
 
-import html
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -55,8 +54,7 @@ def kuechendienste(week_events: Dict[date, List[Dict[str, Any]]]) -> List[Dienst
     tage: Dict[Tuple[str, str], set] = {}
     for tag, events in week_events.items():
         for ev in events:
-            # Der Sammler liefert Titel schon für HTML maskiert; hier zählt der Klartext
-            zerlegt = titel_zerlegen(html.unescape(ev["summary"]))
+            zerlegt = titel_zerlegen(ev["summary"])
             if zerlegt is not None:
                 tage.setdefault(zerlegt, set()).add(tag)
     dienste = [Dienst(kueche, wer, tuple(sorted(t))) for (kueche, wer), t in tage.items()]

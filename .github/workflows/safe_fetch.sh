@@ -92,8 +92,8 @@ eigenes_bild_uebernehmen() {
 }
 
 # Weder neues noch veröffentlichtes Bild: Ist unklar, ob eines veröffentlicht ist, wird der Lauf
-# abgebrochen (wie beim Kalender). Sonst würde das Platzhalterbild ein gutes Bild ersetzen und bliebe,
-# bis wieder ein Bild gerendert wird. Nur beim echten Erstlauf gibt es das Platzhalterbild (schwarzes PNG).
+# abgebrochen (wie bei der Küchendienst-Seite). Sonst würde das Platzhalterbild ein gutes Bild ersetzen und
+# bliebe, bis wieder ein Bild gerendert wird. Nur beim echten Erstlauf gibt es das Platzhalterbild (schwarzes PNG).
 bild_sicherstellen() {
   if [ -s "${IMG}" ]; then
     return 0

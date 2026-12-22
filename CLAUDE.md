@@ -10,9 +10,8 @@ angezeigt werden:
 - 4 Snapshot-Seiten (`public/<ID>/`): Bild einer geheimen Quellseite, Vollbild. Das Bild rendert der Workflow
   selbst (Chrome auf dem Runner), siehe „Snapshots selbst rendern“. Scheitert das, bleibt das veröffentlichte
   Bild; den früheren Screenshot-Dienst gibt es seit 18.12.2026 nicht mehr
-- Wochenkalender Mo–Fr (`public/calendar/`) aus einer ICS-Quelle
-- Küchendienst-Seite (`public/kuechendienst/`): nur, wer diese Woche Küchendienst hat (gleiche ICS-Quelle),
-  als Alternative zum Kalender für den TV (siehe „Küchendienst-Seite“)
+- Küchendienst-Seite (`public/kuechendienst/`): wer diese Woche Küchendienst hat, aus einer ICS-Quelle (siehe
+  „Küchendienst-Seite“)
 - Startseite mit Links (`public/index.html`)
 
 Repo und Pages sind **öffentlich**, ebenso die Action-Logs.
@@ -21,19 +20,15 @@ Repo und Pages sind **öffentlich**, ebenso die Action-Logs.
 2.1 auf Tizen 4.0, also **Chromium 56** (User-Agent `… SamsungBrowser/2.1 Chrome/56.0.2924.0 TV …`),
 Fenster 1920×1080, Pixelverhältnis 1, Sprache Deutsch. JavaScript ist dort zwar eingeschaltet, die Seiten
 kommen aber **ohne JavaScript** aus: Entscheidung des Nutzers (03.12.2026), weil JavaScript auf den TVs früher
-Schwierigkeiten gemacht hat. Ein Foto des TVs vom 03.12.2026 zeigt den Kalender: CSS-Grid
+Schwierigkeiten gemacht hat. Ein Foto des TVs vom 03.12.2026 (mit der damaligen Kalenderseite) zeigt: CSS-Grid
 wirkt (fünf Spalten, offenbar hat Samsung es in seinem Chromium 56 schon eingeschaltet), `gap` dagegen nicht
-(die Tagesspalten stoßen aneinander, das Logo steht dicht am Titel). Neues CSS deshalb nur, was Chromium 56
-sicher kann: Flexbox mit `margin` statt `gap`, kein `min()`/`clamp()`, kein `aspect-ratio`; Grid ohne Not
-meiden. Auf Wunsch des Nutzers (03.12.2026) stehen die Abstände im Kalender seitdem als `margin` statt `gap`
-(Spalten: `margin: 0 12px` je Tag, `margin: 0 -12px` am Grid). In aktuellem Chrome ist die Seite damit
-pixelgleich zur Fassung mit `gap`, und auch ohne `gap` (wie am TV) sieht sie so aus. Sonst am Kalender
-nichts ändern („Aussehen nicht ändern“).
+(die Spalten stießen aneinander). Neues CSS deshalb nur, was Chromium 56 sicher kann: Flexbox mit `margin`
+statt `gap`, kein `min()`/`clamp()`, kein `aspect-ratio`; Grid ohne Not meiden.
 
 ## Dateien
 
 - `.github/workflows/snapshots.yml` – baut alles und deployt auf Pages. Zwei Jobs: `rendern` (Snapshots in
-  Chrome, Schritt R4, gibt nur die PNGs als Artefakt weiter) und `build-and-publish` (Kalender Schritt 5,
+  Chrome, Schritt R4, gibt nur die PNGs als Artefakt weiter) und `build-and-publish` (Küchendienst Schritt 5,
   Wetter 5b, übernimmt die Bilder in Schritt 6, ruft je Seite `safe_fetch.sh` auf (Schritte 7–10), Deploy).
 - `.github/workflows/kalender_schritt.sh`, `wetter_schritt.sh` – Schritte 5 und 5b samt Ersatz (veröffentlichten
   Stand übernehmen oder Lauf abbrechen); eine Funktion je Schritt, die Reihenfolge steht am Dateiende
@@ -43,9 +38,9 @@ nichts ändern („Aussehen nicht ändern“).
   selbst rendern“)
 - `.github/workflows/safe_fetch.sh` – aktualisiert eine Snapshot-Seite (`public/<ID>/image.png` und
   `index.html`): selbst gerendertes Bild, sonst bleibt das veröffentlichte Bild
-- `.github/workflows/erstelle_kalender.py` – Einstieg ICS → HTML (`public/calendar/index.html` und
-  `public/kuechendienst/index.html`); die Arbeit steckt im Paket `.github/workflows/kalender/` (`filter`, `zeit`,
-  `quelle`, `sammler`, `seite`, `dienste`, `dienstseite`, `ablauf`)
+- `.github/workflows/erstelle_kalender.py` – Einstieg ICS → HTML (`public/kuechendienst/index.html`); die Arbeit
+  steckt im Paket `.github/workflows/kalender/` (`filter`, `zeit`, `quelle`, `sammler`, `dienste`, `dienstseite`,
+  `ablauf`). „Kalender“ meint in diesen Namen die ICS-Quelle; eine Kalenderseite gibt es nicht mehr
 - `.github/workflows/repo-keepalive.yml` – wöchentlich; leerer Commit, wenn `main` ≥ 45 Tage still ist
   (GitHub deaktiviert geplante Workflows nach 60 Tagen ohne Aktivität)
 - `.github/workflows/tests.yml` – führt die Regressionstests bei jedem PR und Push auf `main` aus; scheitert
@@ -54,7 +49,8 @@ nichts ändern („Aussehen nicht ändern“).
 - `tests/test_erstelle_kalender.py` – Regressionstests für das Kalender-Skript (präparierte ICS je Fall) und den
   Aufbau des Pakets `kalender/` (welches Modul welches verwenden darf)
 - `tests/test_kalender_schritt.py` – Schritt 5 (`kalender_schritt.sh`) gegen lokalen Server
-- `tests/test_kuechendienst.py` – Küchendienst-Seite (Titel zerlegen, Zusammenfassen, Aussehen für Chromium 56)
+- `tests/test_kuechendienst.py` – Küchendienst-Seite (nur Küchendienste aus der ICS-Datei, Titel zerlegen,
+  Zusammenfassen, Aussehen für Chromium 56)
 - `tests/test_safe_fetch.py` – Tests für `safe_fetch.sh` (gegen lokalen HTTP-Server; prüft auch, dass die
   Snapshot-`index.html` byte-identisch bleibt)
 - `tests/test_erstelle_snapshot.py` – Tests für das Render-Skript als Ganzes (nachgebaute Quellseite auf
@@ -66,17 +62,15 @@ nichts ändern („Aussehen nicht ändern“).
 - `tests/hilfen.py`, `tests/quellseite.py` – Hilfen für die Tests: Pfade, PNG-Werkzeuge und Aufruf des Skripts;
   die nachgebaute Quellseite mit ihren Szenarien
 - `requirements.txt` – feste Python-Paketversionen (von beiden Workflows installiert)
-- `assets/riverty-logomark-green.svg` – Logo, wird als `data:`-URI in den Kalender eingebettet
-  (Quelle: `cdn.riverty.design`; kein Abruf zur Laufzeit)
-- `assets/kuechendienst-mosaik.jpg` – Kachelmosaik der Küchendienst-Seite (Entwurf des Nutzers), ebenfalls als
-  `data:`-URI eingebettet
+- `assets/kuechendienst-mosaik.jpg` – Kachelmosaik der Küchendienst-Seite (Entwurf des Nutzers), als `data:`-URI
+  eingebettet (kein Abruf zur Laufzeit)
 
 Secrets:
 
 - `SNAPSHOT_URL_470`, `SNAPSHOT_URL_166`, `SNAPSHOT_URL_287` – Adressen der Quellseiten (seit 03.12.2026),
   `SNAPSHOT_URL_715` für die vierte Seite (seit 16.12.2026). Der Name endet auf die ersten drei Ziffern der
   Seiten-ID; die dürfen sich unter den Seiten nicht wiederholen (Test)
-- `ICS_CALENDAR_URL` – ICS-Quelle des Kalenders
+- `ICS_CALENDAR_URL` – ICS-Quelle der Küchendienst-Seite
 
 Jedes Secret steht im Workflow nur an dem Schritt, der es braucht (`env:` am Schritt, nie am Job). Kein anderer
 Workflow als `snapshots.yml` nennt überhaupt ein Secret. Beides prüfen Tests, ebenso, dass im Workflow genau diese
@@ -93,11 +87,15 @@ Schrittnummern in `tests/test_workflow.py` anpassen; die Tests prüfen dann jede
 
 ## Fachliche Entscheidungen (vom Nutzer festgelegt)
 
-- **Kalender zeigt nur Termine mit „Küchendienst“ oder „Materialausgabe“ im Titel**
-  (`ANZUZEIGENDE_BEGRIFFE`); `CLASS:PRIVATE`/`CONFIDENTIAL` nie. Gefiltert wird nur nach Titel,
-  nicht danach, ob ganztägig. Ein Tag ohne Termin bleibt leer (kein „–“, 03.12.2026).
-- **Keine Anzeige des Bildalters** auf den Snapshot-Seiten. Die Fußzeile „Kalender zuletzt aktualisiert am …“
-  dient als Kontrolle, wann der Workflow zuletzt lief.
+- **Aus der ICS-Datei werden nur Küchendienste veröffentlicht** (22.12.2026): nur Termine mit „Küchendienst“ im
+  Titel (`ANZUZEIGENDE_BEGRIFFE`; bis dahin auch „Materialausgabe“), `CLASS:PRIVATE`/`CONFIDENTIAL` nie. Gefiltert
+  wird nur nach diesem Wort im Titel, nicht danach, ob ganztägig: Auch „Besprechung Küchendienst“ erschiene. Von
+  einem Küchendienst stehen nur Küche, Team und bei einem Wechsel in der Woche die Tage auf der Seite, nie Uhrzeit,
+  Ort, Beschreibung oder Teilnehmer (Tests: `NurKuechendienste` in `tests/test_kuechendienst.py`).
+- **Kein öffentlicher Kalender mehr** (22.12.2026: „Kalender wird nicht mehr gebraucht, da Küchendienst diesen sehr
+  gut ersetzt.“). Die Wochenübersicht Mo–Fr (`public/calendar/`) ist samt Code und Logo-Datei entfernt.
+- **Keine Anzeige des Bildalters** auf den Snapshot-Seiten. Die Zeile „Zuletzt aktualisiert am …“ auf der
+  Küchendienst-Seite dient als Kontrolle, wann der Workflow zuletzt lief.
 - **Die Quellseiten („Input-Seiten“) werden über dieses Projekt nicht veröffentlicht.** Ihre Adressen und ihr
   Rechnername stehen im Klartext nur in den Secrets, nie in Dateien des Repos, in Commit-, PR- oder
   Issue-Texten, in Action-Logs, Artefakten oder Lauf-Zusammenfassungen. Öffentlich sind nur die fertigen
@@ -114,7 +112,7 @@ Schrittnummern in `tests/test_workflow.py` anpassen; die Tests prüfen dann jede
 - **Modularer Aufbau, kein Monolith** (03.12.2026): Das Render-Skript ist ein Paket mit einem Modul je
   Aufgabe, `safe_fetch.sh` eine eigene Datei mit einer Funktion je Schritt. Neues kommt in das Modul, zu dessen
   Aufgabe es gehört, oder in ein neues; nichts wandert zurück in den Workflow oder in eine einzige große Datei.
-- **Aussehen nicht ändern** – Snapshots und Kalender füllen das Bild auf dem TV korrekt.
+- **Aussehen nicht ändern** – Die Snapshots füllen das Bild auf dem TV korrekt.
   Hinweis: In `safe_fetch.sh` steht im CSS `100%%` (durch `printf '%s'` wörtlich, eigentlich ungültig).
   Auf dem TV passt es trotzdem → bewusst so gelassen; nicht ohne Rückfrage „reparieren“.
 
@@ -146,27 +144,28 @@ Schrittnummern in `tests/test_workflow.py` anpassen; die Tests prüfen dann jede
   dessen einzige Abhängigkeit `greenlet`); Python 3.11. Nur von Hand aktualisieren, danach Tests laufen lassen.
   Playwright installiert nur der Job `rendern` (Schritt R3), der Build-Job nur die übrigen Pakete (Schritt 3).
   Lässt sich Playwright einmal nicht installieren, gibt es eine `::warning::`, und die veröffentlichten
-  Snapshots bleiben; der Kalender ist davon nie betroffen.
+  Snapshots bleiben; die Küchendienst-Seite ist davon nie betroffen.
 - Actions sind per Commit-SHA gepinnt (Kommentar `# v4` usw. dahinter); Dependabot schlägt Updates vor.
 - Aufbau Kalender-Skript (Paket `kalender/`, ein Modul je Aufgabe wie bei Snapshots und Wetter):
-  `quelle.lade_ics()` → `quelle.parse_ics()` → `sammler.WochenSammler(...).sammeln()` → `seite.render_html()`,
-  zusammengesetzt in `ablauf.py`; aus denselben Terminen `dienste.kuechendienste()` →
-  `dienstseite.render_dienstseite()`. Abhängigkeiten nur `ablauf` → `quelle`/`sammler`/`seite`/`dienstseite` →
-  `dienste`/`filter`/`zeit` (Test `Aufbau` in `tests/test_erstelle_kalender.py`). Beim Aufteilen am 03.12.2026 blieb die Seite byte-gleich.
-- Fehlerverhalten: Kalender nicht erstellbar → veröffentlichter Stand wird übernommen (nur wenn er die
-  Kalenderstruktur `class="grid"` enthält). Ist auch der nicht abrufbar, bricht der Lauf **bewusst** ab: Ein
-  Deploy ohne Kalender würde die Kalenderseite durch einen 404 ersetzen; so bleibt die zuletzt
-  veröffentlichte Seite komplett online. Snapshot nicht selbst renderbar
+  `quelle.lade_ics()` → `quelle.parse_ics()` → `sammler.WochenSammler(...).sammeln()` →
+  `dienste.kuechendienste()` → `dienstseite.render_dienstseite()`, zusammengesetzt in `ablauf.py`. Abhängigkeiten
+  nur `ablauf` → `quelle`/`sammler`/`dienstseite` → `dienste`/`filter`/`zeit` (Test `Aufbau` in
+  `tests/test_erstelle_kalender.py`). Der Sammler liefert die Titel als Klartext, für HTML maskiert erst
+  `dienstseite`.
+- Fehlerverhalten: Küchendienst-Seite nicht erstellbar → veröffentlichter Stand wird übernommen (nur mit dem
+  Merkmal `class="kuechendienst"`). Ist auch der nicht abrufbar, bricht der Lauf **bewusst** ab: Ein Deploy ohne
+  die Seite würde sie durch einen 404 ersetzen; so bleibt die zuletzt veröffentlichte Seite komplett online (nur
+  beim echten Erstlauf gibt es einen Platzhalter). Snapshot nicht selbst renderbar
   → altes Bild bleibt (Warnung des Render-Skripts). Pages-Deploy wird bei Fehler nach 60 s einmal wiederholt.
 - Snapshot-Platzhalter (schwarzes 1×1-PNG) nur beim echten Erstlauf, also wenn das veröffentlichte Bild
   HTTP 404 liefert. Ist es aus anderem Grund nicht abrufbar (Netzwerk, 5xx, Übertragung zweimal abgebrochen)
   und gibt es auch kein neues Bild, bricht der Lauf ab (`::error::`), damit kein gutes Bild durch den
   Platzhalter oder durch ein halbes Bild ersetzt wird.
 - Einzelne fehlerhafte Termine werden übersprungen und als `::warning::` gezählt (nur Anzahl, keine Inhalte).
-  Scheitert mehr als die Hälfte (`MAX_FEHLERANTEIL`), endet das Skript mit Code 3 → alter Kalender bleibt,
-  statt eines leeren. Unerwartete Ausnahmen fängt `main()` ab und meldet nur den Typ (kein Traceback im Log).
-- Am Wochenende zeigt der Kalender die vergangene Woche (bisher so akzeptiert).
-- Alle Seiten (Snapshots und Kalender) laden sich per `<meta http-equiv="refresh" content="1800">` alle
+  Scheitert mehr als die Hälfte (`MAX_FEHLERANTEIL`), endet das Skript mit Code 3 → alte Seite bleibt,
+  statt einer leeren. Unerwartete Ausnahmen fängt `main()` ab und meldet nur den Typ (kein Traceback im Log).
+- Am Wochenende zeigt die Küchendienst-Seite die vergangene Woche (vom Nutzer am 18.12.2026 akzeptiert).
+- Alle Seiten (Snapshots, Küchendienst, Wetter) laden sich per `<meta http-equiv="refresh" content="1800">` alle
   30 Minuten selbst neu, unabhängig davon, ob EasySignage neu lädt.
 
 ## Snapshots selbst rendern (seit Dezember 2026)
@@ -183,9 +182,9 @@ lädt es in Schritt 6 an dieselbe Stelle, `safe_fetch.sh` (Schritte 7–10, ein 
 
 Der Render-Schritt lässt den Lauf nie scheitern (`timeout 300`, am Ende `exit 0`). Der Build-Job läuft auch,
 wenn der Render-Job scheitert (`needs: rendern`, `if: ${{ !cancelled() }}`), und Schritt 6 darf scheitern
-(`continue-on-error`): Kalender und Deploy laufen immer weiter, für fehlende Bilder bleibt das veröffentlichte. Scheitert
-der Render-Job doch einmal (etwa der Checkout oder ein Zeitlimit), zeigt GitHub den Lauf als fehlgeschlagen an,
-auch wenn der Build-Job danach alles veröffentlicht hat.
+(`continue-on-error`): Küchendienst-Seite und Deploy laufen immer weiter, für fehlende Bilder bleibt das
+veröffentlichte. Scheitert der Render-Job doch einmal (etwa der Checkout oder ein Zeitlimit), zeigt GitHub den Lauf
+als fehlgeschlagen an, auch wenn der Build-Job danach alles veröffentlicht hat.
 
 **Zeitlimits:** Jeder Schritt im Job `rendern` hat ein eigenes `timeout-minutes` (R1–R3 und R5 je 3, R4 6),
 zusammen weniger als das Limit des Jobs (20). Ein Schritt, der sein Limit erreicht, scheitert, und nach einem
@@ -210,9 +209,9 @@ scheitert auch der, gilt der Stand als unbekannt (siehe „Snapshot-Platzhalter�
 Auf den Schlussabschnitt wird dieses Bild bewusst nicht geprüft: Es ist schon online, und ein Abbruch des Laufs
 machte es nicht besser. Ein halbes Bild käme hier nur durch, wenn die Antwort keine Länge nennt und vorzeitig
 endet; GitHub Pages nennt sie. Ist die veröffentlichte Seite gar nicht erreichbar, steht die Fehlerzeile von
-curl wegen des zweiten Versuchs zweimal im Log. Ebenso zählt für den veröffentlichten Stand der Wetterseiten (`wetter_schritt.sh`) und
-des Kalenders (`kalender_schritt.sh`) nur eine Antwort, die curl als vollständig meldet; bricht die Übertragung
-ab, folgen dort ebenfalls weitere Versuche (`--retry-all-errors`).
+curl wegen des zweiten Versuchs zweimal im Log. Ebenso zählt für den veröffentlichten Stand der Wetterseiten
+(`wetter_schritt.sh`) und der Küchendienst-Seite (`kalender_schritt.sh`) nur eine Antwort, die curl als vollständig
+meldet; bricht die Übertragung ab, folgen dort ebenfalls weitere Versuche (`--retry-all-errors`).
 
 **Warum zwei Jobs** (Audit 03.12.2026): Chrome läuft ohne Sandbox und führt den Code der Quellseiten aus. Im
 Job `rendern` gibt es deshalb keine Deploy-Rechte (`pages`, `id-token` hat nur `build-and-publish`), kein
@@ -458,19 +457,19 @@ done < laeufe.txt | sort | uniq -c
 
 ## Küchendienst-Seite (seit Dezember 2026)
 
-Wunsch des Nutzers (18.12.2026): eine Alternative zum Kalender, die nur zeigt, wer diese Woche Küchendienst hat,
-für den TV und nach dem Riverty-Styleguide. `public/kuechendienst/index.html`, entsteht in Schritt 5 zusammen mit
-dem Kalender (dieselbe ICS, dasselbe Secret, ein Aufruf). Die Kalenderseite bleibt dabei byte-gleich.
+Wunsch des Nutzers (18.12.2026): eine Seite, die nur zeigt, wer diese Woche Küchendienst hat, für den TV und nach
+dem Riverty-Styleguide. Zuerst war sie eine Alternative zum Kalender, seit 22.12.2026 ersetzt sie ihn.
+`public/kuechendienst/index.html`, entsteht in Schritt 5 aus der ICS-Quelle.
 
-- Grundlage sind die Termine der Woche aus dem Sammler, also mit allen Regeln des Kalenders (nie
-  privat/vertraulich, Serien, Absagen, Ausnahmen). Davon zählen nur Titel mit „Küchendienst“.
+- Grundlage sind die Termine der Woche aus dem Sammler: nur Titel mit „Küchendienst“, nie privat/vertraulich;
+  Serien, Absagen und Ausnahmen sind berücksichtigt. `dienste.titel_zerlegen()` verwirft andere Titel noch einmal.
 - Titelform im Kalender: „Küchendienst <Küche>- <Wer>“. Getrennt wird am ersten Bindestrich (oder
   Gedankenstrich) mit Leerzeichen auf mindestens einer Seite, damit „E-Commerce“ ganz bleibt. Ohne Trenner
   steht alles nach „Küchendienst“ als „Wer“ da, ohne Küche (`dienste.titel_zerlegen()`).
 - Je (Küche, Wer) eine Karte; gleiche Einträge an mehreren Tagen werden zusammengefasst. Die Tage stehen nur
   dann auf der Karte, wenn es nicht die ganze Woche ist („Montag bis Mittwoch“, „Montag, Mittwoch“): Mo–Fr ist
   der Normalfall, das wissen die Teams (Nutzer, 18.12.2026). Wechselt der Dienst in der Woche, stehen zwei Karten da.
-- Woche wie im Kalender (Mo–Fr; am Wochenende die vergangene). Keine Termine: „Diese Woche ist kein
+- Angezeigt wird die Woche Mo–Fr (am Wochenende die vergangene). Keine Termine: „Diese Woche ist kein
   Küchendienst eingetragen.“
 - Aussehen (18.12.2026 vom Nutzer so gewünscht, nach seiner Vorlage der OurRiverty-Seiten): oben ein grüner
   Streifen (9 px, Vanguard), unten eine grüne Fußleiste (65 px) mit Logo-Zeichen (24 px), Kalenderwoche und
@@ -487,9 +486,9 @@ dem Kalender (dieselbe ICS, dasselbe Secret, ein Aufruf). Die Kalenderseite blei
   Für Chromium 56: kein JavaScript, nur Flexbox mit `margin`, kein `gap`/Grid/`min()`/`clamp()` (prüft
   `test_tv_tauglich`).
 - Styleguide-Schrift (GT Ultra) gibt es auf dem TV nicht; wie bei den Wetterseiten die Systemschrift.
-- Fehlerverhalten (`kalender_schritt.sh`): Lässt sich der Kalender nicht erstellen, wird wie beim Kalender der
-  veröffentlichte Stand übernommen (Merkmal `class="kuechendienst"`); beim echten Erstlauf (404) ein
-  Platzhalter (`erstelle_kalender.py --platzhalter`), sonst Abbruch des Laufs.
+- Fehlerverhalten (`kalender_schritt.sh`): Lässt sich die Seite nicht erstellen, wird der veröffentlichte Stand
+  übernommen (Merkmal `class="kuechendienst"`); beim echten Erstlauf (404) ein Platzhalter
+  (`erstelle_kalender.py --platzhalter`), sonst Abbruch des Laufs.
 
 ## Bekanntes Problem: unregelmäßige Läufe
 
@@ -557,11 +556,11 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
   folgen weitere Versuche, siehe „Vollständige Bilder“); HTTP 404 (Erstlauf) → Platzhalter; sonst Abbruch
   des Laufs. Fallen nur Messstation (oder Messung älter als 2 h) oder MET Norway aus → `::warning::`, Seiten
   trotzdem (Werte aus der Vorhersage bzw. Woche kürzer). Meldungen nur mit Fehlertyp, ohne Traceback. Der
-  Abbruch, wenn eine Wetterseite weder neu noch veröffentlicht zu haben ist, hält auch Snapshots und Kalender
+  Abbruch, wenn eine Wetterseite weder neu noch veröffentlicht zu haben ist, hält auch Snapshots und Küchendienst
   dieses Laufs auf. Bewusst so belassen (Audit 03.12.2026): Beides zugleich ist selten, der nächste Lauf holt
   es nach, und ein Deploy ohne die Seite ersetzte sie auf dem TV durch einen 404.
 - **Firmenfarben** (Wunsch des Nutzers, 03.12.2026): `wetter/farben.py` mit den Riverty-Farben (Vanguard #527A42,
-  Charcoal, Haze, Ember und Abstufungen). Kopfzeile Vanguard mit Logo-Zeichen wie beim Kalender. Zwei Schemata
+  Charcoal, Haze, Ember und Abstufungen). Kopfzeile Vanguard mit Logo-Zeichen. Zwei Schemata
   `HELL` (Haze-Fläche) und `DUNKEL` (Charcoal-Fläche), gültig ist `AKTIV`. Regen blau und Sonne gelb/orange
   bleiben bewusst in Wetterfarben. Nur Farbwerte übernehmen, keine Texte aus dem (internen) Styleguide.
 - Für Tizen 4.0 (Chromium 56, siehe „Anzeigegerät“ oben): kein JavaScript, kein CSS-Grid, kein `gap`, keine
@@ -578,7 +577,9 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
 
 Kalender-Skript: Regressionstests in `tests/` (nur Standardbibliothek, `unittest`; laufen auch mit pytest).
 Jeder Test baut eine präparierte ICS, mockt `requests.get` und erzeugt die Woche 30.11.–04.12.2026
-über `erstelle_kalender_html(jetzt=...)`. Ausführen mit den festen Paketversionen:
+über `erstelle_dienstseite(jetzt=...)`. `test_erstelle_kalender.py` prüft, was der Sammler an die Seite übergibt
+(mit dem Beginn der Termine: Die Seite zeigt keine Uhrzeiten und fasst gleiche Einträge zusammen, dort fielen
+Fehler nicht auf), `test_kuechendienst.py` die Seite selbst. Ausführen mit den festen Paketversionen:
 
 ```bash
 pip install -r requirements.txt

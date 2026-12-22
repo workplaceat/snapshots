@@ -348,7 +348,7 @@ class SeitenTest(unittest.TestCase):
 
 
 class FarbenTest(unittest.TestCase):
-    """Firmenfarben: Kopfzeile in Vanguard wie beim Kalender, Fläche und Symbole aus dem aktiven Schema."""
+    """Firmenfarben: Kopfzeile in Vanguard, Fläche und Symbole aus dem aktiven Schema."""
 
     def test_seiten_in_firmenfarben(self):
         w = wetter()

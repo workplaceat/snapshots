@@ -1,7 +1,7 @@
 """
 Farben der Wetterseiten in den Firmenfarben (Riverty).
 
-Grundfarben: Vanguard #527A42 (Grün, wie die Kopfzeile des Kalenders),
+Grundfarben: Vanguard #527A42 (Grün, wie die Leisten der Küchendienst-Seite),
 Charcoal #282828, Haze #E7E4E2, Ember #EF706B (Akzent), dazu ihre Abstufungen.
 Regen (Blau) und Sonne (Gelb/Orange) bleiben in den üblichen Wetterfarben,
 damit die Symbole auf einen Blick lesbar sind.

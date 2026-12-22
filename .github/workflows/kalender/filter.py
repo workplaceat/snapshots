@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-Filter: Welche Termine erscheinen im Kalender (Entscheidung des Nutzers, siehe CLAUDE.md)?
+Filter: Welche Termine der ICS-Datei werden veröffentlicht (Entscheidung des Nutzers, siehe CLAUDE.md)?
 
-Nur Termine mit einem der Begriffe aus ANZUZEIGENDE_BEGRIFFE im Titel; als privat oder vertraulich
-markierte Termine nie, auch nicht deren geänderte Einzeltermine (sie erben die Klasse über die UID).
+Nur Küchendienste, also Termine mit einem der Begriffe aus ANZUZEIGENDE_BEGRIFFE im Titel; als privat oder
+vertraulich markierte Termine nie, auch nicht deren geänderte Einzeltermine (sie erben die Klasse über die UID).
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from __future__ import annotations
 import unicodedata
 
 # Nur Termine mit diesen Begriffen im Titel werden angezeigt (Groß-/Kleinschreibung egal).
-ANZUZEIGENDE_BEGRIFFE = ("Küchendienst", "Materialausgabe")
+ANZUZEIGENDE_BEGRIFFE = ("Küchendienst",)
 
 # Termine mit dieser Klassifizierung werden nie angezeigt.
 AUSGEBLENDETE_KLASSEN = {"PRIVATE", "CONFIDENTIAL"}
