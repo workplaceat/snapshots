@@ -9,9 +9,9 @@
 #    Die Seiten zeigen „Stand hh:mm Uhr“, ein älterer Stand ist auf dem TV also erkennbar.
 # 3. Noch nie veröffentlichte Seiten (HTTP 404, erster Lauf) bekommen einen Platzhalter.
 # 4. Ist unklar, ob eine Seite veröffentlicht ist (Netz, 5xx, fremder Inhalt), bricht der Lauf ab, statt sie
-#    durch einen 404 oder Platzhalter zu ersetzen. Bewusst so (wie beim Kalender), auch wenn dann Snapshots
-#    und Kalender in diesem Lauf nicht aktualisiert werden: Beides zugleich ist selten, und der nächste
-#    Lauf holt es nach.
+#    durch einen 404 oder Platzhalter zu ersetzen. Bewusst so (wie bei der Küchendienst-Seite), auch wenn dann
+#    Snapshots und Küchendienst in diesem Lauf nicht aktualisiert werden: Beides zugleich ist selten, und der
+#    nächste Lauf holt es nach.
 set -uo pipefail
 
 SKRIPT=.github/workflows/erstelle_wetter.py

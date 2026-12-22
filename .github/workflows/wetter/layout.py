@@ -26,7 +26,7 @@ MERKMAL = 'class="wetter"'
 
 QUELLE = "Datenquelle: GeoSphere Austria – data.hub.geosphere.at · MET Norway – api.met.no (CC BY 4.0)"
 
-# Logo-Zeichen (das „r“ aus zwei Balken, wie im Kalender) als Inline-SVG
+# Logo-Zeichen (das „r“ aus zwei Balken, wie auf der Küchendienst-Seite) als Inline-SVG
 _LOGO = (
     '<svg class="logo" width="64" height="64" viewBox="0 0 170 170" aria-hidden="true">'
     f'<path d="M39 39H0V170H39ZM39 0V39H170V0Z" fill="{F.kopf_text}"/></svg>'

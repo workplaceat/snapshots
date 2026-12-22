@@ -52,7 +52,7 @@ def runner_bash(block: str, ordner: Path, env: dict[str, str],
     """
     Startet einen run-Block so, wie es der Runner bei „shell: bash“ tut (mit -e und pipefail). Ohne diese
     Schalter bliebe unbemerkt, wenn eine harmlos wirkende Änderung den Schritt – und damit den Lauf vor
-    Kalender und Deploy – scheitern ließe. Ohne „shell:“ startet der Runner nur „bash -e“
+    Küchendienst-Seite und Deploy – scheitern ließe. Ohne „shell:“ startet der Runner nur „bash -e“
     (OHNE_SHELL_ANGABE).
     """
     datei = ordner / "schritt.sh"
@@ -139,13 +139,14 @@ class WorkflowSchritt(unittest.TestCase):
                 self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             startseite = (ordner / "public" / "index.html").read_text(encoding="utf-8")
             for kennung in KENNUNGEN:
-                self.assertTrue((ordner / "public" / kennung).is_dir(), kennung)
                 self.assertIn(f'<li><a href="./{kennung}/">Snapshot {kennung}</a></li>', startseite)
-            # dazu Kalender, Küchendienst und Wetter
-            for weitere in ("calendar", "kuechendienst"):
-                self.assertTrue((ordner / "public" / weitere).is_dir(), weitere)
             self.assertIn('<li><a href="./kuechendienst/">Küchendienst</a></li>', startseite)
-            self.assertEqual(startseite.count("<li><a href=\"./"), len(KENNUNGEN) + 3)
+            # Dazu Küchendienst und Wetter (dessen Ordner legt Schritt 5b an), sonst nichts: Den öffentlichen
+            # Kalender gibt es seit 22.12.2026 nicht mehr
+            angelegt = {p.name for p in (ordner / "public").iterdir() if p.is_dir()}
+            self.assertEqual(angelegt, {*KENNUNGEN, "kuechendienst"})
+            self.assertEqual(sorted(re.findall(r'href="([^"]*)"', startseite)),
+                             sorted(f"./{ziel}/" for ziel in (*KENNUNGEN, "kuechendienst", "wetter")))
 
     def test_adressen_stehen_nur_dem_render_schritt_zur_verfuegung(self):
         zeilen = WORKFLOW.read_text(encoding="utf-8").splitlines()
@@ -216,7 +217,7 @@ class WorkflowSchritt(unittest.TestCase):
         self.assertEqual(listen, [["requests", "icalendar", "python-dateutil"]])
 
     def test_build_job_ohne_pakete_bricht_ab(self):
-        # Ohne die Kalender-Pakete geht nichts: Der Lauf bricht hier ab, die veröffentlichte Seite bleibt
+        # Ohne die Pakete für den Kalender (ICS) geht nichts: Der Lauf bricht hier ab, die veröffentlichte Seite bleibt
         code, _, listen = self.installation(BUILD_INSTALLATION, "immer")
         self.assertNotEqual(code, 0)
         self.assertEqual(len(listen), 1)
@@ -235,7 +236,7 @@ class WorkflowSchritt(unittest.TestCase):
     def test_jedes_secret_steht_nur_an_seinem_schritt(self):
         # Der Browser im Render-Schritt führt den Code der Quellseiten aus und erbt die Umgebung seines
         # Schritts. Deshalb gilt kein Secret für den ganzen Job: Jedes steht nur dort, wo es gebraucht wird.
-        erwartet = {"ICS_CALENDAR_URL": "5. Kalender-HTML erstellen"}
+        erwartet = {"ICS_CALENDAR_URL": "5. Küchendienst-Seite erstellen"}
         for kennung in KENNUNGEN:
             erwartet[f"SNAPSHOT_URL_{kennung[:3]}"] = RENDER_SCHRITT
         text = WORKFLOW.read_text(encoding="utf-8")
@@ -253,8 +254,8 @@ class WorkflowSchritt(unittest.TestCase):
         self.assertEqual(am_render_schritt, sorted(f"SNAPSHOT_URL_{kennung[:3]}" for kennung in KENNUNGEN))
 
     def test_jedes_secret_kommt_unter_dem_namen_an_den_der_schritt_liest(self):
-        # Ein vertippter Name ließe keinen Lauf scheitern: Der Kalender bliebe (mit Warnung) auf dem
-        # veröffentlichten Stand stehen, und eine Seite würde nicht mehr selbst gerendert (nur „::notice::“).
+        # Ein vertippter Name ließe keinen Lauf scheitern: Die Küchendienst-Seite bliebe (mit Warnung) auf dem
+        # veröffentlichten Stand stehen, und ein Snapshot würde nicht mehr selbst gerendert (nur „::notice::“).
         text = WORKFLOW.read_text(encoding="utf-8")
         erwartet = {"ICS_URL": "ICS_CALENDAR_URL"}
         for kennung in KENNUNGEN:
@@ -364,7 +365,7 @@ class Jobs(unittest.TestCase):
         self.assertIn("path: ${{ runner.temp }}/snapshots\n", download + "\n")
 
     def test_nur_download_und_erster_deploy_duerfen_scheitern(self):
-        # Kalender, Wetterseiten und Snapshots brechen den Lauf bewusst ab, wenn weder ein neuer noch der
+        # Küchendienst, Wetterseiten und Snapshots brechen den Lauf bewusst ab, wenn weder ein neuer noch der
         # veröffentlichte Stand zu haben ist: Ein Deploy ohne sie ersetzte die Seite auf dem TV durch einen 404
         # oder ein gutes Bild durch den Platzhalter. Ein „continue-on-error“ an einem dieser Schritte oder an
         # einem Job höbe das stillschweigend auf. Scheitern dürfen nur der Download der Bilder (dann bleibt
@@ -425,7 +426,7 @@ class Jobs(unittest.TestCase):
 
     def test_schritte_5_und_5b_rufen_ihre_skripte(self):
         # Die Logik steht in eigenen Skripten (modular), nicht als Bash im Workflow
-        self.assertEqual(schritt_run_block_einzeilig("5. Kalender-HTML erstellen"),
+        self.assertEqual(schritt_run_block_einzeilig("5. Küchendienst-Seite erstellen"),
                          "bash .github/workflows/kalender_schritt.sh")
         self.assertEqual(schritt_run_block_einzeilig("5b. Wetterseiten erstellen"),
                          "bash .github/workflows/wetter_schritt.sh")

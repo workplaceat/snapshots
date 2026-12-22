@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Tests für den Workflow-Schritt „5. Kalender-HTML erstellen“ in snapshots.yml (kalender_schritt.sh).
+Tests für den Workflow-Schritt „5. Küchendienst-Seite erstellen“ in snapshots.yml (kalender_schritt.sh).
 
-Das Skript läuft so, wie der Workflow es aufruft, in einem Arbeitsverzeichnis, in dem der Kalender
+Das Skript läuft so, wie der Workflow es aufruft, in einem Arbeitsverzeichnis, in dem die Seite
 nie neu erstellt werden kann (ICS-Abruf scheitert). Ein lokaler HTTP-Server spielt die veröffentlichte
 Seite (BASE_URL). Geprüft wird das Fehlerverhalten: veröffentlichten Stand übernehmen (nur mit
-class="grid"), sonst Abbruch des Laufs. Ebenso für die Küchendienst-Seite (class="kuechendienst"), die beim
-echten Erstlauf (404) einen Platzhalter bekommt. Benötigt bash und curl.
+class="kuechendienst"), beim echten Erstlauf (404) ein Platzhalter, sonst Abbruch des Laufs.
+Benötigt bash und curl.
 """
 
 from __future__ import annotations
@@ -25,14 +25,14 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 WORKFLOW = REPO / ".github" / "workflows" / "snapshots.yml"
-GUELTIG = '<!DOCTYPE html><html><body><section class="grid">alter Kalender</section></body></html>'
-DIENST_GUELTIG = '<!DOCTYPE html><html><body class="kuechendienst">alter Küchendienst</body></html>'
+# Das Merkmal steht wie in der echten Seite vorn: Auch eine abgeschnittene Seite enthält es.
+GUELTIG = '<!DOCTYPE html><html><body class="kuechendienst">alter Stand' + "x" * 4000 + "</body></html>"
 
 
 def schritt_aus_workflow() -> tuple[list[str], dict[str, str]]:
     """Der Aufruf im Schritt 5 (eine Zeile „run: bash …“) und die Namen seiner env-Einträge."""
     zeilen = WORKFLOW.read_text(encoding="utf-8").splitlines()
-    start = next(i for i, z in enumerate(zeilen) if z.strip() == "- name: 5. Kalender-HTML erstellen")
+    start = next(i for i, z in enumerate(zeilen) if z.strip() == "- name: 5. Küchendienst-Seite erstellen")
     ende = next(i for i in range(start + 1, len(zeilen)) if zeilen[i].strip().startswith("- name:"))
     block = [z.strip() for z in zeilen[start:ende]]
     run = next(z for z in block if z.startswith("run: "))
@@ -42,20 +42,11 @@ def schritt_aus_workflow() -> tuple[list[str], dict[str, str]]:
 
 class _Handler(http.server.SimpleHTTPRequestHandler):
     fehler = False
-    fehler_dienst = False   # Serverfehler nur für die Küchendienst-Seite
-    halb = 0          # so oft bricht die Übertragung noch mittendrin ab
-    abrufe = 0        # Abrufe der Kalenderseite
-    dienst_abrufe = 0
+    halb = 0      # so oft bricht die Übertragung noch mittendrin ab
+    abrufe: list[str] = []
 
     def do_GET(self):  # noqa: N802
-        if "/kuechendienst/" in self.path:
-            _Handler.dienst_abrufe += 1
-            if self.fehler or self.fehler_dienst:
-                self.send_error(500)
-                return
-            super().do_GET()
-            return
-        _Handler.abrufe += 1
+        _Handler.abrufe.append(self.path)
         if self.fehler:
             self.send_error(500)
             return
@@ -86,8 +77,7 @@ class KalenderSchrittTest(unittest.TestCase):
         shutil.copytree(REPO / "assets", self.arbeit / "assets")
         self.web = tmp / "web"
         (self.web / "base").mkdir(parents=True)
-        _Handler.fehler, _Handler.halb, _Handler.abrufe = False, 0, 0
-        _Handler.fehler_dienst, _Handler.dienst_abrufe = False, 0
+        _Handler.fehler, _Handler.halb, _Handler.abrufe = False, 0, []
         handler = functools.partial(_Handler, directory=str(self.web))
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -104,27 +94,24 @@ class KalenderSchrittTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def veroeffentlichen(self, inhalt: str) -> None:
-        pfad = self.web / "base" / "calendar" / "index.html"
-        pfad.parent.mkdir(parents=True, exist_ok=True)
-        pfad.write_text(inhalt, encoding="utf-8")
-
-    def dienst_veroeffentlichen(self, inhalt: str) -> None:
         pfad = self.web / "base" / "kuechendienst" / "index.html"
         pfad.parent.mkdir(parents=True, exist_ok=True)
         pfad.write_text(inhalt, encoding="utf-8")
 
-    def dienstseite(self) -> Path:
-        return self.arbeit / "public" / "kuechendienst" / "index.html"
-
     def ausfuehren(self) -> subprocess.CompletedProcess:
         befehl, _ = schritt_aus_workflow()
-        # ICS_URL fehlt: Das Skript kann den Kalender nicht neu erstellen
+        # ICS_URL fehlt: Das Skript kann die Seite nicht neu erstellen
         env = {k: v for k, v in os.environ.items() if k != "ICS_URL"}
         env.update(BASE_URL=self.base, PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}")
         return subprocess.run(befehl, cwd=self.arbeit, env=env, capture_output=True, text=True, timeout=120)
 
     def seite(self) -> Path:
-        return self.arbeit / "public" / "calendar" / "index.html"
+        return self.arbeit / "public" / "kuechendienst" / "index.html"
+
+    def dateien(self) -> list[str]:
+        """Alles, was der Schritt unter public/ hinterlässt (und damit veröffentlicht würde)."""
+        public = self.arbeit / "public"
+        return sorted(p.relative_to(public).as_posix() for p in public.rglob("*") if p.is_file())
 
     def test_aufruf_im_workflow(self):
         befehl, env = schritt_aus_workflow()
@@ -136,87 +123,61 @@ class KalenderSchrittTest(unittest.TestCase):
         r = self.ausfuehren()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.seite().read_text(encoding="utf-8"), GUELTIG)
-        self.assertIn("::warning::Kalender konnte nicht neu erstellt werden", r.stdout)
-        self.assertFalse((self.arbeit / "public" / "calendar" / ".alt.html").exists())
+        self.assertIn("::warning::Küchendienst-Seite konnte nicht neu erstellt werden", r.stdout)
+        # Nur diese Seite: Den früheren Kalender holt der Schritt auch im Fehlerfall nicht zurück
+        self.assertEqual(self.dateien(), ["kuechendienst/index.html"])
+        self.assertEqual(_Handler.abrufe, ["/base/kuechendienst/index.html"])
 
     def test_abgebrochene_uebertragung_wird_wiederholt(self):
-        # Früher kein zweiter Versuch: Der Lauf brach ab, obwohl die Seite beim nächsten Abruf ganz kam.
-        # Das Merkmal steht hinten, damit die halbe Seite es nicht enthält.
-        gueltig = "<!DOCTYPE html><html><body>" + "x" * 4000 + '<section class="grid">alt</section></body></html>'
-        self.veroeffentlichen(gueltig)
+        # Früher kein zweiter Versuch: Der Lauf brach ab, obwohl die Seite beim nächsten Abruf ganz kam
+        self.veroeffentlichen(GUELTIG)
         _Handler.halb = 1
         r = self.ausfuehren()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual(self.seite().read_text(encoding="utf-8"), gueltig)
-        self.assertEqual(_Handler.abrufe, 2)
+        self.assertEqual(self.seite().read_text(encoding="utf-8"), GUELTIG)
+        self.assertEqual(len(_Handler.abrufe), 2)
 
     def test_dauerhaft_abgebrochene_uebertragung_bricht_ab(self):
-        self.veroeffentlichen("<!DOCTYPE html><html><body>" + "x" * 4000 + '<section class="grid">alt</section></body></html>')
+        self.veroeffentlichen(GUELTIG)
         _Handler.halb = 99
         r = self.ausfuehren()
         self.assertEqual(r.returncode, 1)
-        self.assertIn("::error::Kalender weder neu erstellt", r.stdout)
-        self.assertFalse(self.seite().exists())
-        self.assertEqual(_Handler.abrufe, 3)
+        self.assertIn("::error::Küchendienst-Seite weder neu erstellt", r.stdout)
+        self.assertEqual(self.dateien(), [])
+        self.assertEqual(len(_Handler.abrufe), 3)
 
-    def test_fremde_seite_wird_nicht_uebernommen(self):
-        self.veroeffentlichen("<html><body>Irgendetwas</body></html>")
-        r = self.ausfuehren()
-        self.assertEqual(r.returncode, 1)
-        self.assertIn("::error::Kalender weder neu erstellt", r.stdout)
-        self.assertFalse(self.seite().exists())
-
-    def test_nicht_abrufbar_bricht_ab(self):
-        # Erstlauf (404) oder Serverfehler: Ein Deploy ohne Kalender ersetzte die Seite durch einen 404
-        for fehler in (False, True):
-            with self.subTest(serverfehler=fehler):
-                _Handler.fehler = fehler
-                r = self.ausfuehren()
-                self.assertEqual(r.returncode, 1)
-                self.assertIn("::error::", r.stdout)
-                self.assertFalse(self.seite().exists())
-
-    def test_dienstseite_wird_uebernommen(self):
-        self.veroeffentlichen(GUELTIG)
-        self.dienst_veroeffentlichen(DIENST_GUELTIG)
+    def test_erstlauf_bekommt_platzhalter(self):
+        # Noch nie veröffentlicht (404): Platzhalter statt Abbruch
         r = self.ausfuehren()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual(self.dienstseite().read_text(encoding="utf-8"), DIENST_GUELTIG)
-        self.assertFalse((self.arbeit / "public" / "kuechendienst" / ".alt.html").exists())
-
-    def test_dienstseite_erstlauf_bekommt_platzhalter(self):
-        # Kalender veröffentlicht, Küchendienst-Seite noch nie (404): Platzhalter statt Abbruch
-        self.veroeffentlichen(GUELTIG)
-        r = self.ausfuehren()
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        seite = self.dienstseite().read_text(encoding="utf-8")
+        seite = self.seite().read_text(encoding="utf-8")
         self.assertIn('class="kuechendienst"', seite)
         self.assertIn("derzeit nicht verfügbar", seite)
-        self.assertEqual(self.seite().read_text(encoding="utf-8"), GUELTIG)
+        self.assertEqual(self.dateien(), ["kuechendienst/index.html"])
 
-    def test_dienstseite_unklar_bricht_ab(self):
-        # Serverfehler oder fremder Inhalt: nicht durch einen Platzhalter ersetzen
+    def test_unklarer_stand_bricht_ab(self):
+        # Serverfehler oder fremder Inhalt: Ein Deploy ohne die Seite ersetzte sie durch einen 404, und ein
+        # Platzhalter wäre schlechter als die veröffentlichte Seite
         for fall in ("serverfehler", "fremd"):
             with self.subTest(fall=fall):
-                self.veroeffentlichen(GUELTIG)
-                _Handler.fehler_dienst = fall == "serverfehler"
-                self.dienst_veroeffentlichen("<html><body>Irgendetwas</body></html>")
+                _Handler.fehler = fall == "serverfehler"
+                self.veroeffentlichen("<html><body>Irgendetwas</body></html>")
                 r = self.ausfuehren()
                 self.assertEqual(r.returncode, 1)
                 self.assertIn("::error::Küchendienst-Seite weder neu erstellt", r.stdout)
-                self.assertFalse(self.dienstseite().exists())
+                self.assertEqual(self.dateien(), [])
 
     def test_erfolg_braucht_keinen_ersatz(self):
-        # Gegenprobe: Lässt sich der Kalender erstellen, wird nichts abgerufen
+        # Gegenprobe: Lässt sich die Seite erstellen, wird nichts abgerufen
         ersatz = self.arbeit / ".github" / "workflows" / "erstelle_kalender.py"
-        ersatz.write_text("import os\nos.makedirs('public/calendar', exist_ok=True)\n"
-                          "open('public/calendar/index.html', 'w').write('neu')\n", encoding="utf-8")
+        ersatz.write_text("import os\nos.makedirs('public/kuechendienst', exist_ok=True)\n"
+                          "open('public/kuechendienst/index.html', 'w').write('neu')\n", encoding="utf-8")
         _Handler.fehler = True
         r = self.ausfuehren()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.seite().read_text(encoding="utf-8"), "neu")
         self.assertNotIn("::warning::", r.stdout)
-        self.assertEqual(_Handler.abrufe + _Handler.dienst_abrufe, 0)
+        self.assertEqual(_Handler.abrufe, [])
 
 
 if __name__ == "__main__":

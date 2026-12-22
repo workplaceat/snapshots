@@ -9,7 +9,6 @@ nie mit Titel oder anderen Inhalten (öffentliche Logs).
 
 from __future__ import annotations
 
-import html
 import sys
 from datetime import date, datetime, time, timedelta
 from typing import Any, Dict, List
@@ -30,45 +29,19 @@ def add_event_local(
     event_uid: str | None,
 ) -> None:
     """Fügt ein (ggf. mehrtägiges) Ereignis allen betroffenen lokalen Tagen hinzu."""
-    all_day = is_all_day_component(component)
-
     # DTEND ist exklusiv: wenn 00:00 und Dauer > 0, gilt der Vortag als letzter voller Tag
     loop_end_date = end_local.date()
-    if (all_day or end_local.time() == time.min) and end_local > start_local:
+    if (is_all_day_component(component) or end_local.time() == time.min) and end_local > start_local:
         loop_end_date -= timedelta(days=1)
-
-    same_day = (start_local.date() == end_local.date())
-    ends_midnight_next = (
-        end_local.time() == time.min
-        and end_local.date() == start_local.date() + timedelta(days=1)
-    )
 
     current = start_local.date()
     while current <= loop_end_date:
         if current in week_days_local:
-            if all_day:
-                time_str = "Ganztägig"
-                is_all = True
-            else:
-                if same_day:
-                    time_str = f"{start_local:%H:%M} – {end_local:%H:%M}"
-                elif ends_midnight_next and current == start_local.date():
-                    # 24h-Block: 00:00 – 00:00 → Ganztägig
-                    time_str = "Ganztägig" if start_local.time() == time.min else f"{start_local:%H:%M} – 00:00"
-                elif current == start_local.date():
-                    time_str = f"Start: {start_local:%H:%M}"
-                elif current == loop_end_date and end_local.time() > time.min:
-                    time_str = f"Ende: {end_local:%H:%M}"
-                else:
-                    time_str = "Ganztägig"
-                is_all = (time_str == "Ganztägig")
-
+            # Veröffentlicht wird davon nur der Titel; Ort, Beginn und UID braucht nur _absage()
             event_data = {
                 "summary": summary,
                 "location": location,
-                "time": time_str,
-                "is_all_day": is_all,
-                "start_time": start_local,  # für Sortierung
+                "start_time": start_local,
             }
             if event_uid:
                 event_data["uid"] = event_uid
@@ -183,7 +156,7 @@ class WochenSammler:
     # ---- Einzelne Termine ----
 
     def _verarbeite(self, component) -> None:
-        summary_str = html.escape(str(component.get("summary") or "Ohne Titel"))
+        summary_str = str(component.get("summary") or "Ohne Titel")
         status = str(component.get("status") or "").strip().upper()
 
         if status == "CANCELLED":
@@ -242,7 +215,7 @@ class WochenSammler:
         dtstart_prop = component.get("dtstart")
         if not dtstart_prop:
             return
-        summary_str = html.escape(str(component.get("summary") or "Ohne Titel"))
+        summary_str = str(component.get("summary") or "Ohne Titel")
         start_local = to_local(dtstart_prop.dt, self.tz)
         self._vorkommen(component, start_local, termin_ende(component, start_local, self.tz), summary_str)
 

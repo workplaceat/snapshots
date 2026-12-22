@@ -251,5 +251,5 @@ def render_dienstseite(dienste: List[Dienst], montag: date, jetzt: datetime) -> 
 
 
 def platzhalter() -> str:
-    """Für den allerersten Lauf, falls der Kalender da nicht erstellt werden konnte."""
+    """Für den allerersten Lauf, falls die Seite da nicht erstellt werden konnte."""
     return _dokument("", "", '<div class="karten"><div class="leer">Küchendienst derzeit nicht verfügbar</div></div>', "")

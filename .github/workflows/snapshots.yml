@@ -1,4 +1,4 @@
-name: Website Snapshots & Kalender
+name: Website Snapshots & Küchendienst
 
 on:
   schedule:
@@ -141,7 +141,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p public/470-842-351 public/166-544-332 public/287-953-334 public/715-733-686 public/calendar public/kuechendienst
+          mkdir -p public/470-842-351 public/166-544-332 public/287-953-334 public/715-733-686 public/kuechendienst
           : > public/.nojekyll
           echo "TS=$(date -u +%Y%m%d%H%M%S)" >> "$GITHUB_ENV"
           OWNER_LOWER="$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')"
@@ -153,9 +153,9 @@ jobs:
             echo "BASE_URL=https://${OWNER_LOWER}.github.io/${REPO_NAME}" >> "$GITHUB_ENV"
           fi
 
-      - name: 5. Kalender-HTML erstellen
-        # Kalender und Küchendienst-Seite aus derselben ICS-Quelle. Neu erstellen, sonst veröffentlichten Stand
-        # übernehmen, sonst Abbruch (siehe kalender_schritt.sh)
+      - name: 5. Küchendienst-Seite erstellen
+        # Aus dem Kalender (ICS-Quelle), veröffentlicht werden daraus nur die Küchendienste. Neu erstellen, sonst
+        # veröffentlichten Stand übernehmen, sonst Abbruch (siehe kalender_schritt.sh)
         env:
           ICS_URL: ${{ secrets.ICS_CALENDAR_URL }}
         run: bash .github/workflows/kalender_schritt.sh
@@ -201,7 +201,6 @@ jobs:
             printf '%s\n' '  <li><a href="./287-953-334/">Snapshot 287-953-334</a></li>'
             printf '%s\n' '  <li><a href="./166-544-332/">Snapshot 166-544-332</a></li>'
             printf '%s\n' '  <li><a href="./715-733-686/">Snapshot 715-733-686</a></li>'
-            printf '%s\n' '  <li><a href="./calendar/">Kalender</a></li>'
             printf '%s\n' '  <li><a href="./kuechendienst/">Küchendienst</a></li>'
             printf '%s\n' '  <li><a href="./wetter/">Wetter</a></li>'
             printf '%s\n' '</ul>'
