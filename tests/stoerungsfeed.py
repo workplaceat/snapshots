@@ -25,8 +25,18 @@ BEISPIELE: tuple[Eintrag, ...] = (
     ("74A: Testgasse", "Testgasse 1-3 → Testgasse 5. Haltestellenverlegung der Linie 74A. [Heute]", "Wiener Linien"),
 )
 
-# So lang wie die längsten Meldungen, die der Feed von Oktober bis Dezember 2026 enthielt (Titel bis 81, Text bis
-# 206 Zeichen, bis zu 17 Linien), zum Teil deutlich länger
+# Meldungen, bei denen auf der Kachel etwas anderes steht als eine Liniennummer, und eine ganz ohne Kachel
+OHNE_LINIE: tuple[Eintrag, ...] = (
+    ("Testgasse 67", f"Die Haltestelle wird nach Testgasse Nr. 69 verlegt. [Bis{NBSP}30.10.]", "Stadt Wien"),
+    ("S-Bahn Stammstrecke Verspätungen",
+     f"Durchschnittliche Verspätung von 14.2 min in Richtung Testling [Seit{NBSP}08:55]", "VOR/VAO"),
+    ("N25/SEVU1: Testplatz", f"Testgasse 5-9 → Testgasse 8 (etwa 30 Meter). [Seit{NBSP}13.05.]", "Wiener Linien"),
+    ("Haltestelle Testplatz dauerhaft aufgelassen", f"Bitte nahe Haltestellen benutzen. [Seit{NBSP}01.12.]",
+     "Wiener Linien"),
+)
+
+# So lang wie die längsten Meldungen, die der Feed von September 2025 bis Dezember 2026 enthielt (Titel bis 113, Text
+# bis 206 Zeichen, bis zu 36 Linien), zum Teil deutlich länger
 _LANGER_TEXT = (
     "Untere Musterauenstraße 40 → Untere Musterauenstraße 42. Haltestellenverlegung der Linien 5A und N31 in Richtung "
     "Griesmusterstraße bzw. Musterersdorf. Grund: Demontage eines Turmdrehkrans."
@@ -38,6 +48,12 @@ LANGE: tuple[Eintrag, ...] = (
     ("1A: Weihnachtseinkaufstage", f"{_LANGER_TEXT} [Heute]", "Wiener Linien"),
     ("R40/REX41/REX4/S40: Wien Franz-Muster-Bahnhof ↔ Muster an der Donau", f"{_LANGER_TEXT} [Bis Mi 04.11.]", "ÖBB"),
     ("Wien Mustermarkt ↔ Wien Hauptbahnhof / Wien St. Muster", f"{_LANGER_TEXT} [Bis 31.10.2027]", "ÖBB"),
+    ("Wien Mustermannhof ↔ Wien Muster Nord / Wien Floridsmust ↔ Mustersdorf / Wien Mustling ↔ Musterhof an der "
+     "Nordbahn", f"{_LANGER_TEXT} [Seit 09:32]", "ÖBB"),
+    # Hier bricht der Titel in einer breiten Schrift einmal öfter um als geschätzt
+    ("Wien Mustermannhof ↔ Wien Mustering",
+     "Wegen einer Musterstörung sind zwischen Wien Mustermannhof und Wien Mustering bis voraussichtlich 15 Uhr keine "
+     "Fahrten der S 99 zwischen Wien Mustermannhof und Wien Muster Nord möglich. [Seit 08:56]", "ÖBB"),
     ("/".join(["REX41"] + [f"N{n}R" for n in range(60, 77)]) + ": Demonstration", f"{_LANGER_TEXT} [Seit heute]",
      "Wiener Linien"),
     ("/".join(f"{n}A" for n in range(60, 96)) + ": Aktuelle Wetterlage", f"{_LANGER_TEXT} {_LANGER_TEXT} [Heute]",
