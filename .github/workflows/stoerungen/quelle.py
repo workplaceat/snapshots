@@ -4,6 +4,11 @@ Quelle: den RSS-Feed „ÖPNV Störungen Wien & Pendler“ laden und einlesen.
 
 Der Feed ist öffentlich und wird alle 30 Minuten neu erstellt (kurz nach der vollen und der halben Stunde). Welche
 Meldungen gerade gelten und in welcher Reihenfolge sie stehen, entscheidet der Feed; hier wird nichts aussortiert.
+
+Er liegt an zwei Stellen, und die neuere Fassung zählt: im Repo des Feeds, sobald sie erstellt ist, und auf GitHub
+Pages, der offiziellen Adresse. Dort kommt sie erst mit dem nächsten Pages-Build an, und davor sitzt ein
+Zwischenspeicher, der zehn Minuten lang die vorige Fassung ausliefern darf; ein Zusatz in der Adresse („?t=…“) umgeht ihn
+nicht. Am 22.12.2026 kam um 12:46 von dort noch die Fassung von 12:00, obwohl die von 12:32 längst im Repo lag.
 """
 
 from __future__ import annotations
@@ -18,7 +23,11 @@ import requests
 
 from .meldung import Feed, glaetten, meldung
 
-FEED_URL = "https://origamihase.github.io/wien-oepnv/feed.xml"
+FEED_URL = "https://origamihase.github.io/wien-oepnv/feed.xml"   # die offizielle Adresse
+ADRESSEN = {
+    "Repo": "https://raw.githubusercontent.com/Origamihase/wien-oepnv/main/docs/feed.xml",
+    "GitHub Pages": FEED_URL,
+}
 WIEN = ZoneInfo("Europe/Vienna")
 
 # Der Feed hat etwa 15 KB. Eine viel größere Antwort ist nicht der Feed.
@@ -26,31 +35,27 @@ MAX_BYTES = 2_000_000
 
 
 class AbrufFehler(Exception):
-    """Der Feed konnte nicht geladen werden."""
+    """Der Feed konnte nicht geladen werden. Der Text nennt nur den HTTP-Status oder die Art des Fehlers."""
 
 
 class DatenFehler(Exception):
     """Der Feed ist da, aber nicht zu gebrauchen. Der Text nennt nur, was fehlt, keine Inhalte."""
 
 
-def lade_feed(url: str = FEED_URL, versuche: int = 3, pause: float = 5.0) -> bytes:
-    """
-    Lädt den Feed mit mehreren Versuchen. Der Zeitstempel in der Adresse umgeht den Zwischenspeicher von GitHub
-    Pages, der sonst bis zu zehn Minuten lang noch den vorigen Stand liefern dürfte.
-    """
+def lade_feed(adresse: str, versuche: int = 2, pause: float = 5.0) -> bytes:
+    """Lädt den Feed von einer Adresse, bei einem Fehler nach einer Pause noch einmal."""
     for versuch in range(1, versuche + 1):
         try:
-            antwort = requests.get(url, params={"t": str(int(time.time()))}, timeout=(10, 30))
+            antwort = requests.get(adresse, timeout=(10, 30))
             antwort.raise_for_status()
             return antwort.content   # Bytes: Die Kodierung nennt die XML-Datei selbst
         except requests.HTTPError as e:
-            status = e.response.status_code if e.response is not None else "?"
-            print(f"Versuch {versuch}: Störungs-Feed nicht abrufbar (HTTP {status})", file=sys.stderr)
+            grund = f"HTTP {e.response.status_code}"
         except requests.RequestException as e:
-            print(f"Versuch {versuch}: Störungs-Feed nicht abrufbar ({type(e).__name__})", file=sys.stderr)
+            grund = type(e).__name__
         if versuch < versuche:
-            time.sleep(pause * versuch)
-    raise AbrufFehler("Störungs-Feed konnte nicht geladen werden.")
+            time.sleep(pause)
+    raise AbrufFehler(f"nicht abrufbar, {grund}")
 
 
 def feed_einlesen(daten: bytes) -> Feed:
@@ -77,3 +82,17 @@ def feed_einlesen(daten: bytes) -> Feed:
         raise DatenFehler("lastBuildDate ohne Zeitzone")
     alle = (meldung(i.findtext("title"), i.findtext("description"), i.findtext("source")) for i in kanal.findall("item"))
     return Feed(stand=stand.astimezone(WIEN), meldungen=tuple(m for m in alle if m.titel or m.text))
+
+
+def neuester_feed() -> Feed:
+    """Der Feed in der neueren Fassung. Ist eine Adresse nicht erreichbar oder liefert Unbrauchbares, zählt die andere."""
+    feeds: dict[str, Feed] = {}
+    for ort, adresse in ADRESSEN.items():
+        try:
+            feeds[ort] = feed_einlesen(lade_feed(adresse))
+        except (AbrufFehler, DatenFehler) as e:
+            print(f"::notice::Störungen: Feed ({ort}) nicht verwendbar ({e}).")
+    if not feeds:
+        raise AbrufFehler("Störungs-Feed an keiner Adresse verwendbar.")
+    print("Störungs-Feed: " + ", ".join(f"{ort} {feed.stand:%d.%m. %H:%M}" for ort, feed in feeds.items()))
+    return max(feeds.values(), key=lambda feed: feed.stand)

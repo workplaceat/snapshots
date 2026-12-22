@@ -2,9 +2,9 @@
 """
 Ablauf: vom Feed bis zu den fertigen Seiten – und das Fehlerverhalten.
 
-lade_feed() → feed_einlesen() → je Seite meldungsseite(). Es entstehen immer gleich viele Seiten (SEITEN), denn in
-der Playlist von EasySignage stehen feste Adressen. Hat der Feed einmal weniger Meldungen, zeigen die übrigen Seiten
-sie noch einmal von vorn; so bleibt keine Seite leer.
+neuester_feed() → je Seite meldungsseite(). Es entstehen immer gleich viele Seiten (SEITEN), denn in der Playlist von
+EasySignage stehen feste Adressen. Hat der Feed einmal weniger Meldungen, zeigen die übrigen Seiten sie noch einmal von
+vorn; so bleibt keine Seite leer.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from pathlib import Path
 
 from . import seite
 from .meldung import Feed
-from .quelle import FEED_URL, AbrufFehler, DatenFehler, feed_einlesen, lade_feed
+from .quelle import FEED_URL, AbrufFehler, DatenFehler, feed_einlesen, neuester_feed
 
 AUSGABE = Path("public/stoerungen")
 
@@ -70,8 +70,8 @@ def alter_pruefen(feed: Feed, jetzt: datetime) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     """
-    Exit-Codes: 0 ok, 2 Feed nicht abrufbar, 3 Feed unbrauchbar oder unerwarteter Fehler. Meldungen enthalten nur den
-    Fehlertyp, nie Inhalte oder einen Traceback (öffentliche Logs).
+    Exit-Codes: 0 ok, 2 Feed an keiner Adresse verwendbar, 3 Datei unbrauchbar oder unerwarteter Fehler. Meldungen
+    enthalten nur den Fehlertyp, nie Inhalte oder einen Traceback (öffentliche Logs).
     """
     args = argparse.ArgumentParser(description="Erstellt die Störungsseiten aus dem RSS-Feed.")
     args.add_argument("--datei", type=Path, metavar="XML", help="Feed aus einer Datei statt aus dem Netz (Tests, Vorschau)")
@@ -89,7 +89,7 @@ def main(argv: list[str] | None = None) -> int:
             if neu:
                 print(f"::warning::Störungen: noch keine Seite veröffentlicht – Platzhalter für {len(neu)} Seiten.")
             return 0
-        feed = feed_einlesen(a.datei.read_bytes() if a.datei else lade_feed())
+        feed = feed_einlesen(a.datei.read_bytes()) if a.datei else neuester_feed()
         seiten_schreiben(feed, a.ziel)
         alter_pruefen(feed, datetime.now(timezone.utc))
     except AbrufFehler as e:

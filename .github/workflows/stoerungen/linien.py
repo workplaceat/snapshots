@@ -2,17 +2,20 @@
 """
 Linien: was links auf den Kacheln steht und in welchen Farben, damit man die eigene Linie auf einen Blick erkennt.
 
-Die Kennzeichnung folgt den Wiener Liniennummern: „U6“ U-Bahn, „S80“ S-Bahn, „REX41“/„R40“/„CJX9“ Regionalzug, „LB“
-Badner Bahn, „N31“ Nachtbus, „13A“/„58B“ und dreistellige Nummern Autobus, „71“/„D“/„O“ Straßenbahn. Ein „R“ am Ende
-steht für den Rufbus. Ersatzlinien fahren als Bus, wenn das „E“ am Ende steht oder „SEV“ am Anfang („Ersatzbus 26E“,
-„Schienenersatzverkehr U6E“, „SEV U1“), mit dem „E“ am Anfang als Straßenbahn („Ersatzstraßenbahnlinie E3“).
+Die Kennzeichnung folgt den Wiener Liniennummern: „U6“ U-Bahn, „S80“ S-Bahn, „REX41“/„R40“/„CJX9“ Regionalzug,
+„RJ“/„IC“/„NJ“ Fernzug, „LB“ Badner Bahn, „N31“ Nachtbus, „13A“/„58B“ und dreistellige Nummern Autobus, „71“/„D“/„O“
+Straßenbahn. Ein „R“ am Ende steht für den Rufbus. Ersatzlinien fahren als Bus, wenn das „E“ am Ende steht oder „SEV“ am
+Anfang („Ersatzbus 26E“, „Schienenersatzverkehr U6E“, „SEV U1“), mit dem „E“ am Anfang als Straßenbahn
+(„Ersatzstraßenbahnlinie E3“).
 
 Nennt eine Meldung keine Linie, sagt die Kachel, worum es geht: „Bahn“ (die ÖBB nennen oft nur die Strecke), „S-Bahn“
 (Verspätungen auf der Stammstrecke), „Baustelle“ (Stadt Wien, dort ist der Titel nur der Name der Straße).
 
-Farben: Linienfarben der U-Bahn, sonst die in Wien üblichen Farben des Verkehrsmittels (Quelle: Vorlage „ÖPNV Wien“
-und Artikel „U-Bahn Wien“ der deutschen Wikipedia, abgerufen am 22.12.2026). Badner Bahn weiß auf blau wie ihre
-Stationsschilder, Baustelle schwarz auf gelb wie Baustellenschilder, alles andere neutral grau.
+Farben: für die Bahn wie im Netzplan „Nahverkehr Ostregion“ von ÖBB und VOR (gültig ab September 2026): S-Bahn blau, S45
+gelbgrün, REX dunkelgrau, R hellgrau, CJX rot. Fernzüge kommen dort nicht vor, sie sind grau wie REX. Sonst die in Wien
+üblichen Farben (Quelle: Vorlage „ÖPNV Wien“ und Artikel „U-Bahn Wien“ der deutschen Wikipedia, abgerufen am 22.12.2026),
+Badner Bahn weiß auf blau wie ihre Stationsschilder, Baustelle schwarz auf gelb wie Baustellenschilder, alles andere
+neutral grau. Auf hellen Kacheln ist die Schrift dunkel, auch wo der Netzplan weiß nimmt: Weiß wäre dort am TV kaum zu lesen.
 """
 
 from __future__ import annotations
@@ -20,7 +23,7 @@ from __future__ import annotations
 import re
 from typing import NamedTuple
 
-WEISS = "#FFFFFF"
+WEISS, DUNKEL = "#FFFFFF", "#282828"
 
 
 class Farben(NamedTuple):
@@ -29,7 +32,7 @@ class Farben(NamedTuple):
 
 
 NEUTRAL = Farben("#4A4A4A", WEISS)
-BAUSTELLE = Farben("#FFC800", "#282828")
+BAUSTELLE = Farben("#FFC800", DUNKEL)
 
 U_BAHN = {
     "U1": Farben("#E3000F", WEISS),
@@ -42,8 +45,11 @@ U_BAHN = {
 
 # Der erste Treffer zählt (die ganze Linie muss passen)
 _VERKEHRSMITTEL = (
-    (re.compile(r"S\d+|S-Bahn"), Farben("#009DDD", WEISS)),                       # S-Bahn
-    (re.compile(r"(?:R|REX|CJX)\d*"), Farben("#696969", WEISS)),                  # Regionalzug
+    (re.compile(r"S45"), Farben("#C8D300", DUNKEL)),
+    (re.compile(r"S\d+|S-Bahn"), Farben("#009DDD", WEISS)),
+    (re.compile(r"CJX\d*"), Farben("#E84931", WEISS)),
+    (re.compile(r"R\d*"), Farben("#B4BABD", DUNKEL)),
+    (re.compile(r"(?:REX|RJX?|ICE?|ECE?|EN|IR|NJ|WB|CAT)\d*|D\d+"), Farben("#696969", WEISS)),   # REX und Fernzüge
     (re.compile(r"W?LB"), Farben("#0060A8", WEISS)),                              # Badner Bahn (bis Mitte 2026 „WLB“)
     (re.compile(r"N\d+R?"), Farben("#122A5E", "#F5E700")),                        # Nachtbus (gelb auf blau)
     (re.compile(r"\d+[A-Z]R?|\d{3,}|U\dE|SEV.*"), Farben("#122A5E", WEISS)),      # Autobus, auch als Ersatz

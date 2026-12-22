@@ -26,7 +26,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))   # die Hilfsmodule lie
 from hilfen import WORKFLOW, WORKFLOWS  # noqa: E402
 from stoerungsfeed import feed_xml, zehn  # noqa: E402
 
-FEED_ADRESSE = "https://origamihase.github.io/wien-oepnv/feed.xml"
+# Die beiden Adressen des Feeds und die Pfade, unter denen der lokale Server sie spielt
+ADRESSEN = {
+    "https://raw.githubusercontent.com/Origamihase/wien-oepnv/main/docs/feed.xml": "/repo/feed.xml",
+    "https://origamihase.github.io/wien-oepnv/feed.xml": "/pages/feed.xml",
+}
 GUELTIG = '<!DOCTYPE html><html><body class="stoerung">alt {nummer}</body></html>'
 NUMMERN = range(1, 11)
 
@@ -86,7 +90,8 @@ class StoerungenSchrittTest(unittest.TestCase):
         shutil.copytree(WORKFLOWS, ziel, ignore=shutil.ignore_patterns("__pycache__", "*.yml"))
         quelle = ziel / "stoerungen" / "quelle.py"
         text = quelle.read_text(encoding="utf-8")
-        for alt, neu in ((FEED_ADRESSE, f"{self.base}/feed.xml"), ("pause: float = 5.0", "pause: float = 0.0")):
+        for alt, neu in (*((adresse, self.base + pfad) for adresse, pfad in ADRESSEN.items()),
+                         ("pause: float = 5.0", "pause: float = 0.0")):
             self.assertEqual(text.count(alt), 1, alt)
             text = text.replace(alt, neu)
         quelle.write_text(text, encoding="utf-8")
@@ -97,8 +102,11 @@ class StoerungenSchrittTest(unittest.TestCase):
         starter.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n', encoding="utf-8")
         starter.chmod(0o755)
 
-    def feed(self, inhalt: bytes) -> None:
-        (self.web / "feed.xml").write_bytes(inhalt)
+    def feed(self, inhalt: bytes, pfade=tuple(ADRESSEN.values())) -> None:
+        for pfad in pfade:
+            datei = self.web / pfad.lstrip("/")
+            datei.parent.mkdir(exist_ok=True)
+            datei.write_bytes(inhalt)
 
     def veroeffentlichen(self, vorlage: str = GUELTIG, nummern=NUMMERN) -> None:
         for nummer in nummern:
@@ -134,12 +142,28 @@ class StoerungenSchrittTest(unittest.TestCase):
         self.assertNotIn("vorheriger Stand", r.stdout)
         self.assertEqual(self.abrufe("/stoerungen/"), 0)   # der veröffentlichte Stand ist dann nicht gefragt
 
-    def test_feed_kommt_erst_beim_zweiten_mal_ganz_an(self):
-        self.feed(feed_xml(*zehn()))
-        _Handler.halb = {"/feed.xml": 1}
+    def test_neuere_fassung_aus_dem_repo(self):
+        # GitHub Pages hinkt hinterher (so am 22.12.2026 um 12:46): Es zählt, was schon im Repo des Feeds liegt
+        self.feed(feed_xml(*zehn(), stand="Tue, 22 Dec 2026 12:32:17 +0100"), ["/repo/feed.xml"])
+        self.feed(feed_xml(("U6: Alte Meldung", "[Heute]", ""), stand="Tue, 22 Dec 2026 12:00:53 +0100"), ["/pages/feed.xml"])
         r = self.ausfuehren()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual(self.abrufe("/feed.xml"), 2)
+        self.assertIn("Stand 22.12.2026, 12:32 Uhr", self.seite(1))
+        self.assertIn("Meldung Nummer 1", self.seite(1))
+
+    def test_ohne_repo_zaehlt_github_pages(self):
+        self.feed(feed_xml(*zehn()), ["/pages/feed.xml"])
+        r = self.ausfuehren()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("Meldung 10 von 10", self.seite(10))
+        self.assertIn("::notice::Störungen: Feed (Repo) nicht verwendbar (nicht abrufbar, HTTP 404).", r.stdout)
+
+    def test_feed_kommt_erst_beim_zweiten_mal_ganz_an(self):
+        self.feed(feed_xml(*zehn()), ["/repo/feed.xml"])
+        _Handler.halb = {"/repo/feed.xml": 1}
+        r = self.ausfuehren()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.abrufe("/repo/feed.xml"), 2)
         self.assertIn("Meldung 10 von 10", self.seite(10))
 
     # ---- der Feed fehlt oder ist unbrauchbar ----
