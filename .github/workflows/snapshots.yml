@@ -54,7 +54,7 @@ jobs:
         run: |
           set -uo pipefail
           grep -i -E '^(playwright|greenlet)==' requirements.txt > "${RUNNER_TEMP}/requirements-rendern.txt"
-          if ! pip install -r "${RUNNER_TEMP}/requirements-rendern.txt"; then
+          if ! pip install --no-deps -r "${RUNNER_TEMP}/requirements-rendern.txt"; then
             echo "::warning::Playwright konnte nicht installiert werden – veröffentlichte Snapshots bleiben."
           fi
           exit 0
@@ -130,12 +130,13 @@ jobs:
 
       - name: 3. Python-Abhängigkeiten installieren
         # Feste, im Betrieb erprobte Versionen (requirements.txt), ohne Playwright: Das braucht nur der Job
-        # „rendern“. Scheitert die Installation, bricht der Lauf ab; die veröffentlichte Seite bleibt.
+        # „rendern“. --no-deps: nur, was dort steht, nie ungeprüfte neue Fassungen indirekter Pakete.
+        # Scheitert die Installation, bricht der Lauf ab; die veröffentlichte Seite bleibt.
         shell: bash
         run: |
           set -euo pipefail
           grep -v -i -E '^(playwright|greenlet)==' requirements.txt > "${RUNNER_TEMP}/requirements-bauen.txt"
-          pip install -r "${RUNNER_TEMP}/requirements-bauen.txt"
+          pip install --no-deps -r "${RUNNER_TEMP}/requirements-bauen.txt"
 
       - name: 4. Verzeichnisse vorbereiten und BASE_URL setzen
         shell: bash

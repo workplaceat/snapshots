@@ -214,7 +214,8 @@ class WorkflowSchritt(unittest.TestCase):
     def test_build_job_installiert_alles_ausser_playwright(self):
         code, ausgabe, listen = self.installation(BUILD_INSTALLATION, "ok")
         self.assertEqual(code, 0, ausgabe)
-        self.assertEqual(listen, [["requests", "icalendar", "python-dateutil"]])
+        self.assertEqual(listen, [["requests", "icalendar", "python-dateutil", "certifi", "charset-normalizer", "idna",
+                                   "typing-extensions", "tzdata", "urllib3"]])
 
     def test_build_job_ohne_pakete_bricht_ab(self):
         # Ohne die Pakete für den Kalender (ICS) geht nichts: Der Lauf bricht hier ab, die veröffentlichte Seite bleibt
@@ -232,6 +233,20 @@ class WorkflowSchritt(unittest.TestCase):
         code, ausgabe, _ = self.installation(RENDER_INSTALLATION, "immer")
         self.assertEqual(code, 0, ausgabe)
         self.assertIn("::warning::Playwright konnte nicht installiert werden", ausgabe)
+
+    def test_installiert_wird_nur_was_mit_fester_version_in_der_liste_steht(self):
+        # Ohne --no-deps holte pip für jede Abhängigkeit, die nicht in der Liste steht, die neueste Fassung:
+        # ungeprüften Code in den Job, der die ICS-Adresse kennt und veröffentlichen darf. Fehlt in der Liste
+        # etwas, scheitert „pip check“ im Testlauf.
+        pakete = [z for z in (WURZEL / "requirements.txt").read_text(encoding="utf-8").splitlines()
+                  if z.strip() and not z.startswith("#")]
+        self.assertEqual([z for z in pakete if not re.fullmatch(r"[a-z0-9-]+==[0-9][0-9a-z.]*", z)], [])
+        befehle = [z.strip() for datei in sorted(WORKFLOW.parent.glob("*.yml"))
+                   for z in datei.read_text(encoding="utf-8").splitlines()
+                   if re.search(r"\bpip3? install\b", z) and not z.lstrip().startswith("#")]
+        self.assertEqual(len(befehle), 3, befehle)   # R3 und 3 in snapshots.yml, einer in tests.yml
+        self.assertEqual([b for b in befehle if " --no-deps " not in b], [])
+        self.assertIn("\npip check\n", schritt_run_block("Python-Abhängigkeiten installieren", TESTS_WORKFLOW))
 
     def test_jedes_secret_steht_nur_an_seinem_schritt(self):
         # Der Browser im Render-Schritt führt den Code der Quellseiten aus und erbt die Umgebung seines

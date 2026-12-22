@@ -2,15 +2,17 @@
 """
 Filter: Welche Termine der ICS-Datei werden veröffentlicht (Entscheidung des Nutzers, siehe CLAUDE.md)?
 
-Nur Küchendienste, also Termine mit einem der Begriffe aus ANZUZEIGENDE_BEGRIFFE im Titel; als privat oder
-vertraulich markierte Termine nie, auch nicht deren geänderte Einzeltermine (sie erben die Klasse über die UID).
+Nur Küchendienste, also Termine, deren Titel mit einem der Begriffe aus ANZUZEIGENDE_BEGRIFFE beginnt; als privat
+oder vertraulich markierte Termine nie, auch nicht deren geänderte Einzeltermine (sie erben die Klasse über die UID).
 """
 
 from __future__ import annotations
 
+import re
 import unicodedata
 
-# Nur Termine mit diesen Begriffen im Titel werden angezeigt (Groß-/Kleinschreibung egal).
+# Nur Termine, deren Titel mit einem dieser Wörter beginnt, werden angezeigt (Groß-/Kleinschreibung egal).
+# „Besprechung Küchendienst“ oder „Küchendienstplan“ sind andere Termine.
 ANZUZEIGENDE_BEGRIFFE = ("Küchendienst",)
 
 # Termine mit dieser Klassifizierung werden nie angezeigt.
@@ -21,7 +23,7 @@ def _normalisieren(text: str) -> str:
     return unicodedata.normalize("NFC", text).casefold()
 
 
-_BEGRIFFE_NORMALISIERT = tuple(_normalisieren(b) for b in ANZUZEIGENDE_BEGRIFFE)
+_TITELANFANG_RE = re.compile("|".join(rf"{re.escape(_normalisieren(b))}\b" for b in ANZUZEIGENDE_BEGRIFFE))
 
 
 def ist_ausgeblendete_klasse(component) -> bool:
@@ -42,5 +44,5 @@ def soll_angezeigt_werden(component, ausgeblendete_uids: set[str] | frozenset[st
     uid = str(component.get("uid") or "").strip()
     if uid and uid in ausgeblendete_uids:
         return False
-    titel = _normalisieren(str(component.get("summary") or ""))
-    return any(begriff in titel for begriff in _BEGRIFFE_NORMALISIERT)
+    titel = _normalisieren(str(component.get("summary") or "")).strip()
+    return _TITELANFANG_RE.match(titel) is not None

@@ -91,9 +91,10 @@ Schrittnummern in `tests/test_workflow.py` anpassen; die Tests prüfen dann jede
 
 ## Fachliche Entscheidungen (vom Nutzer festgelegt)
 
-- **Aus der ICS-Datei werden nur Küchendienste veröffentlicht** (22.12.2026): nur Termine mit „Küchendienst“ im
-  Titel (`ANZUZEIGENDE_BEGRIFFE`; bis dahin auch „Materialausgabe“), `CLASS:PRIVATE`/`CONFIDENTIAL` nie. Gefiltert
-  wird nur nach diesem Wort im Titel, nicht danach, ob ganztägig: Auch „Besprechung Küchendienst“ erschiene. Von
+- **Aus der ICS-Datei werden nur Küchendienste veröffentlicht** (22.12.2026): nur Termine, deren Titel mit dem Wort
+  „Küchendienst“ beginnt (`ANZUZEIGENDE_BEGRIFFE`; bis dahin auch „Materialausgabe“), `CLASS:PRIVATE`/`CONFIDENTIAL`
+  nie. „Besprechung Küchendienst“ oder „Küchendienstplan“ erscheinen nicht. Beginnt ein echter Küchendienst anders
+  (etwa „Office Küchendienst …“), fehlt er auf der Seite: lieber das als ein fremder Termin. Von
   einem Küchendienst stehen nur Küche, Team und bei einem Wechsel in der Woche die Tage auf der Seite, nie Uhrzeit,
   Ort, Beschreibung oder Teilnehmer (Tests: `NurKuechendienste` in `tests/test_kuechendienst.py`).
 - **Kein öffentlicher Kalender mehr** (22.12.2026: „Kalender wird nicht mehr gebraucht, da Küchendienst diesen sehr
@@ -146,8 +147,11 @@ Schrittnummern in `tests/test_workflow.py` anpassen; die Tests prüfen dann jede
   curl für Secret-URLs ohne `-S`. Warnungen der Python-Bibliotheken bleiben stumm (`main()` in `kalender/ablauf.py`):
   icalendar nennt darin Werte aus der ICS-Datei, z. B. den Namen einer Zeitzone. Auch Testdaten zeigen außer
   Küchendiensten keine echten Termine, nur erfundene Titel und Zeiten.
-- Paketversionen sind in `requirements.txt` fest (`requests`, `icalendar`, `python-dateutil`, `playwright` und
-  dessen einzige Abhängigkeit `greenlet`); Python 3.11. Nur von Hand aktualisieren, danach Tests laufen lassen.
+- Paketversionen sind in `requirements.txt` fest, auch die der nur indirekt gebrauchten Pakete (`urllib3`,
+  `certifi` usw.); Python 3.11. Alle Workflows installieren mit `pip install --no-deps`, also nur, was in der Liste
+  steht. Bis 22.12.2026 holte jeder Lauf die neueste Fassung der indirekten Pakete: ungeprüften Code in den Job, der
+  die ICS-Adresse kennt und veröffentlichen darf. Nur von Hand aktualisieren, danach Tests laufen lassen; fehlt in
+  der Liste eine Abhängigkeit, scheitert `pip check` in `tests.yml`.
   Playwright installiert nur der Job `rendern` (Schritt R3), der Build-Job nur die übrigen Pakete (Schritt 3).
   Lässt sich Playwright einmal nicht installieren, gibt es eine `::warning::`, und die veröffentlichten
   Snapshots bleiben; die Küchendienst-Seite ist davon nie betroffen.
@@ -467,8 +471,9 @@ Wunsch des Nutzers (18.12.2026): eine Seite, die nur zeigt, wer diese Woche Küc
 dem Riverty-Styleguide. Zuerst war sie eine Alternative zum Kalender, seit 22.12.2026 ersetzt sie ihn.
 `public/kuechendienst/index.html`, entsteht in Schritt 5 aus der ICS-Quelle.
 
-- Grundlage sind die Termine der Woche aus dem Sammler: nur Titel mit „Küchendienst“, nie privat/vertraulich;
-  Serien, Absagen und Ausnahmen sind berücksichtigt. `dienste.titel_zerlegen()` verwirft andere Titel noch einmal.
+- Grundlage sind die Termine der Woche aus dem Sammler: nur Titel, die mit „Küchendienst“ beginnen, nie privat oder
+  vertraulich; Serien, Absagen und Ausnahmen sind berücksichtigt. `dienste.titel_zerlegen()` verwirft andere Titel
+  noch einmal.
 - Titelform im Kalender: „Küchendienst <Küche>- <Wer>“. Getrennt wird am ersten Bindestrich (oder
   Gedankenstrich) mit Leerzeichen auf mindestens einer Seite, damit „E-Commerce“ ganz bleibt. Ohne Trenner
   steht alles nach „Küchendienst“ als „Wer“ da, ohne Küche (`dienste.titel_zerlegen()`).
