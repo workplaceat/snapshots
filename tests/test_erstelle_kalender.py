@@ -17,6 +17,8 @@ import contextlib
 import importlib.util
 import io
 import os
+import re
+import socket
 import sys
 import tempfile
 import unittest
@@ -33,6 +35,11 @@ kalender = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(kalender)
 
 WIEN = ZoneInfo("Europe/Vienna")
+
+# Die Zeilen, die ins öffentliche Log dürfen: dieselbe Liste, mit der kalender_schritt.sh die Ausgabe siebt
+MELDUNGEN = SKRIPT.parent / "kalender" / "meldungen.txt"
+FESTE_MELDUNG = re.compile("|".join(
+    f"(?:{z})" for z in MELDUNGEN.read_text(encoding="utf-8").splitlines() if not z.startswith("#")))
 
 # Mittwoch, 02.12.2026 (Winterzeit) → angezeigte Woche Mo 30.11. – Fr 04.12.2026
 JETZT = datetime(2026, 12, 2, 12, 0, tzinfo=WIEN)
@@ -58,13 +65,16 @@ class _Antwort:
         pass
 
 
-def fuehre_aus(content: bytes, jetzt: datetime = JETZT, get=None, einstieg=None) -> tuple[str | None, int, str, str]:
+def fuehre_aus(content: bytes, jetzt: datetime = JETZT, get=None, einstieg=None,
+               adresse: str = "https://example.invalid/kalender.ics") -> tuple[str | None, int, str, str]:
     """
     Führt das Skript in einem leeren Verzeichnis aus.
 
     Liefert (erzeugte Seite oder None, Exit-Code, stdout, stderr). get ersetzt requests.get
     (Standard: liefert content), einstieg die aufgerufene Funktion (Standard:
-    erstelle_dienstseite mit festem jetzt).
+    erstelle_dienstseite mit festem jetzt), adresse die ICS-Adresse.
+    Jede Zeile der Ausgabe muss eine der festen Meldungen sein (siehe FESTE_MELDUNG): Eine Adresse oder ein
+    Termin im Log fällt so in jedem Test auf, nicht nur in denen, die danach suchen.
     """
     stdout, stderr = io.StringIO(), io.StringIO()
     if get is None:
@@ -76,7 +86,7 @@ def fuehre_aus(content: bytes, jetzt: datetime = JETZT, get=None, einstieg=None)
         alt = os.getcwd()
         os.chdir(tmp)
         try:
-            with mock.patch.dict(os.environ, {"ICS_URL": "https://example.invalid/kalender.ics"}), \
+            with mock.patch.dict(os.environ, {"ICS_URL": adresse}), \
                  mock.patch.object(kalender.requests, "get", get), \
                  contextlib.redirect_stderr(stderr), \
                  contextlib.redirect_stdout(stdout):
@@ -88,6 +98,9 @@ def fuehre_aus(content: bytes, jetzt: datetime = JETZT, get=None, einstieg=None)
             seite = datei.read_text(encoding="utf-8") if datei.exists() else None
         finally:
             os.chdir(alt)
+    fremd = [z for z in (stdout.getvalue() + stderr.getvalue()).splitlines() if not FESTE_MELDUNG.fullmatch(z)]
+    if fremd:
+        raise AssertionError(f"{len(fremd)} Zeile(n) der Ausgabe stehen nicht in meldungen.txt, z. B.: {fremd[0][:120]!r}")
     return seite, code, stdout.getvalue(), stderr.getvalue()
 
 
@@ -340,7 +353,7 @@ class OverrideErbtKlasse(KalenderTestBasis):
 
 
 # ------------------------------------------------------------------------------------
-# Neu: keine Termininhalte in Fehlermeldungen (Logs sind öffentlich)
+# Neu: keine Termininhalte und keine Adresse in Fehlermeldungen (Logs sind öffentlich)
 # ------------------------------------------------------------------------------------
 
 class KeineInhalteImLog(unittest.TestCase):
@@ -406,6 +419,36 @@ class KeineInhalteImLog(unittest.TestCase):
         self.assertEqual(code, 0, log)
         self.assertIsNotNone(seite)
         self.assertNotIn("GEHEIM", out + log)
+
+    def test_gescheiterter_abruf_nennt_die_adresse_nicht(self):
+        # Die Fehlertexte von requests nennen Rechner und Pfad. GitHub maskiert nur die ganze Adresse, nicht ihre
+        # Teile: Ins Log darf deshalb nur der Typ des Fehlers oder der Status.
+        with socket.socket() as frei:
+            frei.bind(("127.0.0.1", 0))
+            geschlossen = f"127.0.0.1:{frei.getsockname()[1]}"
+        nicht_gefunden = kalender.requests.Response()
+        nicht_gefunden.status_code, nicht_gefunden.reason = 404, "Not Found"
+        nicht_gefunden.url = "https://geheim.invalid/GEHEIM/kalender.ics"
+        faelle = {
+            "ConnectionError": (f"http://{geschlossen}/GEHEIM/kalender.ics", None),
+            "InvalidSchema": ("webcal://geheim.invalid/GEHEIM/kalender.ics", None),   # so kopieren manche den Link
+            "MissingSchema": ("geheim.invalid/GEHEIM/kalender.ics", None),
+            "HTTP 404": (nicht_gefunden.url, mock.Mock(return_value=nicht_gefunden)),
+        }
+        for grund, (adresse, get) in faelle.items():
+            get = get or kalender.requests.get   # ohne Ersatz: der echte Abruf, er scheitert sofort
+            with self.subTest(grund=grund), \
+                 mock.patch.dict(os.environ, {"NO_PROXY": "*", "no_proxy": "*"}), \
+                 mock.patch.object(sys.modules["kalender.quelle"].time_mod, "sleep"):
+                with self.assertRaises(kalender.requests.RequestException) as fehler:
+                    get(adresse, timeout=5).raise_for_status()
+                self.assertIn("GEHEIM", str(fehler.exception))   # sonst prüfte der Test nichts
+                seite, code, out, log = fuehre_aus(b"", get=get, adresse=adresse)
+                self.assertEqual(code, 2)
+                self.assertIsNone(seite)
+                self.assertIn(f"Versuch 3: ICS-Download fehlgeschlagen ({grund})", log)
+                self.assertNotIn("geheim", (out + log).lower())
+                self.assertNotIn(geschlossen, out + log)
 
 
 # ------------------------------------------------------------------------------------

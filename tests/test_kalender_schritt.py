@@ -3,10 +3,14 @@
 """
 Tests für den Workflow-Schritt „5. Küchendienst-Seite erstellen“ in snapshots.yml (kalender_schritt.sh).
 
-Das Skript läuft so, wie der Workflow es aufruft, in einem Arbeitsverzeichnis, in dem die Seite
-nie neu erstellt werden kann (ICS-Abruf scheitert). Ein lokaler HTTP-Server spielt die veröffentlichte
-Seite (BASE_URL). Geprüft wird das Fehlerverhalten: veröffentlichten Stand übernehmen (nur mit
-class="kuechendienst"), beim echten Erstlauf (404) ein Platzhalter, sonst Abbruch des Laufs.
+Das Skript läuft so, wie der Workflow es aufruft, in einem eigenen Arbeitsverzeichnis. Ein lokaler
+HTTP-Server spielt die veröffentlichte Seite (BASE_URL) und die ICS-Quelle. Geprüft wird zweierlei:
+
+- das Fehlerverhalten, wenn sich die Seite nicht neu erstellen lässt (ohne ICS_URL): veröffentlichten Stand
+  übernehmen (nur mit class="kuechendienst"), beim echten Erstlauf (404) ein Platzhalter, sonst Abbruch des Laufs;
+- was nach außen gelangt: Die ICS-Adresse und fremde Termine stehen weder im Log noch in den veröffentlichten
+  Dateien, auch wenn das Kalender-Skript sie einmal ausgäbe.
+
 Benötigt bash und curl.
 """
 
@@ -19,12 +23,15 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import threading
 import unittest
+from datetime import date, timedelta
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 WORKFLOW = REPO / ".github" / "workflows" / "snapshots.yml"
+SCHRITT = WORKFLOW.parent / "kalender_schritt.sh"
 # Das Merkmal steht wie in der echten Seite vorn: Auch eine abgeschnittene Seite enthält es.
 GUELTIG = '<!DOCTYPE html><html><body class="kuechendienst">alter Stand' + "x" * 4000 + "</body></html>"
 
@@ -98,12 +105,35 @@ class KalenderSchrittTest(unittest.TestCase):
         pfad.parent.mkdir(parents=True, exist_ok=True)
         pfad.write_text(inhalt, encoding="utf-8")
 
-    def ausfuehren(self) -> subprocess.CompletedProcess:
+    def ausfuehren(self, ics_url: str | None = None, zurueckgehalten: int = 0) -> subprocess.CompletedProcess:
+        """
+        Führt den Schritt aus. Ohne ics_url kann das Skript die Seite nicht neu erstellen.
+        zurueckgehalten: so viele Zeilen darf die Sperre vor dem Log zurückhalten (0: Jede ist eine feste Meldung).
+        """
         befehl, _ = schritt_aus_workflow()
-        # ICS_URL fehlt: Das Skript kann die Seite nicht neu erstellen
         env = {k: v for k, v in os.environ.items() if k != "ICS_URL"}
-        env.update(BASE_URL=self.base, PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}")
-        return subprocess.run(befehl, cwd=self.arbeit, env=env, capture_output=True, text=True, timeout=120)
+        # no_proxy: Der lokale Server ist auch hinter einem Proxy direkt zu erreichen
+        env.update(BASE_URL=self.base, PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}",
+                   no_proxy="127.0.0.1", NO_PROXY="127.0.0.1")
+        if ics_url is not None:
+            env["ICS_URL"] = ics_url
+        r = subprocess.run(befehl, cwd=self.arbeit, env=env, capture_output=True, text=True, timeout=120)
+        hinweise = [z for z in r.stdout.splitlines() if "Ausgabe des Skripts zurückgehalten" in z]
+        self.assertEqual(hinweise, [f"::warning::Kalender: Ausgabe des Skripts zurückgehalten (keine feste Meldung, "
+                                    f"Zeilen: {zurueckgehalten})."] if zurueckgehalten else [])
+        return r
+
+    def skript_ersetzen(self, code: str) -> Path:
+        ersatz = self.arbeit / ".github" / "workflows" / "erstelle_kalender.py"
+        ersatz.write_text(textwrap.dedent(code), encoding="utf-8")
+        return ersatz
+
+    def ics_quelle(self, inhalt: str) -> str:
+        """Legt die Datei unter einem geheimen Pfad auf den lokalen Server; liefert ihre Adresse."""
+        pfad = self.web / "GEHEIM" / "kalender.ics"
+        pfad.parent.mkdir()
+        pfad.write_text(inhalt, encoding="utf-8")
+        return f"{self.base.removesuffix('/base')}/GEHEIM/kalender.ics"
 
     def seite(self) -> Path:
         return self.arbeit / "public" / "kuechendienst" / "index.html"
@@ -169,15 +199,89 @@ class KalenderSchrittTest(unittest.TestCase):
 
     def test_erfolg_braucht_keinen_ersatz(self):
         # Gegenprobe: Lässt sich die Seite erstellen, wird nichts abgerufen
-        ersatz = self.arbeit / ".github" / "workflows" / "erstelle_kalender.py"
-        ersatz.write_text("import os\nos.makedirs('public/kuechendienst', exist_ok=True)\n"
-                          "open('public/kuechendienst/index.html', 'w').write('neu')\n", encoding="utf-8")
+        self.skript_ersetzen("""
+            import os
+            os.makedirs('public/kuechendienst', exist_ok=True)
+            open('public/kuechendienst/index.html', 'w').write('neu')
+        """)
         _Handler.fehler = True
         r = self.ausfuehren()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.seite().read_text(encoding="utf-8"), "neu")
         self.assertNotIn("::warning::", r.stdout)
         self.assertEqual(_Handler.abrufe, [])
+
+    # ---- Was nach außen gelangt ----
+
+    def test_adresse_und_fremde_termine_bleiben_geheim(self):
+        # Der ganze Schritt mit dem echten Skript: Aus der ICS-Datei gelangen nur Küche und Team nach außen
+        montag = date.today() - timedelta(days=date.today().weekday())
+        # Zwei Wochen lang, damit der Test auch um Mitternacht von Sonntag auf Montag stimmt
+        zeit = [f"DTSTART;VALUE=DATE:{montag:%Y%m%d}", f"DTEND;VALUE=DATE:{montag + timedelta(days=14):%Y%m%d}"]
+        zeilen = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//snapshots//test//DE", "X-WR-CALNAME:GEHEIMER Kalender"]
+        for nummer, titel in enumerate(("Küchendienst Falco- Team A", "GEHEIMES Gespräch", "GEHEIM: Küchendienst Falco")):
+            zeilen += ["BEGIN:VEVENT", f"UID:{nummer}@GEHEIM", *zeit, f"SUMMARY:{titel}", "LOCATION:GEHEIMER Raum",
+                       "DESCRIPTION:GEHEIME Notiz", "ATTENDEE;CN=GEHEIM:mailto:geheim@geheim.invalid", "END:VEVENT"]
+        adresse = self.ics_quelle("\r\n".join([*zeilen, "END:VCALENDAR", ""]))
+        r = self.ausfuehren(ics_url=adresse)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(r.stdout.splitlines(), [
+            "Lade Kalender von der bereitgestellten URL...",
+            "Fertig! Küchendienst-Seite wurde in 'public/kuechendienst/index.html' erstellt.",
+        ])
+        self.assertEqual(r.stderr, "")
+        self.assertEqual(self.dateien(), ["kuechendienst/index.html"])
+        seite = self.seite().read_text(encoding="utf-8")
+        self.assertIn("Team A", seite)
+        self.assertNotIn("geheim", seite.lower())
+        self.assertNotIn("127.0.0.1", seite)
+
+    def test_unbrauchbare_antwort_steht_nicht_im_log(self):
+        # z. B. eine Fehler- oder Anmeldeseite statt der ICS-Datei
+        self.veroeffentlichen(GUELTIG)
+        r = self.ausfuehren(ics_url=self.ics_quelle("<html>GEHEIMER Hinweis</html>"))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.seite().read_text(encoding="utf-8"), GUELTIG)
+        self.assertIn("Fehler beim Parsen der ICS-Datei (ValueError)", r.stdout)
+        self.assertNotIn("geheim", (r.stdout + r.stderr).lower())
+
+    def test_sperre_haelt_alles_ausser_festen_meldungen_zurueck(self):
+        # Ein Skript, das alles ausplaudert, wie es nach einer unachtsamen Änderung vorkommen könnte. Durch kommt nur
+        # die feste Meldung; ob der Lauf die neue Seite nimmt, hängt weiter allein am Ergebnis des Skripts.
+        geschwaetzig = """
+            import os, sys, warnings
+            adresse = os.environ["ICS_URL"]
+            print("Lade Kalender von der bereitgestellten URL...")
+            print("Lade Kalender von der bereitgestellten URL...", adresse)
+            print(f"{adresse} Fehler: ICS-Datei konnte nicht geladen werden.", file=sys.stderr)
+            print("Versuch 1: ICS-Download fehlgeschlagen (HTTPSConnectionPool(host='geheim.invalid', port=443): "
+                  "Max retries exceeded with url: /GEHEIM/kalender.ics)", file=sys.stderr)
+            print("Fehler beim Verarbeiten von Termin Nr. 1 (GEHEIMES Gespräch)", file=sys.stderr)
+            warnings.warn("GEHEIMES Gespräch")
+            os.makedirs("public/kuechendienst", exist_ok=True)
+            open("public/kuechendienst/index.html", "w").write("neu")
+        """
+        adresse = "https://geheim.invalid/GEHEIM/kalender.ics"
+        self.veroeffentlichen(GUELTIG)
+        for ende, erwartet in (("", "neu"), ("raise ValueError(adresse)", GUELTIG)):   # dazu noch ein Traceback
+            with self.subTest(ende=ende):
+                skript = self.skript_ersetzen(textwrap.dedent(geschwaetzig) + ende + "\n")
+                # Ohne die Sperre: So viele Zeilen gibt das Skript wirklich aus, durchkommen darf nur eine
+                direkt = subprocess.run([sys.executable, str(skript)], cwd=self.tmp.name, capture_output=True, text=True,
+                                        env={**os.environ, "ICS_URL": adresse}, timeout=60)
+                zeilen = (direkt.stdout + direkt.stderr).splitlines()
+                self.assertGreaterEqual(sum("geheim" in z.lower() for z in zeilen), 5)
+                r = self.ausfuehren(ics_url=adresse, zurueckgehalten=len(zeilen) - 1)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertEqual(r.stdout.splitlines()[0], "Lade Kalender von der bereitgestellten URL...")
+                self.assertNotIn("geheim", (r.stdout + r.stderr).lower())
+                self.assertEqual(self.seite().read_text(encoding="utf-8"), erwartet)
+
+    def test_kein_aufruf_an_der_sperre_vorbei(self):
+        # Auch der Aufruf für den Platzhalter läuft durch skript(): Nur dort startet Python
+        aufrufe = [z.strip() for z in SCHRITT.read_text(encoding="utf-8").splitlines()
+                   if "python" in z and not z.startswith("#")]
+        self.assertEqual(aufrufe, ['ausgabe="$(python "${SKRIPT}" "$@" 2>&1)" || code=$?'])
 
 
 if __name__ == "__main__":
