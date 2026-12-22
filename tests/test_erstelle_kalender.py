@@ -20,6 +20,7 @@ import os
 import sys
 import tempfile
 import unittest
+import warnings
 from datetime import datetime
 from pathlib import Path
 from unittest import mock
@@ -391,6 +392,20 @@ class KeineInhalteImLog(unittest.TestCase):
                 kalender.erstelle_dienstseite(jetzt=JETZT)
         self.assertIn("Fehler beim Parsen", stderr.getvalue())
         self.assertNotIn("GEHEIM", stderr.getvalue())
+
+    def test_warnungen_der_bibliotheken_bleiben_stumm(self):
+        # Bei einer Zeitzone mit Herstellerpfad warnt icalendar und nennt ihren Namen aus der ICS-Datei
+        termin = ics("""
+            UID:zone@test
+            DTSTART;TZID=/GEHEIM.example/Europe/Vienna:20261201T100000
+            DTEND;TZID=/GEHEIM.example/Europe/Vienna:20261201T110000
+            SUMMARY:Küchendienst
+        """)
+        with warnings.catch_warnings(action="always"):
+            seite, code, out, log = fuehre_aus(termin, einstieg=kalender.main)
+        self.assertEqual(code, 0, log)
+        self.assertIsNotNone(seite)
+        self.assertNotIn("GEHEIM", out + log)
 
 
 # ------------------------------------------------------------------------------------
