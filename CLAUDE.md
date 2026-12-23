@@ -44,7 +44,8 @@ statt `gap`, kein `min()`/`clamp()`, kein `aspect-ratio`; Grid ohne Not meiden.
   `index.html`): selbst gerendertes Bild, sonst bleibt das veröffentlichte Bild
 - `.github/workflows/erstelle_kalender.py` – Einstieg ICS → HTML (`public/kuechendienst/index.html`); die Arbeit
   steckt im Paket `.github/workflows/kalender/` (`filter`, `zeit`, `quelle`, `sammler`, `dienste`, `dienstseite`,
-  `ablauf`). „Kalender“ meint in diesen Namen die ICS-Quelle; eine Kalenderseite gibt es nicht mehr
+  `ablauf`). „Kalender“ meint in diesen Namen die ICS-Quelle; eine Kalenderseite gibt es nicht mehr. Daneben
+  `kalender/meldungen.txt`: die festen Meldungen, die davon ins öffentliche Log dürfen (siehe „Sperre vor dem Log“)
 - `.github/workflows/repo-keepalive.yml` – wöchentlich; leerer Commit, wenn `main` ≥ 45 Tage still ist
   (GitHub deaktiviert geplante Workflows nach 60 Tagen ohne Aktivität)
 - `.github/workflows/tests.yml` – führt die Regressionstests bei jedem PR und Push auf `main` aus; scheitert
@@ -52,7 +53,8 @@ statt `gap`, kein `min()`/`clamp()`, kein `aspect-ratio`; Grid ohne Not meiden.
 - `.github/dependabot.yml` – monatlicher Sammel-PR für die per Commit-SHA gepinnten Actions
 - `tests/test_erstelle_kalender.py` – Regressionstests für das Kalender-Skript (präparierte ICS je Fall) und den
   Aufbau des Pakets `kalender/` (welches Modul welches verwenden darf)
-- `tests/test_kalender_schritt.py` – Schritt 5 (`kalender_schritt.sh`) gegen lokalen Server
+- `tests/test_kalender_schritt.py` – Schritt 5 (`kalender_schritt.sh`) gegen lokalen Server; prüft auch, dass weder
+  die ICS-Adresse noch fremde Termine ins Log oder in die veröffentlichten Dateien gelangen
 - `tests/test_kuechendienst.py` – Küchendienst-Seite (nur Küchendienste aus der ICS-Datei, Titel zerlegen,
   Zusammenfassen, Aussehen für Chromium 56)
 - `tests/test_safe_fetch.py` – Tests für `safe_fetch.sh` (gegen lokalen HTTP-Server; prüft auch, dass die
@@ -147,6 +149,14 @@ Schrittnummern in `tests/test_workflow.py` anpassen; die Tests prüfen dann jede
   curl für Secret-URLs ohne `-S`. Warnungen der Python-Bibliotheken bleiben stumm (`main()` in `kalender/ablauf.py`):
   icalendar nennt darin Werte aus der ICS-Datei, z. B. den Namen einer Zeitzone. Auch Testdaten zeigen außer
   Küchendiensten keine echten Termine, nur erfundene Titel und Zeiten.
+- **Sperre vor dem Log** (22.12.2026; Wunsch des Nutzers: Weder die ICS-Adresse noch andere Termine als der
+  Küchendienst dürfen nach außen gelangen): `kalender_schritt.sh` siebt alles, was das Kalender-Skript ausgibt. Durch
+  kommen nur Zeilen, die ganz auf ein Muster in `kalender/meldungen.txt` passen; den Rest zählt eine Warnung
+  (`Ausgabe des Skripts zurückgehalten`), ohne ihn zu zeigen. GitHubs Maskierung allein genügt nicht: Sie ersetzt nur
+  die ganze Adresse, Fehlertexte von `requests` nennen Rechner und Pfad aber einzeln. Wer eine Meldung ergänzt oder
+  ändert, trägt sie dort ein, mit Platzhaltern nur für Zahlen und Namen von Fehlertypen. Sonst scheitern die Tests:
+  `fuehre_aus()` in `tests/test_erstelle_kalender.py` prüft jede Zeile gegen dieselbe Liste. Erscheint die Warnung in
+  einem Lauf, den Fehler lokal mit einer erfundenen ICS-Datei nachstellen, nicht die Sperre öffnen.
 - Paketversionen sind in `requirements.txt` fest, auch die der nur indirekt gebrauchten Pakete (`urllib3`,
   `certifi` usw.); Python 3.11. Alle Workflows installieren mit `pip install --no-deps`, also nur, was in der Liste
   steht. Bis 22.12.2026 holte jeder Lauf die neueste Fassung der indirekten Pakete: ungeprüften Code in den Job, der

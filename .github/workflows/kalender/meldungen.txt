@@ -1,0 +1,13 @@
+# Alles, was das Kalender-Skript ins öffentliche Log schreiben darf: je Zeile ein Muster (grep -E), das auf die ganze
+# Zeile passen muss. Platzhalter nehmen nur Zahlen und Namen von Fehlertypen auf, nie freien Text (siehe kalender_schritt.sh).
+Lade Kalender von der bereitgestellten URL\.\.\.
+Fertig! Küchendienst-Seite wurde in 'public/kuechendienst/index\.html' erstellt\.
+Küchendienst-Seite: Platzhalter erstellt \(noch nie veröffentlicht\)\.
+Fehler: Die Environment-Variable 'ICS_URL' ist nicht gesetzt!
+Versuch [1-3]: ICS-Download fehlgeschlagen \((HTTP ([0-9]{3}|\?)|[A-Za-z0-9_]{1,60})\)
+Fehler: ICS-Datei konnte nicht geladen werden\.
+Fehler beim Parsen der ICS-Datei \([A-Za-z0-9_]{1,60}\)
+Fehler beim Verarbeiten von Termin Nr\. ([0-9]+|\?) \((geänderter Einzeltermin, )?[A-Za-z0-9_]{1,60}\)
+::warning::Kalender: [0-9]+ von [0-9]+ Terminen konnten nicht verarbeitet werden\.
+Fehler: Zu viele Termine nicht verarbeitbar \([0-9]+ von [0-9]+\) – Küchendienst-Seite wird nicht erstellt\.
+Fehler: Küchendienst-Seite konnte nicht erstellt werden \([A-Za-z0-9_]{1,60}\)

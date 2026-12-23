@@ -14,13 +14,30 @@
 # 3. Noch nie veröffentlicht (HTTP 404, erster Lauf): Platzhalter wie bei den Wetterseiten.
 # 4. Ist der Stand unklar (Netz, 5xx, fremder Inhalt), bricht der Lauf bewusst ab: Ein Deploy ohne die Seite
 #    ersetzte sie auf dem TV durch einen 404. So bleibt die zuletzt veröffentlichte Seite komplett online.
+#
+# Ins öffentliche Log kommen vom Skript nur die festen Meldungen aus kalender/meldungen.txt (siehe skript()).
 set -uo pipefail
 
 SKRIPT=.github/workflows/erstelle_kalender.py
+MELDUNGEN=.github/workflows/kalender/meldungen.txt
 ALT="public/kuechendienst/.alt.html"
 
+# Startet das Skript; der einzige Weg seiner Ausgaben ins Log. Eine Zeile, die nicht ganz auf ein Muster in
+# meldungen.txt passt, wird zurückgehalten und nur gezählt: Fehlertexte von Python und den Bibliotheken können die
+# geheime ICS-Adresse oder Termine nennen. GitHub maskiert nur die ganze Adresse, nicht Rechnername und Pfad einzeln.
+skript() {
+  local ausgabe zurueck code=0
+  ausgabe="$(python "${SKRIPT}" "$@" 2>&1)" || code=$?
+  if [ -n "${ausgabe}" ]; then
+    LC_ALL=C grep -axEf "${MELDUNGEN}" <<< "${ausgabe}"
+    zurueck="$(LC_ALL=C grep -acvxEf "${MELDUNGEN}" <<< "${ausgabe}")"
+    [ "${zurueck}" = "0" ] || echo "::warning::Kalender: Ausgabe des Skripts zurückgehalten (keine feste Meldung, Zeilen: ${zurueck:-?})."
+  fi
+  return "${code}"
+}
+
 seite_erstellen() {
-  python "${SKRIPT}"
+  skript
 }
 
 # Rückgabe 0: übernommen oder noch nie veröffentlicht (404, Platzhalter), 1: unklar
@@ -35,7 +52,7 @@ veroeffentlichten_stand_uebernehmen() {
     return 0
   fi
   rm -f "${ALT}"
-  [ "${code}" = "404" ] && python "${SKRIPT}" --platzhalter
+  [ "${code}" = "404" ] && skript --platzhalter
 }
 
 abbrechen() {
