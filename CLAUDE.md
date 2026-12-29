@@ -95,7 +95,9 @@ Schrittnummern in `tests/test_workflow.py` anpassen; die Tests prüfen dann jede
 
 - **Aus der ICS-Datei werden nur Küchendienste veröffentlicht** (22.12.2026): nur Termine, deren Titel mit dem Wort
   „Küchendienst“ beginnt (`ANZUZEIGENDE_BEGRIFFE`; bis dahin auch „Materialausgabe“), `CLASS:PRIVATE`/`CONFIDENTIAL`
-  nie. „Besprechung Küchendienst“ oder „Küchendienstplan“ erscheinen nicht. Beginnt ein echter Küchendienst anders
+  nie. „Besprechung Küchendienst“ oder „Küchendienstplan“ erscheinen nicht, seit 29.12.2026 auch nicht
+  „Küchendienst-Besprechung“: Nach dem Wort darf nur ein Leerzeichen folgen, davor höchstens ein Satzzeichen
+  („Küchendienst: …“, „Küchendienst- …“). Die Regel steht in `filter.py` und `dienste.py`. Beginnt ein echter Küchendienst anders
   (etwa „Office Küchendienst …“), fehlt er auf der Seite: lieber das als ein fremder Termin. Von
   einem Küchendienst stehen nur Küche, Team und bei einem Wechsel in der Woche die Tage auf der Seite, nie Uhrzeit,
   Ort, Beschreibung oder Teilnehmer (Tests: `NurKuechendienste` in `tests/test_kuechendienst.py`).
@@ -542,7 +544,7 @@ Ersetzt das Wetter-Widget von EasySignage (dessen Werte für Wien oft falsch war
 durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächste 12 h), `woche/` (7 Tage),
 `uebersicht/` (alles auf einen Blick); dazu die Linkliste `public/wetter/index.html`.
 
-- Code modular in `.github/workflows/wetter/`: `quellen/` (`geosphere`, `metno`, gemeinsamer `abruf`) →
+- Code modular in `.github/workflows/wetter/`: `quellen/` (`geosphere`, `metno`, `ablage`, gemeinsamer `abruf`) →
   `modell.zusammenfuehren()` → `seiten/<seite>.py`; dazu `wettercodes`, `sonne`, `symbole`, `format`, `layout`, `farben`.
   Einstieg `.github/workflows/erstelle_wetter.py`, Workflow-Schritt **5b** (eigener Schritt, ohne Secrets).
   Neue Seite = neues Modul in `seiten/` + Eintrag in `SEITEN`; der Workflow liest die Liste über
@@ -572,7 +574,14 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
 - „Heute“ umfasst nur die Zeit vom Stand bis Mitternacht: Die Vorhersage beginnt jetzt, gefallene Mengen
   liefert keine Quelle. Deshalb heißt die Zeile auf der Seite „Jetzt“ „Niederschlag bis 24 Uhr“; Min/Max von
   „Heute“ gelten ebenso nur für den Rest des Tages.
-- Fehlerverhalten: Ohne GeoSphere-Vorhersage (oder unplausibel) → je Seite veröffentlichten Stand übernehmen
+- **Abgelegte Vorhersage** (`quellen/ablage.py`, 29.12.2026): Jeder gute Lauf veröffentlicht die Antwort der GeoSphere samt
+  Abrufzeit als `wetter/vorhersage.json`. Antwortet die GeoSphere nicht oder unbrauchbar, entstehen die Seiten daraus
+  (`::warning::`); Messwert, Stunden und Tage bleiben aktuell, und in der Fußzeile steht „Vorhersage vom …“. Anlass: Am
+  28./29.12.2026 scheiterten 13 von 23 Läufen an der Vorhersage, die Seiten waren bis zu 12 Stunden alt. Die Datei muss in
+  jedem Deploy dabei sein, sonst ist sie weg: Auch eine wiederverwendete wird wieder abgelegt (mit alter Abrufzeit), und
+  `wetter_schritt.sh` nimmt sie mit, wenn es den veröffentlichten Stand übernimmt. Sie trägt gut zwei Tage, mindestens
+  12 Stunden müssen noch vor ihr liegen (`MIN_STUNDEN`).
+- Fehlerverhalten: Ohne GeoSphere-Vorhersage und ohne brauchbare Ablage → je Seite veröffentlichten Stand übernehmen
   (nur mit Merkmal `class="wetter"` und nur vollständig angekommen: nach einer abgebrochenen Übertragung
   folgen weitere Versuche, siehe „Vollständige Bilder“); HTTP 404 (Erstlauf) → Platzhalter; sonst Abbruch
   des Laufs. Fallen nur Messstation (oder Messung älter als 2 h) oder MET Norway aus → `::warning::`, Seiten

@@ -21,7 +21,9 @@ from typing import Any, Dict, List, Optional, Tuple
 
 BEGRIFF = "Küchendienst"
 
-_BEGRIFF_RE = re.compile(re.escape(BEGRIFF) + r"\b", re.IGNORECASE)
+# Wie in filter.py: danach nur ein Leerzeichen, davor höchstens ein Satzzeichen, oder das Ende. „Küchendienst-Besprechung“
+# ist ein anderer Termin.
+_BEGRIFF_RE = re.compile(re.escape(BEGRIFF) + r"(?=[:;,–—-]?(?:\s|$))", re.IGNORECASE)
 # Bindestrich oder Gedankenstrich mit Leerzeichen auf mindestens einer Seite
 _TRENNER_RE = re.compile(r"\s*[-–—]\s+|\s+[-–—]\s*")
 _RAND = " \t:;,-–—"

@@ -4,7 +4,8 @@
 # Aufruf (aus dem Wurzelverzeichnis des Repos): bash .github/workflows/wetter_schritt.sh
 # Umgebung: BASE_URL (veröffentlichte Seiten). Keine Secrets: Die Daten sind frei (GeoSphere, MET Norway).
 #
-# 1. Wetterseiten neu erstellen (erstelle_wetter.py).
+# 1. Wetterseiten neu erstellen (erstelle_wetter.py). Antwortet die GeoSphere nicht, nimmt das Skript die zuletzt
+#    abgelegte Vorhersage (wetter/vorhersage.json auf den veröffentlichten Seiten).
 # 2. Sonst je Seite den veröffentlichten Stand übernehmen (nur echte Wetterseiten mit class="wetter").
 #    Die Seiten zeigen „Stand hh:mm Uhr“, ein älterer Stand ist auf dem TV also erkennbar.
 # 3. Noch nie veröffentlichte Seiten (HTTP 404, erster Lauf) bekommen einen Platzhalter.
@@ -16,6 +17,7 @@ set -uo pipefail
 
 SKRIPT=.github/workflows/erstelle_wetter.py
 ALT="public/wetter/.alt.html"
+ABLAGE="public/wetter/vorhersage.json"
 
 wetter_erstellen() {
   python "${SKRIPT}"
@@ -40,6 +42,15 @@ seite_uebernehmen() {
   [ "${code}" = "404" ]
 }
 
+# Die abgelegte Vorhersage im Deploy behalten, sonst fehlte sie beim nächsten Lauf. Anders als eine Seite ist sie
+# entbehrlich: Lässt sie sich nicht vollständig holen, geht es ohne sie weiter.
+ablage_uebernehmen() {
+  local code
+  code="$(curl -sL --connect-timeout 10 --max-time 30 --retry 1 --retry-delay 2 --retry-all-errors \
+            -w '%{http_code}' "${BASE_URL}/wetter/vorhersage.json" -o "${ABLAGE}")" || code="abgebrochen"
+  [ "${code}" = "200" ] || rm -f "${ABLAGE}"
+}
+
 veroeffentlichten_stand_uebernehmen() {
   echo "::warning::Wetterseiten konnten nicht neu erstellt werden – vorheriger Stand wird beibehalten."
   mkdir -p public/wetter
@@ -50,6 +61,7 @@ veroeffentlichten_stand_uebernehmen() {
       exit 1
     fi
   done
+  ablage_uebernehmen
   python "${SKRIPT}" --platzhalter
 }
 

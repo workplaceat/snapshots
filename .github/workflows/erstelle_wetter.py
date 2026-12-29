@@ -6,17 +6,19 @@ Erstellt die Wetterseiten für Wien als statisches HTML (für die TVs, kein Java
 Ausgabe:
   public/wetter/<seite>/index.html   je Seite (jetzt, stunden, woche, uebersicht)
   public/wetter/index.html           Linkliste
+  public/wetter/vorhersage.json      Vorhersage der GeoSphere, für den nächsten Ausfall (quellen/ablage.py)
 
 Datenquellen (frei, CC BY 4.0, auch kommerziell nutzbar):
   GeoSphere Austria – Messstation Wien Innere Stadt (aktuell) und Modell mit 1 km
   Auflösung (Stunden, die nächsten etwa 2,5 Tage)
   MET Norway – die weiteren Tage der 7-Tage-Vorschau
 Fallen Messstation oder MET Norway aus, entstehen die Seiten trotzdem (mit Warnung).
-Ohne GeoSphere-Vorhersage scheitert der Lauf (veröffentlichter Stand bleibt).
+Ohne GeoSphere-Vorhersage gilt die zuletzt abgelegte (BASE_URL/wetter/vorhersage.json); reicht auch die nicht mehr
+weit genug voraus, scheitert der Lauf (veröffentlichter Stand bleibt).
 
 Aufrufe:
   erstelle_wetter.py                  Daten laden, alle Seiten schreiben
-  erstelle_wetter.py --daten VERZ     Rohdaten aus messung.json, vorhersage.json, metno.json
+  erstelle_wetter.py --daten VERZ     Rohdaten aus messung.json, vorhersage.json, metno.json, ablage.json
                                       statt aus dem Netz (Tests, Vorschau); --jetzt ZEIT dazu
   erstelle_wetter.py --platzhalter    nur fehlende Seiten durch einen Platzhalter ersetzen
                                       (erster Lauf ohne Daten, siehe snapshots.yml)
@@ -37,7 +39,7 @@ from pathlib import Path
 from datetime import datetime
 
 from wetter import layout, modell
-from wetter.quellen import geosphere, metno
+from wetter.quellen import ablage, geosphere, metno
 from wetter.quellen.abruf import AbrufFehler
 from wetter.seiten import SEITEN
 
@@ -62,12 +64,13 @@ def index_html() -> str:
     )
 
 
-def seiten_schreiben(wetter: modell.Wetter, ziel: Path = AUSGABE) -> None:
+def seiten_schreiben(wetter: modell.Wetter, abzulegen: dict, ziel: Path = AUSGABE) -> None:
     # Erst alle Seiten erzeugen, dann schreiben: Scheitert eine, bleibt nichts halb fertig zurück
     fertig = {name: modul.html(wetter) for name, modul in SEITEN.items()}
     for name, inhalt in fertig.items():
         _schreiben(ziel / name / "index.html", inhalt)
     _schreiben(ziel / "index.html", index_html())
+    _schreiben(ziel / ablage.DATEI, json.dumps(abzulegen))
 
 
 def platzhalter_schreiben(ziel: Path = AUSGABE) -> list[str]:
@@ -97,17 +100,42 @@ class _Datei:
         return laden
 
 
-def wetter_laden(verzeichnis: str | None = None, jetzt: datetime | None = None) -> modell.Wetter:
+def vorhersage_laden(
+    lade_vorhersage, lade_ablage, jetzt: datetime | None = None
+) -> tuple[tuple[modell.Stunde, ...], dict, datetime | None]:
     """
-    Lädt alle Quellen und führt sie zusammen. Nur die GeoSphere-Vorhersage ist Pflicht;
-    fallen Messstation oder MET Norway aus, gibt es eine Warnung im Workflow.
+    Die GeoSphere-Vorhersage, bei einem Ausfall die zuletzt abgelegte (siehe quellen/ablage.py).
+    Ergebnis: (Stunden, was abzulegen ist, Zeit des Abrufs – nur bei der abgelegten, sonst None).
+    Ist beides nicht zu gebrauchen, gilt der Fehler der GeoSphere.
+    """
+    try:
+        antwort = lade_vorhersage()
+        return geosphere.vorhersage_einlesen(antwort), ablage.packen(antwort, jetzt or datetime.now(modell.WIEN)), None
+    except (AbrufFehler, modell.DatenFehler) as fehler:
+        try:
+            abgelegt = lade_ablage()
+            antwort, von = ablage.auspacken(abgelegt)
+            stunden = geosphere.vorhersage_einlesen(antwort)
+        except (AbrufFehler, modell.DatenFehler) as e:
+            print(f"Wetter: auch keine abgelegte Vorhersage verwendbar ({type(e).__name__}).", file=sys.stderr)
+            raise fehler from None
+        print(f"::warning::Wetter: GeoSphere-Vorhersage nicht verfügbar ({type(fehler).__name__}) – "
+              f"letzte Vorhersage vom {von:%d.%m., %H:%M} Uhr verwendet.")
+        return stunden, abgelegt, von
+
+
+def wetter_laden(verzeichnis: str | None = None, jetzt: datetime | None = None) -> tuple[modell.Wetter, dict]:
+    """
+    Lädt alle Quellen und führt sie zusammen; dazu die Vorhersage für die Ablage. Nur die GeoSphere-Vorhersage
+    ist Pflicht (notfalls die abgelegte); fallen Messstation oder MET Norway aus, gibt es eine Warnung im Workflow.
     """
     quelle = _Datei(verzeichnis) if verzeichnis else None
     lade_vorhersage = quelle("vorhersage") if quelle else geosphere.lade_vorhersage
+    lade_ablage = quelle("ablage") if quelle else lambda: ablage.lade(os.environ.get("BASE_URL", ""))
     lade_messung = quelle("messung") if quelle else geosphere.lade_messung
     lade_metno = quelle("metno") if quelle else metno.lade
 
-    stunden = geosphere.vorhersage_einlesen(lade_vorhersage())
+    stunden, abzulegen, von = vorhersage_laden(lade_vorhersage, lade_ablage, jetzt)
 
     messung = None
     try:
@@ -123,7 +151,7 @@ def wetter_laden(verzeichnis: str | None = None, jetzt: datetime | None = None) 
     except (AbrufFehler, modell.DatenFehler) as e:
         print(f"::warning::Wetter: MET Norway nicht verfügbar ({type(e).__name__}) – Vorschau nur so weit wie GeoSphere.")
 
-    return modell.zusammenfuehren(messung, stunden, weitere, jetzt)
+    return modell.zusammenfuehren(messung, stunden, weitere, jetzt, von), abzulegen
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -147,8 +175,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"::warning::Wetter: noch keine Seite veröffentlicht – Platzhalter für {', '.join(neu)}.")
             return 0
         jetzt = modell.zeitpunkt(a.jetzt, "--jetzt") if a.jetzt else None
-        wetter = wetter_laden(a.daten, jetzt)
-        seiten_schreiben(wetter, ziel)
+        wetter, abzulegen = wetter_laden(a.daten, jetzt)
+        seiten_schreiben(wetter, abzulegen, ziel)
     except AbrufFehler as e:
         print(f"Fehler: {e}", file=sys.stderr)
         return 2

@@ -98,6 +98,8 @@ class Wetter:
     aktuell: Aktuell
     stunden: tuple[Stunde, ...]
     tage: tuple[Tag, ...]
+    # Nur gesetzt, wenn die Vorhersage aus der Ablage kommt (GeoSphere ausgefallen): Zeit ihres Abrufs
+    vorhersage_von: Optional[datetime] = None
 
     @property
     def stand(self) -> datetime:
@@ -263,10 +265,12 @@ def zusammenfuehren(
     stunden: tuple[Stunde, ...],
     weitere_tage: tuple[Tag, ...] = (),
     jetzt: Optional[datetime] = None,
+    vorhersage_von: Optional[datetime] = None,
 ) -> Wetter:
     """
     Baut das Wetter-Objekt aus Messung (darf fehlen), GeoSphere-Stunden und den Tagen
     von MET Norway (dürfen fehlen; dann nur die von GeoSphere abgedeckten Tage).
+    vorhersage_von: Zeit des Abrufs, wenn die Stunden aus der Ablage kommen.
     """
     jetzt = (jetzt or datetime.now(WIEN)).astimezone(WIEN)
     stunden = tuple(sorted(stunden, key=lambda s: s.zeit))
@@ -276,7 +280,7 @@ def zusammenfuehren(
     letzter = max(belegt) if belegt else aktuell.zeit.date() - timedelta(days=1)
     tage += [t for t in sorted(weitere_tage, key=lambda t: t.datum) if t.datum > letzter]
 
-    wetter = Wetter(aktuell=aktuell, stunden=stunden, tage=tuple(tage))
+    wetter = Wetter(aktuell=aktuell, stunden=stunden, tage=tuple(tage), vorhersage_von=vorhersage_von)
     if len(wetter.naechste_stunden(MIN_STUNDEN)) < MIN_STUNDEN:
         raise DatenFehler("Zu wenige Vorhersagestunden")
     if len(wetter.tage_ab_heute(MIN_TAGE)) < MIN_TAGE:

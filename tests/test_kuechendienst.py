@@ -81,6 +81,8 @@ class TitelZerlegen(unittest.TestCase):
             "Küchendienst Küche Süd -E-Commerce": ("Küche Süd", "E-Commerce"),
             "Küchendienst Küche Süd – Einkauf": ("Küche Süd", "Einkauf"),
             "Küchendienst: E-Commerce": ("", "E-Commerce"),
+            "Küchendienst- Team A": ("", "Team A"),
+            "Küchendienst - Team A": ("", "Team A"),
             "küchendienst  Anna   Muster": ("", "Anna Muster"),
             "Küchendienst": ("", ""),
             # zerlegtes „ü“ (NFD) wie aus manchen Kalendern
@@ -92,7 +94,10 @@ class TitelZerlegen(unittest.TestCase):
 
     def test_kein_kuechendienst(self):
         for titel in ("Materialausgabe Lager", "Kuchen im Büro", "", "Besprechung Küchendienst- Team A",
-                      "Office Küchendienst Küche Nord- Team A", "Küchendienstplan- Team A"):
+                      "Office Küchendienst Küche Nord- Team A", "Küchendienstplan- Team A",
+                      # Mit Bindestrich oder Schrägstrich angehängt ist es ein anderes Wort (Audit 29.12.2026)
+                      "Küchendienst-Besprechung Budget", "Küchendienst-Plan 2027", "Küchendienst\u2011Plan",
+                      "Küchendienst–Plan- Team A", "Küchendienst/Besprechung"):
             with self.subTest(titel=titel):
                 self.assertIsNone(dienste.titel_zerlegen(titel))
 
@@ -307,6 +312,12 @@ class NurKuechendienste(unittest.TestCase):
         DTSTART;VALUE=DATE:20261202
         DTEND;VALUE=DATE:20261203
         SUMMARY:Küchendienstplan GEHEIM-Abteilung- GEHEIM-Person
+        """,
+        """
+        UID:GEHEIM-uid-9
+        DTSTART;VALUE=DATE:20261202
+        DTEND;VALUE=DATE:20261203
+        SUMMARY:Küchendienst-Besprechung GEHEIM-Projekt
         """,
         # ohne Titel
         """

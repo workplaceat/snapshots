@@ -73,11 +73,16 @@ def tropfen(groesse: int) -> str:
     return _TROPFEN.format(g=groesse)
 
 
-def seite(titel: str, stand: Optional[datetime], inhalt: str, css: str = "") -> str:
+def seite(titel: str, stand: Optional[datetime], inhalt: str, css: str = "",
+          vorhersage_von: Optional[datetime] = None) -> str:
     """
     Vollständiges HTML-Dokument mit Kopf (Ort, Datum, Stand) und Quellenangabe.
     stand=None: Platzhalterseite ohne Datum.
+    vorhersage_von: nur bei einer Vorhersage aus der Ablage; ihr Alter steht dann vor der Quellenangabe.
     """
+    fuss = QUELLE
+    if vorhersage_von is not None:
+        fuss = f"Vorhersage vom {fmt.datum_kurz(vorhersage_von.date())}, {fmt.uhrzeit(vorhersage_von)} Uhr · {QUELLE}"
     zeit = ""
     if stand is not None:
         zeit = (
@@ -96,7 +101,7 @@ def seite(titel: str, stand: Optional[datetime], inhalt: str, css: str = "") -> 
         f'<div class="ort">Wien<span class="titel">{html.escape(titel)}</span></div>'
         f"{zeit}</header>\n"
         f"<main>{inhalt}</main>\n"
-        f'<footer class="fuss">{html.escape(QUELLE)}</footer>\n'
+        f'<footer class="fuss">{html.escape(fuss)}</footer>\n'
         "</body>\n</html>\n"
     )
 

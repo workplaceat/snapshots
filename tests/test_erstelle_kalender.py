@@ -583,6 +583,13 @@ class Regression(KalenderTestBasis):
             DTEND;VALUE=DATE:20261205
             SUMMARY:Küchendienstplan
             """,
+            # Mit Bindestrich angehängt ist es ein anderes Wort
+            """
+            UID:g@test
+            DTSTART;VALUE=DATE:20261204
+            DTEND;VALUE=DATE:20261205
+            SUMMARY:Küchendienst-Besprechung
+            """,
         ))
         self.assertWoche(tage, {"Montag": [("08:00", "KÜCHENDIENST Team A")]})
 
