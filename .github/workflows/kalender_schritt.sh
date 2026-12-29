@@ -3,11 +3,14 @@
 # (ICS-Quelle).
 #
 # Aufruf (aus dem Wurzelverzeichnis des Repos): bash .github/workflows/kalender_schritt.sh
-# Umgebung: ICS_URL (geheime ICS-Adresse, nur für erstelle_kalender.py), BASE_URL (veröffentlichte Seiten)
+# Umgebung: ICS_URL (geheime ICS-Adresse, nur für erstelle_kalender.py), BASE_URL (veröffentlichte Seiten),
+#           KALENDER_NEU („true“: Kalender auf jeden Fall abrufen)
 #
-# 1. Kalender abrufen, den Plan ablegen und die Seite daraus erstellen (erstelle_kalender.py).
-# 2. Sonst aus dem zuletzt veröffentlichten Plan, den jeder gute Lauf als kuechendienst/plan.json mitgibt
-#    (kalender/plan.py). Er bleibt auch dann im Deploy, wenn er nicht bis zu dieser Woche reicht.
+# 0. Den zuletzt veröffentlichten Plan holen (kuechendienst/plan.json, siehe kalender/plan.py). Er bleibt auch dann im
+#    Deploy, wenn er nicht bis zu dieser Woche reicht.
+# 1. Zweimal täglich (kalender/takt.py) den Kalender abrufen und den Plan erneuern; die Seite entsteht immer aus dem Plan
+#    (erstelle_kalender.py).
+# 2. Scheitert der Abruf, entsteht sie aus dem Plan aus Schritt 0.
 # 3. Sonst den veröffentlichten Stand übernehmen (nur eine echte Küchendienst-Seite mit class="kuechendienst").
 #    Die Zeile „Zuletzt aktualisiert“ zeigt dann weiter den Zeitpunkt des letzten Erfolgs.
 #    Es zählt nur eine vollständig angekommene Antwort: Bricht die Übertragung ab, nennt curl trotzdem den
@@ -39,20 +42,22 @@ skript() {
   return "${code}"
 }
 
-seite_erstellen() {
-  skript
-}
-
-# Rückgabe 1: kein Plan veröffentlicht oder abrufbar, oder er reicht nicht bis zu dieser Woche
-aus_plan_erstellen() {
+# Fehlt er oder kommt er nur halb an, ruft das Skript den Kalender ab.
+plan_holen() {
   local code
   mkdir -p public/kuechendienst
   code="$(curl -sL --connect-timeout 10 --max-time 30 --retry 1 --retry-delay 2 --retry-all-errors \
             -w '%{http_code}' "${BASE_URL}/kuechendienst/plan.json" -o "${PLAN}")" || code="abgebrochen"
-  if [ "${code}" != "200" ]; then
-    rm -f "${PLAN}"
-    return 1
-  fi
+  [ "${code}" = "200" ] || rm -f "${PLAN}"
+}
+
+seite_erstellen() {
+  skript
+}
+
+# Rückgabe 1: kein Plan da, oder er reicht nicht bis zu dieser Woche
+aus_plan_erstellen() {
+  [ -f "${PLAN}" ] || return 1
   skript --aus-plan || return 1
   echo "::warning::Küchendienst-Seite: Quelle nicht verfügbar – Seite aus dem abgelegten Plan erstellt."
 }
@@ -77,4 +82,5 @@ abbrechen() {
   exit 1
 }
 
+plan_holen
 seite_erstellen || aus_plan_erstellen || veroeffentlichten_stand_uebernehmen || abbrechen

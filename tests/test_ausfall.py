@@ -87,8 +87,11 @@ class Frische(unittest.TestCase):
         self.assertEqual(set(bereiche.SNAPSHOTS), set(KENNUNGEN))
 
     def test_kuechendienst_aus_dem_plan(self):
-        self.ablegen("kuechendienst/plan.json", {"abgerufen": iso(JETZT - STUNDE / 2)})
-        self.assertEqual(self.ohne(), {"kuechendienst"})
+        # Abgerufen wird zweimal täglich, zuletzt fällig war es um 13 Uhr (12 Uhr UTC): Nur wenn das scheiterte, ist er alt
+        for abgerufen, erwartet in (("12:00:00", set()), ("11:59:59", {"kuechendienst"})):
+            with self.subTest(abgerufen=abgerufen):
+                self.ablegen("kuechendienst/plan.json", {"abgerufen": f"2026-12-29T{abgerufen}+00:00"})
+                self.assertEqual(self.ohne(), erwartet)
 
     def test_feed_steht_still(self):
         self.ablegen("stoerungen/geplant.json", {"stand": iso(JETZT - 2 * STUNDE)})

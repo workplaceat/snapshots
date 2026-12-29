@@ -27,7 +27,7 @@ import tempfile
 import textwrap
 import threading
 import unittest
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -44,7 +44,7 @@ def schritt_aus_workflow() -> tuple[list[str], dict[str, str]]:
     ende = next(i for i in range(start + 1, len(zeilen)) if zeilen[i].strip().startswith("- name:"))
     block = [z.strip() for z in zeilen[start:ende]]
     run = next(z for z in block if z.startswith("run: "))
-    env = dict(z.split(": ", 1) for z in block if z.startswith("ICS_URL:"))
+    env = dict(z.split(": ", 1) for z in block if z.startswith(("ICS_URL:", "KALENDER_NEU:")))
     return run[len("run: "):].split(), env
 
 
@@ -108,15 +108,16 @@ class KalenderSchrittTest(unittest.TestCase):
         pfad.parent.mkdir(parents=True, exist_ok=True)
         pfad.write_text(inhalt, encoding="utf-8")
 
-    def ausfuehren(self, ics_url: str | None = None, zurueckgehalten: int = 0) -> subprocess.CompletedProcess:
+    def ausfuehren(self, ics_url: str | None = None, zurueckgehalten: int = 0, neu: str = "") -> subprocess.CompletedProcess:
         """
-        Führt den Schritt aus. Ohne ics_url kann das Skript die Seite nicht neu erstellen.
+        Führt den Schritt aus. Ohne ics_url kann das Skript den Kalender nicht abrufen. neu: Schalter „kalender_neu“ (leer,
+        wenn GitHub den Lauf nach Zeitplan startet).
         zurueckgehalten: so viele Zeilen darf die Sperre vor dem Log zurückhalten (0: Jede ist eine feste Meldung).
         """
         befehl, _ = schritt_aus_workflow()
         env = {k: v for k, v in os.environ.items() if k != "ICS_URL"}
         # no_proxy: Der lokale Server ist auch hinter einem Proxy direkt zu erreichen
-        env.update(BASE_URL=self.base, PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}",
+        env.update(BASE_URL=self.base, KALENDER_NEU=neu, PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}",
                    no_proxy="127.0.0.1", NO_PROXY="127.0.0.1")
         if ics_url is not None:
             env["ICS_URL"] = ics_url
@@ -149,7 +150,10 @@ class KalenderSchrittTest(unittest.TestCase):
     def test_aufruf_im_workflow(self):
         befehl, env = schritt_aus_workflow()
         self.assertEqual(befehl, ["bash", ".github/workflows/kalender_schritt.sh"])
-        self.assertEqual(env, {"ICS_URL": "${{ secrets.ICS_CALENDAR_URL }}"})
+        self.assertEqual(env, {"ICS_URL": "${{ secrets.ICS_CALENDAR_URL }}", "KALENDER_NEU": "${{ inputs.kalender_neu }}"})
+        # Den Schalter gibt es beim Start von Hand; der externe Auslöser schickt ihn nicht mit, dann gilt „false“
+        self.assertRegex(WORKFLOW.read_text(encoding="utf-8"),
+                         r"\n    inputs:\n      kalender_neu:\n        description: .+\n        type: boolean\n        default: false\n")
 
     def test_veroeffentlichter_stand_wird_uebernommen(self):
         self.veroeffentlichen(GUELTIG)
@@ -201,7 +205,7 @@ class KalenderSchrittTest(unittest.TestCase):
                 self.assertEqual(self.dateien(), [])
 
     def test_erfolg_braucht_keinen_ersatz(self):
-        # Gegenprobe: Lässt sich die Seite erstellen, wird nichts abgerufen
+        # Gegenprobe: Lässt sich die Seite erstellen, wird die veröffentlichte nicht abgerufen
         self.skript_ersetzen("""
             import os
             os.makedirs('public/kuechendienst', exist_ok=True)
@@ -212,18 +216,18 @@ class KalenderSchrittTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.seite().read_text(encoding="utf-8"), "neu")
         self.assertNotIn("::warning::", r.stdout)
-        self.assertEqual(_Handler.abrufe, [])
+        self.assertEqual(set(_Handler.abrufe), {"/base/kuechendienst/plan.json"})
 
     # ---- der Plan der nächsten Wochen (kuechendienst/plan.json) ----
 
-    def plan_veroeffentlichen(self, wochen_alt: int) -> str:
-        """Ein Plan, der vor wochen_alt Wochen entstand: jede Woche ein anderes Team."""
+    def plan_veroeffentlichen(self, wochen_alt: int, abgerufen: str = "") -> str:
+        """Ein Plan, der vor wochen_alt Wochen entstand (oder zur Zeit abgerufen): jede Woche ein anderes Team."""
         montag = date.today() - timedelta(days=date.today().weekday(), weeks=wochen_alt)
         # Mehr Wochen als nötig, damit der Test auch um Mitternacht von Sonntag auf Montag stimmt
         wochen = {(montag + timedelta(weeks=w)).isoformat(): [
             {"kueche": "Falco", "wer": f"Team {w}", "tage": [(montag + timedelta(weeks=w, days=t)).isoformat() for t in range(5)]}
         ] for w in range(6)}
-        inhalt = json.dumps({"abgerufen": f"{montag}T08:15:00+01:00", "wochen": wochen})
+        inhalt = json.dumps({"abgerufen": abgerufen or f"{montag}T08:15:00+01:00", "wochen": wochen})
         pfad = self.web / "base" / "kuechendienst" / "plan.json"
         pfad.parent.mkdir(parents=True, exist_ok=True)
         pfad.write_text(inhalt, encoding="utf-8")
@@ -243,6 +247,35 @@ class KalenderSchrittTest(unittest.TestCase):
         self.assertRegex(self.seite().read_text(encoding="utf-8"), "Team [12]<")
         # Der Plan geht unverändert wieder in den Deploy, sonst fehlte er beim nächsten Lauf
         self.assertEqual(self.plan().read_text(encoding="utf-8"), inhalt)
+
+    def kalender_abrufe(self) -> int:
+        return sum("GEHEIM" in pfad for pfad in _Handler.abrufe)
+
+    def test_zwischen_den_abrufen_genuegt_der_plan(self):
+        # Zweimal täglich reicht (Nutzer, 29.12.2026). Eine Stunde voraus, damit der Test zu jeder Uhrzeit stimmt
+        gerade = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat(timespec="seconds")
+        inhalt = self.plan_veroeffentlichen(wochen_alt=0, abgerufen=gerade)
+        adresse = self.ics_quelle("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//snapshots//test//DE\r\nEND:VCALENDAR\r\n")
+        r = self.ausfuehren(ics_url=adresse, neu="false")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.kalender_abrufe(), 0)
+        self.assertRegex(r.stdout, r"\AKalender zuletzt am [\d., :]+ Uhr abgerufen, neuer Abruf noch nicht fällig\.\nFertig! .+\n\Z")
+        self.assertRegex(self.seite().read_text(encoding="utf-8"), "Team [01]<")
+        self.assertEqual(self.plan().read_text(encoding="utf-8"), inhalt)
+        # Wer den Lauf mit dem Schalter startet, bekommt den Kalender sofort
+        r = self.ausfuehren(ics_url=adresse, neu="true")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.kalender_abrufe(), 1)
+        self.assertIn("kein Küchendienst eingetragen", self.seite().read_text(encoding="utf-8"))
+        self.assertNotEqual(self.plan().read_text(encoding="utf-8"), inhalt)
+
+    def test_alter_plan_wird_erneuert(self):
+        inhalt = self.plan_veroeffentlichen(wochen_alt=1)
+        r = self.ausfuehren(ics_url=self.ics_quelle(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//snapshots//test//DE\r\nEND:VCALENDAR\r\n"))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.kalender_abrufe(), 1)
+        self.assertNotEqual(self.plan().read_text(encoding="utf-8"), inhalt)
 
     def test_zu_alter_plan_aendert_nichts(self):
         self.veroeffentlichen(GUELTIG)

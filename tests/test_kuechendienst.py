@@ -20,7 +20,7 @@ import re
 import sys
 import tempfile
 import unittest
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -31,6 +31,7 @@ from test_erstelle_kalender import JETZT, _Antwort, ics, kalender  # noqa: E402
 import kalender.dienste as dienste  # noqa: E402 – über den Einstieg auffindbar
 import kalender.dienstseite as dienstseite  # noqa: E402
 import kalender.plan as plan  # noqa: E402
+import kalender.takt as takt  # noqa: E402
 
 MONTAG = date(2026, 11, 30)
 PLAN = "public/kuechendienst/plan.json"
@@ -455,6 +456,50 @@ class AusPlan(unittest.TestCase):
         }.items():
             with self.subTest(plan=name), self.assertRaises(plan.PlanFehler):
                 self.aus_plan(JETZT, inhalt)
+
+
+class Takt(unittest.TestCase):
+    """Der Kalender wird nur zweimal täglich abgerufen (Nutzer, 29.12.2026), dazwischen gilt der abgelegte Plan."""
+
+    def test_faellig_ist_der_erste_lauf_ab_7_und_ab_13_uhr(self):
+        def zeit(text):
+            return datetime.fromisoformat(f"2026-{text}").replace(tzinfo=takt.WIEN)
+        for abgerufen, jetzt, erwartet in (
+            ("12-02 07:15", "12-02 07:45", False), ("12-02 07:15", "12-02 12:59", False), ("12-02 07:15", "12-02 13:00", True),
+            ("12-02 13:15", "12-02 18:45", False), ("12-02 13:15", "12-03 06:59", False), ("12-02 13:15", "12-03 07:00", True),
+            ("12-01 13:15", "12-02 13:15", True), ("11-02 13:15", "12-02 03:00", True),
+            # Zeitumstellung: Es zählt die Wiener Uhr
+            ("10-24 13:15", "10-25 06:59", False), ("10-24 13:15", "10-25 07:00", True),
+        ):
+            with self.subTest(abgerufen=abgerufen, jetzt=jetzt):
+                self.assertEqual(takt.abruf_faellig(zeit(abgerufen), zeit(jetzt)), erwartet)
+                self.assertEqual(takt.abruf_faellig(*(zeit(t).astimezone(timezone.utc) for t in (abgerufen, jetzt))), erwartet)
+
+    def test_ein_werktag_mit_zwei_abrufen(self):
+        # Die Läufe des externen Auslösers, von Montag bis Dienstag; jeder findet den Plan des vorigen vor
+        laeufe = [datetime(2026, monat, tag, stunde, minute, tzinfo=takt.WIEN)
+                  for monat, tag in ((11, 30), (12, 1)) for stunde in range(7, 19) for minute in (15, 45)]
+        content = ics(GANZE_WOCHE.format(n=1, titel="Küchendienst Küche Nord- Team A"))
+        get = mock.Mock(return_value=_Antwort(content))
+        abgerufen = []
+        with tempfile.TemporaryDirectory() as tmp:
+            alt = os.getcwd()
+            os.chdir(tmp)
+            try:
+                with mock.patch.dict(os.environ, {"ICS_URL": "https://example.invalid/kalender.ics"}), \
+                     mock.patch.object(kalender.requests, "get", get), mock.patch("sys.stdout"):
+                    for jetzt in laeufe:
+                        vorher = get.call_count
+                        kalender.erstelle_dienstseite(jetzt=jetzt)
+                        if get.call_count > vorher:
+                            abgerufen.append(f"{jetzt:%d.%m. %H:%M}")
+                        seite = Path(kalender.OUTPUT_HTML_FILE).read_text(encoding="utf-8")
+                        self.assertEqual(karten(seite), [("Küche Nord", "Team A", "")])
+                        # Die Zeile zeigt weiter, wann der Workflow zuletzt lief
+                        self.assertIn(f"Zuletzt aktualisiert am {jetzt:%d.%m.%Y} um {jetzt:%H:%M} Uhr", seite)
+            finally:
+                os.chdir(alt)
+        self.assertEqual(abgerufen, ["30.11. 07:15", "30.11. 13:15", "01.12. 07:15", "01.12. 13:15"])
 
 
 class Ueberschrift(unittest.TestCase):

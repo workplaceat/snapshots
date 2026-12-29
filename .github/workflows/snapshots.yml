@@ -6,6 +6,11 @@ on:
     # zu diesen Spitzenzeiten häufig. Mehr Zeitpunkte = mehr Läufe, die tatsächlich starten.
     - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
+    inputs:
+      kalender_neu:
+        description: 'Küchendienst sofort neu aus dem Kalender abrufen (sonst zweimal täglich)'
+        type: boolean
+        default: false
 
 # Nur Lesen; die Rechte für den Deploy bekommt allein der Job build-and-publish.
 permissions:
@@ -157,10 +162,12 @@ jobs:
           fi
 
       - name: 5. Küchendienst-Seite erstellen
-        # Aus dem Kalender (ICS-Quelle), veröffentlicht werden daraus nur die Küchendienste. Neu erstellen, sonst
-        # aus dem Plan der nächsten Wochen, sonst veröffentlichten Stand übernehmen, sonst Abbruch (siehe kalender_schritt.sh)
+        # Aus dem Kalender (ICS-Quelle), veröffentlicht werden daraus nur die Küchendienste. Abgerufen wird er zweimal
+        # täglich, dazwischen und bei einem Ausfall gilt der abgelegte Plan; sonst veröffentlichten Stand übernehmen,
+        # sonst Abbruch (siehe kalender_schritt.sh)
         env:
           ICS_URL: ${{ secrets.ICS_CALENDAR_URL }}
+          KALENDER_NEU: ${{ inputs.kalender_neu }}
         run: bash .github/workflows/kalender_schritt.sh
 
       - name: 5b. Wetterseiten erstellen

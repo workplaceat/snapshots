@@ -44,7 +44,7 @@ statt `gap`, kein `min()`/`clamp()`, kein `aspect-ratio`; Grid ohne Not meiden.
   `index.html`): selbst gerendertes Bild, sonst bleibt das veröffentlichte Bild
 - `.github/workflows/erstelle_kalender.py` – Einstieg ICS → HTML (`public/kuechendienst/index.html`); die Arbeit
   steckt im Paket `.github/workflows/kalender/` (`filter`, `zeit`, `quelle`, `sammler`, `dienste`, `plan`,
-  `dienstseite`, `ablauf`). „Kalender“ meint in diesen Namen die ICS-Quelle; eine Kalenderseite gibt es nicht mehr. Daneben
+  `takt`, `dienstseite`, `ablauf`). „Kalender“ meint in diesen Namen die ICS-Quelle; eine Kalenderseite gibt es nicht mehr. Daneben
   `kalender/meldungen.txt`: die festen Meldungen, die davon ins öffentliche Log dürfen (siehe „Sperre vor dem Log“)
 - `.github/workflows/melde_ausfaelle.py` – Einstieg für die Meldung von Ausfällen als GitHub-Issue, Paket `ausfall/` daneben
 - `.github/workflows/repo-keepalive.yml` – wöchentlich; leerer Commit, wenn `main` ≥ 45 Tage still ist
@@ -185,7 +185,7 @@ Schrittnummern in `tests/test_workflow.py` anpassen; die Tests prüfen dann jede
   `quelle.lade_ics()` → `quelle.parse_ics()` → `sammler.WochenSammler(...).sammeln()` →
   `dienste.kuechendienste()` → `plan.packen()` (Ablage), dann `plan.auspacken()` → `dienstseite.render_dienstseite()`,
   zusammengesetzt in `ablauf.py`.
-  Abhängigkeiten nur `ablauf` → `quelle`/`sammler`/`plan`/`dienstseite` → `dienste`/`filter`/`zeit` (Test `Aufbau` in
+  Abhängigkeiten nur `ablauf` → `quelle`/`sammler`/`plan`/`takt`/`dienstseite` → `dienste`/`filter`/`zeit` (Test `Aufbau` in
   `tests/test_erstelle_kalender.py`). Der Sammler liefert die Titel als Klartext, für HTML maskiert erst
   `dienstseite`.
 - Fehlerverhalten: Küchendienst-Seite nicht erstellbar → aus dem Plan, sonst veröffentlichten Stand übernehmen (nur mit dem
@@ -529,6 +529,13 @@ dem Riverty-Styleguide. Zuerst war sie eine Alternative zum Kalender, seit 22.12
   aktualisiert“ nennt dann die Zeit des letzten guten Abrufs. In der Datei stehen nur Küche, Wer und Tage, aus demselben
   Filter wie die Seite (Test `test_nur_der_kuechendienst_wird_veroeffentlicht`); damit sind auch die Dienste des nächsten
   Jahres öffentlich abrufbar, soweit sie im Kalender stehen.
+- **Abruf nur zweimal täglich** (`takt.py`, Nutzer, 29.12.2026: „Es genügt, wenn das täglich zweimal gemacht wird“): Der
+  erste Lauf ab 7 und der erste ab 13 Uhr rufen den Kalender ab (`ABRUF_AB`; an Werktagen 7:15 und 13:15), alle anderen
+  erstellen die Seite aus dem veröffentlichten Plan. Scheitert ein Abruf, versucht es jeder Lauf wieder, bis er gelingt.
+  „Zuletzt aktualisiert“ nennt trotzdem jeden Lauf, damit die Zeile als Kontrolle taugt, nur bei einem Ausfall die Zeit
+  des letzten Abrufs. Muss eine Änderung sofort auf die Seite (auch nach einer Änderung an `filter.py` oder `dienste.py`,
+  oder wenn ein Eintrag weg muss): Lauf von Hand starten und `kalender_neu` ankreuzen. Den Plan liefert GitHub Pages bis zu
+  zehn Minuten alt aus; ein Lauf, der so kurz danach startet, könnte noch den vorigen übernehmen.
 - Fehlerverhalten (`kalender_schritt.sh`): Lässt sich die Seite auch aus dem Plan nicht erstellen, wird der
   veröffentlichte Stand übernommen (Merkmal `class="kuechendienst"`); beim echten Erstlauf (404) ein Platzhalter
   (`erstelle_kalender.py --platzhalter`), sonst Abbruch des Laufs.
@@ -762,7 +769,7 @@ Workflow ein Issue an und weist es Michael zu (`ZUSTAENDIG` am Schritt M2); GitH
   (`bereiche.py`): Wetter 3 Stunden (vom Nutzer bestätigt), gezählt erst, wenn auch DWD und MET Norway nichts liefern;
   Störungen und Snapshots ebenfalls 3 Stunden, Küchendienst 24 Stunden (der Plan reicht ein Jahr voraus). Die 3 Läufe
   verhindern, dass die seltenen Läufe nachts und am Wochenende allein eine Meldung auslösen. Der Feed der Störungen gilt ab
-  90 Minuten Alter als nicht frisch. Ein einziger guter Lauf beendet den Ausfall.
+  90 Minuten Alter als nicht frisch, der Küchendienst, wenn ein fälliger Abruf scheiterte (`kalender/takt.py`). Ein einziger guter Lauf beendet den Ausfall.
 - **Eine Meldung je Ausfall:** höchstens ein offenes Issue je Bereich (alle vier Snapshots teilen sich eines). Es schließt
   sich, sobald alle Seiten des Bereichs wieder frisch sind. Von Hand geschlossen kommt zum selben Ausfall kein neues.
 - **Bricht der Lauf ab** oder scheitert der Deploy, meldet das ein eigenes Issue nach denselben Regeln, gezählt an den
