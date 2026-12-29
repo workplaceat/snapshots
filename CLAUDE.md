@@ -29,10 +29,10 @@ statt `gap`, kein `min()`/`clamp()`, kein `aspect-ratio`; Grid ohne Not meiden.
 
 ## Dateien
 
-- `.github/workflows/snapshots.yml` – baut alles und deployt auf Pages. Zwei Jobs: `rendern` (Snapshots in
+- `.github/workflows/snapshots.yml` – baut alles und deployt auf Pages. Drei Jobs: `rendern` (Snapshots in
   Chrome, Schritt R4, gibt nur die PNGs als Artefakt weiter) und `build-and-publish` (Küchendienst Schritt 5,
   Wetter 5b, Störungen 5c, sichert in 5d das Wetter-Archiv, übernimmt die Bilder in Schritt 6, ruft je Seite
-  `safe_fetch.sh` auf (Schritte 7–10), Deploy).
+  `safe_fetch.sh` auf (Schritte 7–10), hält in 11b Ausfälle fest, Deploy); danach `melden` (siehe „Ausfälle melden“).
 - `.github/workflows/kalender_schritt.sh`, `wetter_schritt.sh`, `stoerungen_schritt.sh` – Schritte 5, 5b und 5c samt
   Ersatz (veröffentlichten Stand übernehmen oder Lauf abbrechen); eine Funktion je Schritt, die Reihenfolge steht am
   Dateiende
@@ -46,6 +46,7 @@ statt `gap`, kein `min()`/`clamp()`, kein `aspect-ratio`; Grid ohne Not meiden.
   steckt im Paket `.github/workflows/kalender/` (`filter`, `zeit`, `quelle`, `sammler`, `dienste`, `plan`,
   `dienstseite`, `ablauf`). „Kalender“ meint in diesen Namen die ICS-Quelle; eine Kalenderseite gibt es nicht mehr. Daneben
   `kalender/meldungen.txt`: die festen Meldungen, die davon ins öffentliche Log dürfen (siehe „Sperre vor dem Log“)
+- `.github/workflows/melde_ausfaelle.py` – Einstieg für die Meldung von Ausfällen als GitHub-Issue, Paket `ausfall/` daneben
 - `.github/workflows/repo-keepalive.yml` – wöchentlich; leerer Commit, wenn `main` ≥ 45 Tage still ist
   (GitHub deaktiviert geplante Workflows nach 60 Tagen ohne Aktivität)
 - `.github/workflows/tests.yml` – führt die Regressionstests bei jedem PR und Push auf `main` aus; scheitert
@@ -65,6 +66,7 @@ statt `gap`, kein `min()`/`clamp()`, kein `aspect-ratio`; Grid ohne Not meiden.
   den Aufbau (welches Modul welches verwenden darf)
 - `tests/test_workflow.py` – Tests für die Workflow-Schritte (Installation, Render-Schritt, Aufrufe von
   `safe_fetch.sh`, Verteilung der Secrets), die Trennung der Jobs (Rechte, Artefakt) und den Testlauf in `tests.yml`
+- `tests/test_ausfall.py` – Meldung von Ausfällen (lokaler Server spielt GitHub Pages und die GitHub-Schnittstelle)
 - `tests/hilfen.py`, `tests/quellseite.py` – Hilfen für die Tests: Pfade, PNG-Werkzeuge und Aufruf des Skripts;
   die nachgebaute Quellseite mit ihren Szenarien
 - `requirements.txt` – feste Python-Paketversionen (von beiden Workflows installiert)
@@ -243,7 +245,7 @@ curl wegen des zweiten Versuchs zweimal im Log. Ebenso zählt für den veröffen
 (`wetter_schritt.sh`) und der Küchendienst-Seite (`kalender_schritt.sh`) nur eine Antwort, die curl als vollständig
 meldet; bricht die Übertragung ab, folgen dort ebenfalls weitere Versuche (`--retry-all-errors`).
 
-**Warum zwei Jobs** (Audit 03.12.2026): Chrome läuft ohne Sandbox und führt den Code der Quellseiten aus. Im
+**Warum das Rendern einen eigenen Job hat** (Audit 03.12.2026): Chrome läuft ohne Sandbox und führt den Code der Quellseiten aus. Im
 Job `rendern` gibt es deshalb keine Deploy-Rechte (`pages`, `id-token` hat nur `build-and-publish`), kein
 anderes Secret und nichts, was später veröffentlicht würde. Bräche ein Prozess aus Chrome aus, könnte er
 die vier Adressen lesen, ins Log dieses Jobs schreiben (siehe „Bekannte Grenzen“) und die PNGs des Artefakts
@@ -463,9 +465,8 @@ done < laeufe.txt | sort | uniq -c
   (`test_kopfzeilen_allein_machen_eine_antwort_nicht_zum_fehlschlag`). Wer das Foto prüfen will, prüft den
   Inhalt und macht vorher einen Probelauf mit den echten Seiten.
 - Ein Foto, das die Seite erst mehr als etwa 1,5 s nach dem fertigen Text anfordert, würde verpasst.
-- Fehlschläge erscheinen nur als Warnung am Lauf; niemand wird benachrichtigt. Scheitert das eigene Rendern
-  dauerhaft, bleibt auf dem TV unbemerkt das zuletzt veröffentlichte Bild stehen (es gibt keinen Ersatzweg
-  mehr). Auffallen kann das nur an den Warnungen der Läufe oder an einem veralteten Beitrag auf dem TV.
+- Ein einzelner Fehlschlag erscheint nur als Warnung am Lauf. Scheitert das Rendern einer Seite drei Stunden lang, kommt
+  ein Issue (siehe „Ausfälle melden“); bis dahin steht auf dem TV das zuletzt veröffentlichte Bild.
 - Chrome auf dem Runner wird von GitHub laufend aktualisiert, Playwright ist fest (`requirements.txt`). Startet
   Chrome nicht mehr oder häufen sich `fehler_…`, zuerst Playwright von Hand anheben und Tests laufen lassen.
   Playwright bestimmt die Start-Schalter von Chrome und damit das Bild mit: Nach dem Anheben einen Probelauf wie
@@ -477,7 +478,7 @@ done < laeufe.txt | sort | uniq -c
   Benachrichtigungen für Actions eingeschaltet sind).
 - Chrome läuft ohne seine eigene Sandbox (Standard von Playwright). Deshalb erbt der Browser weder die Adressen
   noch Zugangsdaten des Laufs (siehe Geheimhaltung), und er läuft in einem eigenen Job ohne Deploy-Rechte
-  (siehe „Warum zwei Jobs“). Das Bereinigen der Umgebung und das Abschotten des Logs schützen vor
+  (siehe „Warum das Rendern einen eigenen Job hat“). Das Bereinigen der Umgebung und das Abschotten des Logs schützen vor
   versehentlichen Ausgaben, nicht vor einem übernommenen Browser: Ein Prozess desselben Benutzers kann unter
   `/proc` die Start-Umgebung des Skripts und des Schritts lesen (also die vier Adressen) und über die offenen
   Kanäle des Skripts ins Log des Jobs schreiben. Vor mehr schützt die Trennung der Jobs, nicht das Skript.
@@ -740,6 +741,31 @@ Linkliste `public/stoerungen/index.html`; Workflow-Schritt **5c** (ohne Secrets)
   GitHub Pages gesperrt (Proxy), die Adresse im Repo des Feeds aber erreichbar. Mit `--datei feed.xml` aus einer Datei.
 - Tests: `tests/test_stoerungen.py`, `tests/test_stoerungen_workflow.py` (Schritt 5c gegen lokalen Server, der auch den
   Feed spielt).
+
+## Ausfälle melden (seit Dezember 2026)
+
+Anlass: Am 28./29.12.2026 fiel die GeoSphere stundenlang aus, die Läufe blieben grün, und niemand merkte es. Seitdem legt der
+Workflow ein Issue an und weist es Michael zu (`ZUSTAENDIG` am Schritt M2); GitHub schickt ihm dann eine Mail (seine Wahl,
+29.12.2026: „das klingt gut“).
+
+- **Gemeldet wird**, wenn eine Seite über mindestens 3 Läufe in Folge und so lange keine frischen Daten bekam
+  (`bereiche.py`): Wetter 3 Stunden (vom Nutzer bestätigt), gezählt erst, wenn auch DWD und MET Norway nichts liefern;
+  Störungen und Snapshots ebenfalls 3 Stunden, Küchendienst 24 Stunden (der Plan reicht vier Wochen voraus). Die 3 Läufe
+  verhindern, dass die seltenen Läufe nachts und am Wochenende allein eine Meldung auslösen. Der Feed der Störungen gilt ab
+  90 Minuten Alter als nicht frisch. Ein einziger guter Lauf beendet den Ausfall.
+- **Eine Meldung je Ausfall:** höchstens ein offenes Issue je Bereich (alle vier Snapshots teilen sich eines). Es schließt
+  sich, sobald alle Seiten des Bereichs wieder frisch sind. Von Hand geschlossen kommt zum selben Ausfall kein neues.
+- **Bricht der Lauf ab** oder scheitert der Deploy, meldet das ein eigenes Issue nach denselben Regeln, gezählt an den
+  früheren Läufen auf GitHub. Startet der Workflow gar nicht, meldet niemand etwas.
+- **Weg:** Schritt 11b (`melde_ausfaelle.py pruefen`) liest an den Ablagen ab, wann eine Quelle zuletzt antwortete
+  (`frische.py`), und zählt in `public/ausfaelle.json` weiter; die Datei muss in jedem Deploy dabei sein, sonst beginnt die
+  Zählung neu. Der Job `melden` schreibt die Issues; nur er hat `issues: write`, ohne Deploy-Rechte und ohne Secrets.
+  Scheitert er, wird der Lauf rot, obwohl alles online ist: Eine still ausfallende Überwachung wäre keine.
+- Issues sind öffentlich: nur Seite und Zeiten, nie Quelladressen, Fehlertexte oder Termine. Es zählen nur Issues von
+  `github-actions[bot]`, denn in einem öffentlichen Repo kann jeder eines eröffnen.
+- Neue Snapshot-Seite: auch in `SNAPSHOTS` in `ausfall/bereiche.py` eintragen (Test). Neuer Wetterdienst, der eine Vorhersage
+  ersetzt: auch in `VORHERSAGEN` in `ausfall/frische.py` (Test).
+- Am 29.12.2026 auf GitHub erprobt (Issue 55: angelegt, zugewiesen, geschlossen).
 
 ## Testen
 
