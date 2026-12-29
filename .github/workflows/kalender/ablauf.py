@@ -97,15 +97,15 @@ def _plan_aus_quelle(now_local: datetime, woche_start: datetime) -> str:
     return packen(plan, now_local)
 
 
-def _anzeigen(plan: str, montag: date, stand: datetime | None = None) -> datetime:
+def _anzeigen(plan: str, montag: date) -> datetime:
     """
-    Ablage → Anzeige: schreibt die Seite der Woche ab montag aus dem Inhalt der Plan-Datei. stand: die Zeit für „Zuletzt
-    aktualisiert“, ohne Angabe die des letzten Abrufs; sie wird auch zurückgegeben.
+    Ablage → Anzeige: schreibt die Seite der Woche ab montag aus dem Inhalt der Plan-Datei. „Zuletzt aktualisiert“ nennt
+    immer die Zeit des letzten Abrufs, nicht die des Laufs (Nutzer, 29.12.2026); sie wird auch zurückgegeben.
     """
     dienste, abgerufen = auspacken(plan, montag)
-    stand = stand or abgerufen.astimezone(WIEN)
-    _schreiben(OUTPUT_HTML_FILE, render_dienstseite(dienste, montag, stand))
-    return stand
+    abgerufen = abgerufen.astimezone(WIEN)
+    _schreiben(OUTPUT_HTML_FILE, render_dienstseite(dienste, montag, abgerufen))
+    return abgerufen
 
 
 def erstelle_dienstseite(jetzt: datetime | None = None) -> None:
@@ -113,8 +113,7 @@ def erstelle_dienstseite(jetzt: datetime | None = None) -> None:
     now_local, woche_start = _woche(jetzt)
     montag = woche_start.date()
     plan = _gueltiger_plan(now_local, montag) or _plan_aus_quelle(now_local, woche_start)
-    # „Zuletzt aktualisiert“ zeigt, wann der Workflow zuletzt lief, solange mit der Quelle alles in Ordnung ist
-    _anzeigen(plan, montag, now_local)
+    _anzeigen(plan, montag)
     _schreiben(PLAN_DATEI, plan)
     print(f"Fertig! Küchendienst-Seite wurde in '{OUTPUT_HTML_FILE}' erstellt.")
 
@@ -124,10 +123,7 @@ def _werktage(montag: date) -> list[date]:
 
 
 def seite_aus_plan(jetzt: datetime | None = None) -> None:
-    """
-    Die Quelle ist ausgefallen: die Seite dieser Woche aus dem zuletzt veröffentlichten Plan. „Zuletzt aktualisiert“ nennt
-    dann die Zeit des letzten Abrufs.
-    """
+    """Die Quelle ist ausgefallen: die Seite dieser Woche aus dem zuletzt veröffentlichten Plan."""
     _, woche_start = _woche(jetzt)
     abgerufen = _anzeigen(Path(PLAN_DATEI).read_text(encoding="utf-8"), woche_start.date())
     print(f"Küchendienst-Seite aus dem Plan vom {abgerufen:%d.%m.%Y, %H:%M} Uhr erstellt.")

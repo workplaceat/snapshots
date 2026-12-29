@@ -117,7 +117,7 @@ Schrittnummern in `tests/test_workflow.py` anpassen; die Tests prüfen dann jede
 - **Kein öffentlicher Kalender mehr** (22.12.2026: „Kalender wird nicht mehr gebraucht, da Küchendienst diesen sehr
   gut ersetzt.“). Die Wochenübersicht Mo–Fr (`public/calendar/`) ist samt Code und Logo-Datei entfernt.
 - **Keine Anzeige des Bildalters** auf den Snapshot-Seiten. Die Zeile „Zuletzt aktualisiert am …“ auf der
-  Küchendienst-Seite dient als Kontrolle, wann der Workflow zuletzt lief.
+  Küchendienst-Seite nennt den letzten Abruf des Kalenders (bis 29.12.2026 den letzten Lauf, siehe „Küchendienst-Seite“).
 - **Die Quellseiten („Input-Seiten“) werden über dieses Projekt nicht veröffentlicht.** Ihre Adressen und ihr
   Rechnername stehen im Klartext nur in den Secrets, nie in Dateien des Repos, in Commit-, PR- oder
   Issue-Texten, in Action-Logs, Artefakten oder Lauf-Zusammenfassungen. Öffentlich sind nur die fertigen
@@ -525,17 +525,18 @@ dem Riverty-Styleguide. Zuerst war sie eine Alternative zum Kalender, seit 22.12
 - **Plan für ein Jahr** (`plan.py`, Wunsch des Nutzers, 29.12.2026): Jeder gute Lauf veröffentlicht die Dienste dieser
   und der 52 folgenden Wochen (`WOCHEN`; bis zu einem Jahr, weil der Küchendienst „so vorhersehbar“ ist) als
   `kuechendienst/plan.json`, und die Seite entsteht immer daraus. Ist die ICS-Quelle nicht verwendbar, gilt der zuletzt
-  veröffentlichte Plan (`erstelle_kalender.py --aus-plan`, `::warning::`), auch nach einem Wochenwechsel. „Zuletzt
-  aktualisiert“ nennt dann die Zeit des letzten guten Abrufs. In der Datei stehen nur Küche, Wer und Tage, aus demselben
-  Filter wie die Seite (Test `test_nur_der_kuechendienst_wird_veroeffentlicht`); damit sind auch die Dienste des nächsten
-  Jahres öffentlich abrufbar, soweit sie im Kalender stehen.
+  veröffentlichte Plan (`erstelle_kalender.py --aus-plan`, `::warning::`), auch nach einem Wochenwechsel. In der
+  Datei stehen nur Küche, Wer und Tage, aus demselben Filter wie die Seite (Test
+  `test_nur_der_kuechendienst_wird_veroeffentlicht`); damit sind auch die Dienste des nächsten Jahres öffentlich abrufbar,
+  soweit sie im Kalender stehen.
 - **Abruf nur zweimal täglich** (`takt.py`, Nutzer, 29.12.2026: „Es genügt, wenn das täglich zweimal gemacht wird“): Der
   erste Lauf ab 7 und der erste ab 13 Uhr rufen den Kalender ab (`ABRUF_AB`; an Werktagen 7:15 und 13:15), alle anderen
   erstellen die Seite aus dem veröffentlichten Plan. Scheitert ein Abruf, versucht es jeder Lauf wieder, bis er gelingt.
-  „Zuletzt aktualisiert“ nennt trotzdem jeden Lauf, damit die Zeile als Kontrolle taugt, nur bei einem Ausfall die Zeit
-  des letzten Abrufs. Muss eine Änderung sofort auf die Seite (auch nach einer Änderung an `filter.py` oder `dienste.py`,
-  oder wenn ein Eintrag weg muss): Lauf von Hand starten und `kalender_neu` ankreuzen. Den Plan liefert GitHub Pages bis zu
-  zehn Minuten alt aus; ein Lauf, der so kurz danach startet, könnte noch den vorigen übernehmen.
+  „Zuletzt aktualisiert“ nennt immer die Zeit des letzten guten Abrufs, nicht die des Laufs (Nutzer, 29.12.2026: „die
+  tatsächliche Aktualisierung bevorzugen“): Nachmittags steht dort also 13:15. Muss eine Änderung sofort auf die
+  Seite (auch nach einer Änderung an `filter.py` oder `dienste.py`, oder wenn ein Eintrag weg muss): Lauf von Hand starten
+  und `kalender_neu` ankreuzen. Den Plan liefert GitHub Pages bis zu zehn Minuten alt aus; ein Lauf, der so kurz danach
+  startet, könnte noch den vorigen übernehmen.
 - Fehlerverhalten (`kalender_schritt.sh`): Lässt sich die Seite auch aus dem Plan nicht erstellen, wird der
   veröffentlichte Stand übernommen (Merkmal `class="kuechendienst"`); beim echten Erstlauf (404) ein Platzhalter
   (`erstelle_kalender.py --platzhalter`), sonst Abbruch des Laufs.

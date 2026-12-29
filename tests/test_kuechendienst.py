@@ -495,8 +495,9 @@ class Takt(unittest.TestCase):
                             abgerufen.append(f"{jetzt:%d.%m. %H:%M}")
                         seite = Path(kalender.OUTPUT_HTML_FILE).read_text(encoding="utf-8")
                         self.assertEqual(karten(seite), [("Küche Nord", "Team A", "")])
-                        # Die Zeile zeigt weiter, wann der Workflow zuletzt lief
-                        self.assertIn(f"Zuletzt aktualisiert am {jetzt:%d.%m.%Y} um {jetzt:%H:%M} Uhr", seite)
+                        # Die Zeile nennt den letzten Abruf, nicht den Lauf (Nutzer, 29.12.2026)
+                        stand = jetzt.replace(hour=7 if jetzt.hour < 13 else 13, minute=15)
+                        self.assertIn(f"Zuletzt aktualisiert am {stand:%d.%m.%Y} um {stand:%H:%M} Uhr", seite)
             finally:
                 os.chdir(alt)
         self.assertEqual(abgerufen, ["30.11. 07:15", "30.11. 13:15", "01.12. 07:15", "01.12. 13:15"])
