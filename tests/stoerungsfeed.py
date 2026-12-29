@@ -81,7 +81,7 @@ GEPLANTE: tuple[Eintrag, ...] = (
      "ÖBB", "2026-12-01T00:00:00+01:00", "2026-12-28T00:00:00+01:00", "2026-12-30T23:59:59+01:00"),
 )
 
-# Aktuelles, das nicht in die Ablage darf, zum Teil mit einem Datum statt einer Uhrzeit
+# Aktuelles, das bei einem Ausfall des Feeds wegfällt, zum Teil mit einem Datum statt einer Uhrzeit
 AKTUELLE: tuple[Eintrag, ...] = (
     ("U3: Polizeieinsatz", f"Unterschiedliche Intervalle. [Seit{NBSP}09:32]", "Wiener Linien", *ZEITEN),
     ("5: Rettungseinsatz", f"Fahrtbehinderung. [Seit{NBSP}00:12]", "Wiener Linien",    # vor Mitternacht gemeldet

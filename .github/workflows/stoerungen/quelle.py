@@ -18,18 +18,16 @@ import time
 import xml.etree.ElementTree as ET
 from datetime import datetime
 from email.utils import parsedate_to_datetime
-from zoneinfo import ZoneInfo
 
 import requests
 
-from .meldung import Feed, Meldung, glaetten, meldung
+from .meldung import WIEN, Feed, Meldung, glaetten, meldung
 
 FEED_URL = "https://origamihase.github.io/wien-oepnv/feed.xml"   # die offizielle Adresse
 ADRESSEN = {
     "Repo": "https://raw.githubusercontent.com/Origamihase/wien-oepnv/main/docs/feed.xml",
     "GitHub Pages": FEED_URL,
 }
-WIEN = ZoneInfo("Europe/Vienna")
 
 # Der Feed hat etwa 15 KB. Eine viel größere Antwort ist nicht der Feed.
 MAX_BYTES = 2_000_000

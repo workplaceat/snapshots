@@ -32,7 +32,7 @@ sys.path.insert(0, str(WORKFLOWS))
 
 import requests  # noqa: E402
 
-from stoerungen import ablauf, geplant, herkunft, linien, masse, quelle, seite  # noqa: E402
+from stoerungen import ablage, ablauf, geplant, herkunft, linien, masse, quelle, seite  # noqa: E402
 from stoerungen.meldung import Feed, Meldung, meldung, text_zerlegen, titel_zerlegen  # noqa: E402
 from stoerungsfeed import AKTUELLE, BEISPIELE, GEPLANTE, LANGE, NBSP, OHNE_LINIE, feed_xml, zehn  # noqa: E402
 
@@ -318,8 +318,10 @@ class Geplant(unittest.TestCase):
     def titel(feed: Feed) -> list[str]:
         return [m.titel for m in feed.meldungen]
 
-    def ablage(self, *eintraege) -> str:
-        return geplant.packen(quelle.feed_einlesen(feed_xml(*eintraege)))
+    @staticmethod
+    def nach(eintraege, **spaeter) -> Feed:
+        """Was bei einem Ausfall von diesen Meldungen bleibt, so lange nach dem Stand des Feeds."""
+        return geplant.nur_geplantes(quelle.feed_einlesen(feed_xml(*eintraege)), STAND + timedelta(**spaeter))
 
     def test_erkennen(self):
         for eintraege, erwartet in ((GEPLANTE, True), (AKTUELLE, False)):
@@ -337,45 +339,51 @@ class Geplant(unittest.TestCase):
         # Eine angekündigte Demonstration bleibt bis Mitternacht (oder bis zu ihrem Ende), auch wenn der Feed ein späteres
         # Ende nennt; aus „Seit heute“ wird das Datum, wie im Feed am nächsten Tag
         demo = ("13A: Demonstration", "Umleitung. [Heute]", "Wiener Linien", "2026-12-20T08:00:00+01:00", "2026-12-22T00:00:00+01:00")
-        inhalt = self.ablage((*demo, "2026-12-22T15:00:00+01:00"), ("2: Test", *demo[1:], "2026-12-23T04:00:00+01:00"),
-                             ("71: Umleitung", f"Text. [Seit{NBSP}heute]", *demo[2:], ""))
+        eintraege = ((*demo, "2026-12-22T15:00:00+01:00"), ("2: Test", *demo[1:], "2026-12-23T04:00:00+01:00"),
+                     ("71: Umleitung", f"Text. [Seit{NBSP}heute]", *demo[2:], ""))
         for stunden, erwartet in ((3, ["Demonstration", "Test", "Umleitung"]), (12, ["Test", "Umleitung"]), (13, ["Umleitung"])):
             with self.subTest(stunden=stunden):
-                feed = geplant.auspacken(inhalt, STAND + timedelta(hours=stunden))
+                feed = self.nach(eintraege, hours=stunden)
                 self.assertEqual(self.titel(feed), erwartet)
                 self.assertEqual(feed.meldungen[-1].zeit, f"Seit{NBSP}22.12.")
 
-    def test_aktuelles_kommt_nicht_in_die_datei(self):
-        inhalt = self.ablage(*AKTUELLE, *GEPLANTE)
-        self.assertEqual(inhalt, self.ablage(*GEPLANTE))
-        self.assertEqual(len(json.loads(inhalt)["meldungen"]), len(GEPLANTE))
-
-    def test_hin_und_zurueck(self):
-        # Auf der Seite steht danach genau dasselbe
-        feed = quelle.feed_einlesen(feed_xml(*GEPLANTE))
-        zurueck = geplant.auspacken(geplant.packen(feed), STAND)
-        self.assertEqual(zurueck.stand, feed.stand)
-        for vorher, nachher in zip(feed.meldungen, zurueck.meldungen, strict=True):
-            self.assertEqual(*(seite.meldungsseite(m, 1, 4, STAND) for m in (vorher, nachher)))
+    def test_aktuelles_entfaellt(self):
+        feed = self.nach((*AKTUELLE, *GEPLANTE))
+        self.assertEqual(feed, self.nach(GEPLANTE))
+        self.assertEqual(len(feed.meldungen), len(GEPLANTE))
 
     def test_abgelaufenes_faellt_weg(self):
-        inhalt = self.ablage(*GEPLANTE)
         for tage, erwartet in ((0, ["Testgasse", "Bahnsteigsanierung", "Bauarbeiten", "Wien Nordtest ↔ Wien Südtest"]),
                                (1, ["Testgasse", "Bahnsteigsanierung", "Wien Nordtest ↔ Wien Südtest"]),
                                (9, ["Testgasse", "Bahnsteigsanierung"]), (90, ["Testgasse"])):
             with self.subTest(tage=tage):
-                self.assertEqual(self.titel(geplant.auspacken(inhalt, STAND + timedelta(days=tage))), erwartet)
+                self.assertEqual(self.titel(self.nach(GEPLANTE, days=tage)), erwartet)
+
+
+class Ablage(unittest.TestCase):
+    """Alle Seiten entstehen aus der Ablage: Sie muss den ganzen Feed unverändert wiedergeben."""
+
+    def test_hin_und_zurueck(self):
+        # Auch der Zeitraum: Über die Zeitumstellung hinweg wären zwei Wochen sonst eine Stunde kürzer
+        umstellung = ("2: Test", "Text. [Bis 31.10.2026]", "Wiener Linien", "2026-10-17T12:00:00+02:00",
+                      "2026-10-17T12:00:00+02:00", "2026-10-31T12:00:00+01:00")
+        feed = quelle.feed_einlesen(feed_xml(*BEISPIELE, *OHNE_LINIE, *LANGE, *AKTUELLE, *GEPLANTE, umstellung))
+        zurueck = ablage.auspacken(ablage.packen(feed))
+        self.assertEqual(zurueck, feed)
+        self.assertTrue(geplant.ist_geplant(zurueck.meldungen[-1]))
+        self.assertEqual(geplant.nur_geplantes(zurueck, STAND), geplant.nur_geplantes(feed, STAND))
+        self.assertEqual(ablage.auspacken(ablage.packen(Feed(STAND, ()))), Feed(STAND, ()))
 
     def test_unbrauchbar(self):
-        gut = json.loads(self.ablage(*GEPLANTE))
+        gut = json.loads(ablage.packen(quelle.feed_einlesen(feed_xml(*GEPLANTE))))
         def mit(**anders):
             return json.dumps({**gut, "meldungen": [{**gut["meldungen"][0], **anders}]})
         for name, inhalt in {"leer": "", "HTML": "<html>GEHEIM</html>", "Liste": "[]", "ohne Meldungen": '{"stand": "x"}',
                              "Stand ohne Zone": json.dumps({**gut, "stand": "2026-12-22T11:02:00"}),
                              "Titel fehlt": mit(titel=None), "Linie keine Zeichenkette": mit(linien=[6]),
-                             "Ende unlesbar": mit(ende="GEHEIM")}.items():
-            with self.subTest(name), self.assertRaises(geplant.AblageFehler) as fehler:
-                geplant.auspacken(inhalt, STAND)
+                             "Ende unlesbar": mit(ende="GEHEIM"), "Beginn ohne Zone": mit(beginn="2026-12-22T11:02:00")}.items():
+            with self.subTest(name), self.assertRaises(ablage.AblageFehler) as fehler:
+                ablage.auspacken(inhalt)
             self.assertNotIn("GEHEIM", str(fehler.exception))
 
 
@@ -631,6 +639,17 @@ class Ablauf(unittest.TestCase):
             self.assertIn(f"Meldung Nummer {n} Text {n}. Heute", sichtbar(self.lies(n)))
             self.assertIn(f"Meldung {n} von 10", sichtbar(self.lies(n)))
 
+    def test_die_seiten_entstehen_aus_der_ablage(self):
+        # Auch wenn der Feed da ist: Gezeigt wird, was die Ablage liefert, und mit ihr allein entstünde dasselbe
+        self.assertEqual(self.lauf(feed=feed_xml(*AKTUELLE, *GEPLANTE))[0], 0)
+        vorher = [self.lies(n) for n in range(1, 11)]
+        ablauf.anzeigen((self.ziel / "geplant.json").read_text(encoding="utf-8"), self.ziel)
+        self.assertEqual([self.lies(n) for n in range(1, 11)], vorher)
+        anders = Feed(STAND, (meldung("U1: Aus der Ablage", "[Heute]", "Wiener Linien"),))
+        with mock.patch.object(ablage, "auspacken", return_value=anders):
+            self.lauf(feed=feed_xml(*zehn()))
+        self.assertIn("Aus der Ablage", self.lies(1))
+
     def test_weniger_meldungen_beginnen_von_vorn(self):
         # Die Adressen stehen fest in der Playlist: Keine Seite bleibt leer, und keine liefert einen 404
         self.lauf(feed=feed_xml(*zehn()[:4]))
@@ -705,7 +724,7 @@ class Ablauf(unittest.TestCase):
             self.assertIn(f"Meldung {platz + 1} von 4 (nur Geplantes) Stand 22.12.2026, 11:02 Uhr", sichtbar(self.lies(n)))
         # Die Ablage bleibt für den nächsten Lauf, wie sie war
         self.assertEqual((self.ziel / "geplant.json").read_text(encoding="utf-8"),
-                         geplant.packen(quelle.feed_einlesen(feed_xml(*GEPLANTE))))
+                         ablage.packen(quelle.feed_einlesen(feed_xml(*AKTUELLE, *GEPLANTE))))
 
     def test_ausfall_ohne_geplantes(self):
         # „Keine Störungen gemeldet“ wäre falsch: Ohne den Feed weiß das niemand
@@ -761,9 +780,10 @@ class Aufbau(unittest.TestCase):
         "herkunft": set(),
         "masse": set(),
         "quelle": {"meldung"},
-        "geplant": {"meldung", "herkunft"},
+        "ablage": {"meldung", "herkunft"},
+        "geplant": {"meldung"},
         "seite": {"meldung", "linien", "herkunft", "masse"},
-        "ablauf": {"meldung", "quelle", "geplant", "seite"},
+        "ablauf": {"meldung", "quelle", "ablage", "geplant", "seite"},
     }
 
     def test_jedes_modul_ist_erfasst(self):

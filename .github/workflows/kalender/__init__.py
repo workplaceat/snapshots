@@ -9,7 +9,7 @@ Ein Modul je Aufgabe (jeweils mit eigener Beschreibung am Dateianfang):
     quelle       ICS-Datei laden und parsen (Meldungen ohne Adresse und Inhalte)
     sammler      Termine dieser und der nächsten Wochen sammeln: Serien, Ausnahmen, Absagen, geänderte Einzeltermine
     dienste      wer diese Woche Küchendienst hat (aus den Terminen der Woche)
-    plan         Dienste der nächsten Wochen ablegen und daraus lesen, falls die Quelle ausfällt
+    plan         Dienste dieser und der nächsten Wochen ablegen; daraus entsteht die Seite
     dienstseite  HTML der Küchendienst-Seite (public/kuechendienst/)
     ablauf       vom Aufruf bis zur Datei, Fehlerverhalten
 

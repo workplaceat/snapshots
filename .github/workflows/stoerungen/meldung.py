@@ -17,6 +17,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import datetime
+from zoneinfo import ZoneInfo
+
+WIEN = ZoneInfo("Europe/Vienna")
 
 # Eine Linie: U6, S80, REX41, 13A, N91R, 26E, 71 … oder nur Großbuchstaben (D, O, LB)
 _LINIE = r"(?:[A-ZÄÖÜ]{0,4}\d{1,3}[A-Z]{0,2}|[A-ZÄÖÜ]{1,4})"

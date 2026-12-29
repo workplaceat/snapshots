@@ -408,6 +408,15 @@ class AusPlan(unittest.TestCase):
         for tage in (0, 2, 4):   # Mittwoch, Freitag, Sonntag
             self.assertEqual(self.aus_plan(JETZT + timedelta(days=tage)), self.dateien["public/kuechendienst/index.html"])
 
+    def test_auch_mit_der_quelle_entsteht_die_seite_aus_dem_plan(self):
+        # So prüft jeder Lauf den Weg mit, auf den es bei einem Ausfall ankommt
+        ablauf = sys.modules["kalender.ablauf"]
+        aus_dem_plan = ([dienste.Dienst("Nord", "Aus dem Plan", (date(2026, 11, 30),))], JETZT)
+        with mock.patch.object(ablauf, "auspacken", return_value=aus_dem_plan) as auspacken:
+            seite = seite_erzeugen(ics(*self.TERMINE))
+        auspacken.assert_called_once_with(self.dateien[PLAN], date(2026, 11, 30))
+        self.assertEqual(karten(seite), [("Nord", "Aus dem Plan", "Montag")])
+
     def test_nach_dem_wochenwechsel_stehen_die_neuen_teams_da(self):
         seite = self.aus_plan(JETZT + timedelta(weeks=1))
         self.assertEqual(karten(seite), [("Nord", "Team B", "")])

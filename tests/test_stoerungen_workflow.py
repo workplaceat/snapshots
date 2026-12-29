@@ -167,7 +167,7 @@ class StoerungenSchrittTest(unittest.TestCase):
         self.assertEqual(self.abrufe("/repo/feed.xml"), 2)
         self.assertIn("Meldung 10 von 10", self.seite(10))
 
-    # ---- der Feed fehlt, die geplanten Meldungen sind abgelegt ----
+    # ---- der Feed fehlt, seine letzte Fassung ist abgelegt ----
 
     def ablage_veroeffentlichen(self) -> Path:
         """Ein guter Lauf, dessen Ergebnis veröffentlicht wird; danach ist der Feed nicht mehr da."""

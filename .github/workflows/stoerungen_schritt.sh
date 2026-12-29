@@ -4,9 +4,9 @@
 # Aufruf (aus dem Wurzelverzeichnis des Repos): bash .github/workflows/stoerungen_schritt.sh
 # Umgebung: BASE_URL (veröffentlichte Seiten). Keine Secrets: Der RSS-Feed ist öffentlich.
 #
-# 1. Störungsseiten neu erstellen (erstelle_stoerungen.py).
-# 2. Sonst nur die geplanten Meldungen zeigen, die jeder gute Lauf als stoerungen/geplant.json mitveröffentlicht
-#    (stoerungen/geplant.py). Aktuelle Störungen entfallen: Ohne den Feed ist nicht bekannt, ob sie noch gelten.
+# 1. Feed ablegen und die Störungsseiten aus der Ablage erstellen (erstelle_stoerungen.py).
+# 2. Sonst aus der Ablage, die jeder gute Lauf als stoerungen/geplant.json mitveröffentlicht (stoerungen/ablage.py), nur
+#    die geplanten Meldungen zeigen (stoerungen/geplant.py). Aktuelle Störungen entfallen: Ohne den Feed ist nicht bekannt, ob sie noch gelten.
 # 3. Sonst je Seite den veröffentlichten Stand übernehmen (nur echte Störungsseiten mit class="stoerung").
 #    Die Seiten zeigen „Stand …“, ein älterer Stand ist auf dem TV also erkennbar.
 # 4. Noch nie veröffentlichte Seiten (HTTP 404, erster Lauf) bekommen einen Platzhalter.

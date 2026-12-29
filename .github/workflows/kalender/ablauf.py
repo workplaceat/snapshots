@@ -2,11 +2,13 @@
 """
 Ablauf: von der ICS-Adresse bis zur fertigen Seite – und das Fehlerverhalten.
 
-lade_ics() → parse_ics() → WochenSammler(...).sammeln() → kuechendienste() → render_dienstseite(). Scheitert
-mehr als die Hälfte der Termine, endet das Skript mit Code 3. Neben der Seite entsteht der Plan der nächsten Wochen.
+Quelle → Ablage → Anzeige: lade_ics() → parse_ics() → WochenSammler(...).sammeln() → kuechendienste() → packen(), dann
+auspacken() → render_dienstseite(). Die Ablage ist der Plan dieser und der nächsten Wochen (plan.py). Die Seite entsteht immer
+aus ihm, auch wenn die ICS-Quelle da ist: So prüft jeder Lauf den Weg mit, auf den es bei einem Ausfall ankommt (Wunsch
+des Nutzers, 29.12.2026). Scheitert mehr als die Hälfte der Termine, endet das Skript mit Code 3.
 
 Weitere Aufrufe für den Fehlerfall (siehe kalender_schritt.sh):
-  --aus-plan      die Seite aus dem abgelegten Plan (PLAN_DATEI) erstellen, ohne die ICS-Quelle
+  --aus-plan      die Seite aus dem zuletzt veröffentlichten Plan (PLAN_DATEI) erstellen, ohne die ICS-Quelle
   --platzhalter   nur einen Platzhalter schreiben, falls die Seite fehlt (erster Lauf)
 """
 
@@ -57,8 +59,8 @@ def _woche(jetzt: datetime | None) -> tuple[datetime, datetime]:
     return now_local, now_local.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=now_local.weekday())
 
 
-def erstelle_dienstseite(jetzt: datetime | None = None) -> None:
-    """jetzt: nur für Tests, sonst die aktuelle Zeit in Europe/Vienna."""
+def _plan_aus_quelle(now_local: datetime, woche_start: datetime) -> str:
+    """Quelle → Ablage: die ICS-Quelle abrufen; liefert den Inhalt der Plan-Datei."""
     ics_url = os.getenv("ICS_URL")
     if not ics_url:
         print("Fehler: Die Environment-Variable 'ICS_URL' ist nicht gesetzt!", file=sys.stderr)
@@ -67,7 +69,6 @@ def erstelle_dienstseite(jetzt: datetime | None = None) -> None:
     print("Lade Kalender von der bereitgestellten URL...")
     cal = parse_ics(lade_ics(ics_url))
 
-    now_local, woche_start = _woche(jetzt)
     vevents = list(cal.walk("VEVENT"))
     sammler = WochenSammler(vevents, woche_start, WIEN, wochen=WOCHEN)
     termine = sammler.sammeln()
@@ -76,8 +77,26 @@ def erstelle_dienstseite(jetzt: datetime | None = None) -> None:
     diese_woche = woche_start.date()
     plan = {montag: kuechendienste({tag: termine[tag] for tag in _werktage(montag)})
             for montag in (diese_woche + timedelta(weeks=i) for i in range(WOCHEN))}
-    _schreiben(OUTPUT_HTML_FILE, render_dienstseite(plan[diese_woche], diese_woche, now_local))
-    _schreiben(PLAN_DATEI, packen(plan, now_local))
+    return packen(plan, now_local)
+
+
+def _anzeigen(plan: str, montag: date) -> datetime:
+    """
+    Ablage → Anzeige: schreibt die Seite der Woche ab montag aus dem Inhalt der Plan-Datei. „Zuletzt aktualisiert“ nennt die
+    Zeit, zu der die ICS-Quelle zuletzt geantwortet hat; sie wird auch zurückgegeben.
+    """
+    dienste, abgerufen = auspacken(plan, montag)
+    abgerufen = abgerufen.astimezone(WIEN)
+    _schreiben(OUTPUT_HTML_FILE, render_dienstseite(dienste, montag, abgerufen))
+    return abgerufen
+
+
+def erstelle_dienstseite(jetzt: datetime | None = None) -> None:
+    """jetzt: nur für Tests, sonst die aktuelle Zeit in Europe/Vienna."""
+    now_local, woche_start = _woche(jetzt)
+    plan = _plan_aus_quelle(now_local, woche_start)
+    _anzeigen(plan, woche_start.date())
+    _schreiben(PLAN_DATEI, plan)
     print(f"Fertig! Küchendienst-Seite wurde in '{OUTPUT_HTML_FILE}' erstellt.")
 
 
@@ -86,14 +105,9 @@ def _werktage(montag: date) -> list[date]:
 
 
 def seite_aus_plan(jetzt: datetime | None = None) -> None:
-    """
-    Die Seite dieser Woche aus dem abgelegten Plan. „Zuletzt aktualisiert“ nennt die Zeit, zu der die ICS-Quelle zuletzt
-    geantwortet hat, wie bei einer übernommenen Seite.
-    """
+    """Die Seite dieser Woche aus dem zuletzt veröffentlichten Plan, ohne die ICS-Quelle."""
     _, woche_start = _woche(jetzt)
-    dienste, abgerufen = auspacken(Path(PLAN_DATEI).read_text(encoding="utf-8"), woche_start.date())
-    abgerufen = abgerufen.astimezone(WIEN)
-    _schreiben(OUTPUT_HTML_FILE, render_dienstseite(dienste, woche_start.date(), abgerufen))
+    abgerufen = _anzeigen(Path(PLAN_DATEI).read_text(encoding="utf-8"), woche_start.date())
     print(f"Küchendienst-Seite aus dem Plan vom {abgerufen:%d.%m.%Y, %H:%M} Uhr erstellt.")
 
 
