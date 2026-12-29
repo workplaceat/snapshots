@@ -4,8 +4,8 @@ Datenobjekte der Wetterseiten und das Zusammenführen der Quellen.
 Alle Zeiten sind zeitzonenbewusst in Wiener Ortszeit (Europe/Vienna).
 
 - Aktuell: Messwerte der Station (GeoSphere), Wettersymbol aus der Vorhersage
-- Stunden: Vorhersagemodell der GeoSphere (etwa 2,5 Tage)
-- Tage: aus den GeoSphere-Stunden, solange sie den Tag abdecken, danach MET Norway
+- Stunden: Vorhersagemodell der GeoSphere (etwa 2,5 Tage), bei einem Ausfall eine Ersatzquelle (vorhersage.py)
+- Tage: aus diesen Stunden, solange sie den Tag abdecken, danach MET Norway
 
 Fehlt Wesentliches oder sind Werte unplausibel, wird DatenFehler ausgelöst: Dann
 bleibt im Workflow die zuletzt veröffentlichte Seite.
@@ -23,6 +23,11 @@ from . import sonne, wettercodes
 
 WIEN = ZoneInfo("Europe/Vienna")
 
+# Namen der Quellen
+GEOSPHERE = "GeoSphere Austria"
+DWD = "Deutscher Wetterdienst"
+METNO = "MET Norway"
+
 # Plausible Grenzen (°C); außerhalb davon ist eine Antwort fehlerhaft
 MIN_TEMP = -45.0
 MAX_TEMP = 50.0
@@ -34,9 +39,9 @@ MIN_TAGE = 3
 # Messwerte, die älter sind, gelten als ausgefallen (dann Werte aus der Vorhersage)
 MAX_ALTER_MESSUNG = timedelta(hours=2)
 
-# Ein Tag wird aus den GeoSphere-Stunden gebildet, wenn sie ihn bis mindestens zu
+# Ein Tag wird aus den Vorhersagestunden gebildet, wenn sie ihn bis mindestens zu
 # dieser Uhrzeit abdecken (der Abend fehlt beim letzten Vorhersagetag oft)
-GEOSPHERE_TAG_BIS = time(18, 0)
+STUNDEN_TAG_BIS = time(18, 0)
 
 # Wettercodes (GeoSphere-Symbolcodes, siehe wettercodes.py) bis hier: nur Bewölkung/Nebel
 NUR_WOLKEN = 7
@@ -100,6 +105,8 @@ class Wetter:
     tage: tuple[Tag, ...]
     # Nur gesetzt, wenn die Vorhersage aus der Ablage kommt (GeoSphere ausgefallen): Zeit ihres Abrufs
     vorhersage_von: Optional[datetime] = None
+    # Woher die Stunden kommen: die GeoSphere oder, wenn sie ausfällt, eine Ersatzquelle (siehe vorhersage.py)
+    quelle: str = GEOSPHERE
 
     @property
     def stand(self) -> datetime:
@@ -226,8 +233,8 @@ def _aktuell(messung: Optional[Messung], stunden: tuple[Stunde, ...], jetzt: dat
     )
 
 
-def _tage_aus_stunden(stunden: tuple[Stunde, ...], aktuell: Aktuell) -> list[Tag]:
-    """Tage, die die GeoSphere-Stunden (ab jetzt) bis mindestens GEOSPHERE_TAG_BIS abdecken."""
+def _tage_aus_stunden(stunden: tuple[Stunde, ...], aktuell: Aktuell, quelle: str) -> list[Tag]:
+    """Tage, die die Vorhersagestunden (ab jetzt) bis mindestens STUNDEN_TAG_BIS abdecken."""
     heute = aktuell.zeit.date()
     nach_datum: dict[date, list[Stunde]] = {}
     for s in stunden:
@@ -237,11 +244,11 @@ def _tage_aus_stunden(stunden: tuple[Stunde, ...], aktuell: Aktuell) -> list[Tag
     if heute not in nach_datum:
         # Kurz vor Mitternacht gibt es für heute keine Stunden mehr: nur der aktuelle Wert
         tage.append(Tag(datum=heute, code=aktuell.code, max=aktuell.temperatur, min=aktuell.temperatur,
-                        niederschlag=None, quelle="GeoSphere Austria"))
+                        niederschlag=None, quelle=quelle))
     for datum in sorted(nach_datum):
         teil = nach_datum[datum]
         letzte = max(s.zeit for s in teil)
-        if letzte.time() < GEOSPHERE_TAG_BIS and letzte.date() == datum:
+        if letzte.time() < STUNDEN_TAG_BIS and letzte.date() == datum:
             break  # Tag nicht abgedeckt → ab hier MET Norway
         erste = min(s.zeit for s in teil)
         if datum != heute and erste.time() > time(1, 0):
@@ -255,7 +262,7 @@ def _tage_aus_stunden(stunden: tuple[Stunde, ...], aktuell: Aktuell) -> list[Tag
             code = aktuell.code
         tage.append(Tag(
             datum=datum, code=code, max=max(temps), min=min(temps),  # type: ignore[arg-type]
-            niederschlag=round(sum(mengen), 1) if mengen else None, quelle="GeoSphere Austria",
+            niederschlag=round(sum(mengen), 1) if mengen else None, quelle=quelle,
         ))
     return tage
 
@@ -266,21 +273,23 @@ def zusammenfuehren(
     weitere_tage: tuple[Tag, ...] = (),
     jetzt: Optional[datetime] = None,
     vorhersage_von: Optional[datetime] = None,
+    quelle: str = GEOSPHERE,
 ) -> Wetter:
     """
-    Baut das Wetter-Objekt aus Messung (darf fehlen), GeoSphere-Stunden und den Tagen
-    von MET Norway (dürfen fehlen; dann nur die von GeoSphere abgedeckten Tage).
+    Baut das Wetter-Objekt aus Messung (darf fehlen), Vorhersagestunden und den Tagen
+    von MET Norway (dürfen fehlen; dann nur die von den Stunden abgedeckten Tage).
+    quelle: woher die Stunden kommen.
     vorhersage_von: Zeit des Abrufs, wenn die Stunden aus der Ablage kommen.
     """
     jetzt = (jetzt or datetime.now(WIEN)).astimezone(WIEN)
     stunden = tuple(sorted(stunden, key=lambda s: s.zeit))
     aktuell = _aktuell(messung, stunden, jetzt)
-    tage = _tage_aus_stunden(stunden, aktuell)
+    tage = _tage_aus_stunden(stunden, aktuell, quelle)
     belegt = {t.datum for t in tage}
     letzter = max(belegt) if belegt else aktuell.zeit.date() - timedelta(days=1)
     tage += [t for t in sorted(weitere_tage, key=lambda t: t.datum) if t.datum > letzter]
 
-    wetter = Wetter(aktuell=aktuell, stunden=stunden, tage=tuple(tage), vorhersage_von=vorhersage_von)
+    wetter = Wetter(aktuell=aktuell, stunden=stunden, tage=tuple(tage), vorhersage_von=vorhersage_von, quelle=quelle)
     if len(wetter.naechste_stunden(MIN_STUNDEN)) < MIN_STUNDEN:
         raise DatenFehler("Zu wenige Vorhersagestunden")
     if len(wetter.tage_ab_heute(MIN_TAGE)) < MIN_TAGE:

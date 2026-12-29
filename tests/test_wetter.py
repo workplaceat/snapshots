@@ -6,6 +6,9 @@ Tests für die Wetterseiten (.github/workflows/erstelle_wetter.py und Paket wett
 Grundlage sind echte Antworten vom 03.12.2026, etwa 14:15 Uhr Wiener Zeit
 (tests/daten/wien-2026-12-03/): Messstation (GeoSphere), Vorhersagemodell (GeoSphere)
 und MET Norway (auf die 6-Stunden-Blöcke gekürzt). Netzwerkzugriffe werden gemockt.
+Für die Ersatzquellen dazu Antworten vom 29.12.2026, etwa 21:25 Uhr (tests/daten/wien-2026-12-29/), als die
+GeoSphere-Vorhersage ausgefallen war: Messstation, Deutscher Wetterdienst (dwd.kml, nur die verwendeten Elemente und
+180 Stunden) und MET Norway mit stündlichen Werten. Alle Daten: CC BY 4.0, gekürzt.
 
 Ausführen (aus dem Repo-Wurzelverzeichnis):
     python -m unittest discover -s tests -v
@@ -21,6 +24,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+import zipfile
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest import mock
@@ -31,12 +35,15 @@ sys.path.insert(0, str(WORKFLOWS))
 import erstelle_wetter  # noqa: E402
 from wetter import format as fmt  # noqa: E402
 from wetter import farben, layout, modell, sonne, symbole, wettercodes  # noqa: E402
-from wetter.quellen import ablage, abruf, geosphere, metno  # noqa: E402
+from wetter.quellen import ablage, abruf, dwd, geosphere, metno  # noqa: E402
 from wetter.seiten import SEITEN  # noqa: E402
 
 DATEN = Path(__file__).resolve().parent / "daten" / "wien-2026-12-03"
 WIEN = modell.WIEN
 JETZT = datetime(2026, 12, 3, 14, 16, tzinfo=WIEN)
+# Ausfall der GeoSphere-Vorhersage: Messung, DWD und MET Norway von diesem Abend
+AUSFALL = DATEN.parent / "wien-2026-12-29"
+AUSFALL_JETZT = datetime(2026, 12, 29, 21, 25, tzinfo=WIEN)
 
 
 def roh(name: str) -> dict:
@@ -439,6 +446,190 @@ class AblageTest(unittest.TestCase):
         self.assertEqual(get.call_args.args[0], "https://beispiel.invalid/snapshots/wetter/vorhersage.json")
         with self.assertRaises(abruf.AbrufFehler):
             ablage.lade("")
+
+
+class DwdTest(unittest.TestCase):
+    """Die Stationsvorhersage des Deutschen Wetterdienstes (quellen/dwd.py)."""
+
+    def setUp(self):
+        self.kml = (AUSFALL / "dwd.kml").read_bytes()
+
+    def aendern(self, alt: str, neu: str) -> bytes:
+        text = self.kml.decode("latin-1")
+        self.assertIn(alt, text)
+        return text.replace(alt, neu, 1).encode("latin-1")
+
+    def test_stunden(self):
+        stunden = dwd.einlesen(self.kml, AUSFALL_JETZT)
+        self.assertEqual(len(stunden), 180)
+        s = {x.zeit: x for x in stunden}
+        abend = s[datetime(2026, 12, 29, 21, 0, tzinfo=WIEN)]
+        self.assertEqual((abend.temperatur, abend.code, abend.niederschlag), (9.9, 3, 0.0))  # gemessen: 9,6
+        self.assertAlmostEqual(abend.wind, 4.63 * 3.6)
+        self.assertAlmostEqual(abend.boeen, 8.75 * 3.6)
+        self.assertFalse(abend.ist_tag)
+        regen = s[datetime(2026, 12, 31, 16, 0, tzinfo=WIEN)]
+        self.assertEqual((regen.code, regen.niederschlag), (8, 1.1))
+
+    def test_jeder_wetterschluessel_hat_einen_code(self):
+        # Alle Schlüssel, die am 29.12.2026 in den Vorhersagen für 5648 Stationen vorkamen
+        for ww in (0, 1, 2, 3, 45, 49, 51, 53, 55, 56, 61, 63, 65, 66, 67, 68, 69, 71, 73, 75, 80, 81, 82, 83, 84,
+                   85, 86, 95):
+            self.assertIn(dwd.wettercode(float(ww), 80.0), wettercodes.CODES, ww)
+        self.assertEqual(dwd.wettercode(3.0, 93.0), 4)     # stark bewölkt
+        self.assertEqual(dwd.wettercode(3.0, 100.0), 5)    # bedeckt
+        self.assertEqual(dwd.wettercode(3.0, None), 5)
+        with self.assertRaises(modell.DatenFehler):
+            dwd.wettercode(99.0, 80.0)
+
+    def test_luecken_werden_uebersprungen(self):
+        stunden = dwd.einlesen(self.aendern("<dwd:value>283.25 283.05", "<dwd:value>- 283.05"), AUSFALL_JETZT)
+        self.assertEqual(len(stunden), 179)
+        self.assertEqual(stunden[0].zeit, datetime(2026, 12, 29, 18, 0, tzinfo=WIEN))
+
+    def test_stehengebliebene_vorhersage_gilt_nicht(self):
+        # Sie reicht zehn Tage: Ohne diese Prüfung zeigten die Seiten unbemerkt eine tagealte Vorhersage
+        dwd.einlesen(self.kml, AUSFALL_JETZT + timedelta(hours=18))
+        with self.assertRaisesRegex(modell.DatenFehler, "veraltet"):
+            dwd.einlesen(self.kml, AUSFALL_JETZT + timedelta(hours=20))
+
+    def test_unbrauchbare_antworten(self):
+        for name, kml in {
+            "kein XML": b"<html>",
+            "ohne Zeit": self.aendern("dwd:IssueTime>2026", "dwd:IssueTime>x2026"),
+            "Element fehlt": self.aendern('elementName="ww"', 'elementName="xx"'),
+            "zu kurz": self.aendern("<dwd:value>283.25 ", "<dwd:value>"),
+            "keine Zahl": self.aendern("<dwd:value>283.25 ", "<dwd:value>x "),
+            "nicht in Kelvin": self.aendern("<dwd:value>283.25 ", "<dwd:value>10.1 "),
+            "nan": self.aendern("<dwd:value>283.25 ", "<dwd:value>nan "),
+        }.items():
+            with self.subTest(name), self.assertRaises(modell.DatenFehler):
+                dwd.einlesen(kml, AUSFALL_JETZT)
+
+    @staticmethod
+    def kmz(**dateien: bytes) -> bytes:
+        puffer = io.BytesIO()
+        with zipfile.ZipFile(puffer, "w", zipfile.ZIP_DEFLATED) as archiv:
+            for name, inhalt in dateien.items():
+                archiv.writestr(name.replace("_", "."), inhalt)
+        return puffer.getvalue()
+
+    def test_abruf_entpackt_das_archiv(self):
+        antwort = mock.Mock(content=self.kmz(a_kml=self.kml))
+        with mock.patch.object(abruf.requests, "get", return_value=antwort) as get:
+            self.assertEqual(dwd.lade(), self.kml)
+        self.assertIn("/11034/", get.call_args.args[0])
+        self.assertIn(dwd.STATION, geosphere.STATIONEN)
+
+    def test_unerwartetes_archiv(self):
+        for name, inhalt in {
+            "kein Archiv": b"<html>", "leer": self.kmz(), "zwei Dateien": self.kmz(a_kml=b"a", b_kml=b"b"),
+            "riesig": self.kmz(a_kml=b"0" * (dwd.MAX_BYTES + 1)), "abgeschnitten": self.kmz(a_kml=self.kml)[:900],
+        }.items():
+            with self.subTest(name), self.assertRaises(ValueError):
+                dwd.entpacken(inhalt)
+
+
+class ErsatzTest(unittest.TestCase):
+    """Reihenfolge bei einem Ausfall der GeoSphere: Deutscher Wetterdienst, MET Norway, Ablage (wetter/vorhersage.py)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.ziel = Path(self.tmp.name) / "wetter"
+        self.daten = Path(self.tmp.name) / "daten"
+        shutil.copytree(AUSFALL, self.daten)
+
+    def erzeugen(self) -> str:
+        code, out, err = ausfuehren("--daten", str(self.daten), "--jetzt", AUSFALL_JETZT.isoformat(),
+                                    "--ziel", str(self.ziel))
+        self.assertEqual(code, 0, err)
+        return out + err
+
+    def seite(self, name: str) -> str:
+        return (self.ziel / name / "index.html").read_text(encoding="utf-8")
+
+    def ablegen(self) -> dict:
+        """Eine Ablage vom Nachmittag, die noch weit genug reicht."""
+        d = roh("vorhersage")
+        beginn = datetime(2026, 12, 29, 14, 0, tzinfo=WIEN)
+        d["timestamps"] = [(beginn + timedelta(hours=i)).isoformat() for i in range(len(d["timestamps"]))]
+        abgelegt = ablage.packen(d, beginn)
+        (self.daten / "ablage.json").write_text(json.dumps(abgelegt), encoding="utf-8")
+        return abgelegt
+
+    def test_zuerst_der_deutsche_wetterdienst(self):
+        abgelegt = self.ablegen()
+        meldungen = self.erzeugen()
+        self.assertIn("::warning::Wetter: GeoSphere-Vorhersage nicht verfügbar (AbrufFehler) – "
+                      "Ersatz: Deutscher Wetterdienst.", meldungen)
+        self.assertEqual(meldungen.count("::warning::"), 1)
+        for name in SEITEN:
+            self.assertIn("Stand 21:20 Uhr", self.seite(name))
+            self.assertIn("Ersatzvorhersage: Deutscher Wetterdienst – opendata.dwd.de · Messwerte: GeoSphere Austria",
+                          self.seite(name))
+            self.assertNotIn("MET Norway", self.seite(name))  # auch die Tage kommen alle vom DWD
+        self.assertEqual(self.seite("stunden").count('class="std-zeit"'), 12)
+        self.assertEqual(self.seite("woche").count('class="tag"'), 7)
+        # Die Ablage bleibt im Deploy, sonst wäre sie beim nächsten Ausfall weg
+        self.assertEqual(json.loads((self.ziel / "vorhersage.json").read_text(encoding="utf-8")), abgelegt)
+
+    def test_dann_met_norway(self):
+        self.ablegen()
+        for fall in ("fehlt", "veraltet"):
+            with self.subTest(dwd=fall):
+                if fall == "fehlt":
+                    (self.daten / "dwd.kml").unlink()
+                else:
+                    kml = (AUSFALL / "dwd.kml").read_bytes().replace(b"IssueTime>2026-12-29", b"IssueTime>2026-12-27")
+                    (self.daten / "dwd.kml").write_bytes(kml)
+                meldungen = self.erzeugen()
+                self.assertIn("auch Deutscher Wetterdienst nicht verwendbar", meldungen)
+                self.assertIn("Ersatz: MET Norway.", meldungen)
+                self.assertIn("Ersatzvorhersage: MET Norway – api.met.no", self.seite("jetzt"))
+                self.assertEqual(self.seite("stunden").count('class="std-zeit"'), 12)
+                self.assertEqual(self.seite("woche").count('class="tag"'), 7)
+
+    def test_zuletzt_die_ablage(self):
+        self.ablegen()
+        (self.daten / "dwd.kml").unlink()
+        (self.daten / "metno.json").unlink()
+        meldungen = self.erzeugen()
+        self.assertIn("letzte Vorhersage vom 29.12., 14:00 Uhr verwendet", meldungen)
+        self.assertIn("Vorhersage vom 29.12., 14:00 Uhr · Datenquelle: GeoSphere Austria", self.seite("jetzt"))
+
+    def test_ohne_ablage_geht_es_trotzdem(self):
+        self.erzeugen()
+        self.assertIn("Ersatzvorhersage: Deutscher Wetterdienst", self.seite("jetzt"))
+        self.assertFalse((self.ziel / "vorhersage.json").exists())
+
+    def test_zu_kurze_vorhersage_der_geosphere_zaehlt_als_ausfall(self):
+        # Die Daten vom 03.12. sind gültig, liegen aber ganz in der Vergangenheit
+        shutil.copy(DATEN / "vorhersage.json", self.daten)
+        self.assertIn("nicht verfügbar (DatenFehler) – Ersatz: Deutscher Wetterdienst.", self.erzeugen())
+
+    def test_met_stunden(self):
+        stunden = metno.stunden_einlesen(json.loads((AUSFALL / "metno.json").read_text(encoding="utf-8")))
+        self.assertEqual(len(stunden), 64)
+        s = {x.zeit: x for x in stunden}
+        # Regen von 15 bis 16 Uhr (bei MET unter 15 Uhr) steht wie bei der GeoSphere bei 16 Uhr
+        self.assertEqual(s[datetime(2026, 12, 31, 15, 0, tzinfo=WIEN)].code, 8)
+        self.assertEqual(s[datetime(2026, 12, 31, 16, 0, tzinfo=WIEN)].code, 10)
+        self.assertIsNone(stunden[0].niederschlag)
+        self.assertIsNone(stunden[0].boeen)
+
+    def test_met_norway_wird_nur_einmal_abgerufen(self):
+        for ergebnis in ({"a": 1}, abruf.AbrufFehler("x")):
+            with self.subTest(ergebnis=type(ergebnis).__name__):
+                lade = mock.Mock(side_effect=[ergebnis])
+                laden = abruf.einmal(lade)
+                for _ in range(2):
+                    if isinstance(ergebnis, dict):
+                        self.assertEqual(laden(), ergebnis)
+                    else:
+                        with self.assertRaises(abruf.AbrufFehler):
+                            laden()
+                self.assertEqual(lade.call_count, 1)
 
 
 class FarbenTest(unittest.TestCase):

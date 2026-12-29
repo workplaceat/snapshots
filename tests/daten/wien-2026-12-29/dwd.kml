@@ -1,0 +1,226 @@
+<?xml version="1.0" encoding="ISO-8859-1" standalone="yes"?>
+<kml:kml xmlns:dwd="https://opendata.dwd.de/weather/lib/pointforecast_dwd_extension_V1_0.xsd" xmlns:gx="http://www.google.com/kml/ext/2.2" xmlns:xal="urn:oasis:names:tc:ciq:xsdschema:xAL:2.0" xmlns:kml="http://www.opengis.net/kml/2.2" xmlns:atom="http://www.w3.org/2005/Atom">
+    <kml:Document>
+        <kml:ExtendedData>
+            <dwd:ProductDefinition>
+                <dwd:Issuer>Deutscher Wetterdienst</dwd:Issuer>
+                <dwd:ProductID>MOSMIX</dwd:ProductID>
+                <dwd:GeneratingProcess>DWD MOSMIX hourly, Version 1.0</dwd:GeneratingProcess>
+                <dwd:IssueTime>2026-12-29T15:00:00.000Z</dwd:IssueTime>
+                <dwd:ReferencedModel>
+                    <dwd:Model dwd:name="ICON" dwd:referenceTime="2026-12-29T12:00:00Z"/>
+                    <dwd:Model dwd:name="ECMWF/IFS" dwd:referenceTime="2026-12-29T00:00:00Z"/>
+                </dwd:ReferencedModel>
+                <dwd:ForecastTimeSteps>
+<dwd:TimeStep>2026-12-29T16:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-29T17:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-29T18:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-29T19:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-29T20:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-29T21:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-29T22:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-29T23:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-30T00:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-30T01:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-30T02:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-30T03:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-30T04:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-30T05:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-30T06:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-30T07:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-30T08:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-30T09:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-30T10:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-30T11:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-30T12:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-30T13:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-30T14:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-30T15:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-30T16:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-30T17:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-30T18:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-30T19:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-30T20:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-30T21:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-30T22:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-30T23:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-31T00:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-31T01:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-31T02:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-31T03:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-31T04:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-31T05:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-31T06:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-31T07:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-31T08:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-31T09:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-31T10:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-31T11:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-31T12:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-31T13:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-31T14:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-31T15:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-31T16:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-31T17:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-31T18:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-31T19:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-31T20:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-31T21:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-31T22:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2026-12-31T23:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-01T00:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-01T01:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-01T02:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-01T03:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-01T04:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-01T05:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-01T06:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-01T07:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-01T08:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-01T09:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-01T10:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-01T11:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-01T12:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-01T13:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-01T14:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-01T15:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-01T16:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-01T17:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-01T18:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-01T19:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-01T20:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-01T21:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-01T22:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-01T23:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-02T00:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-02T01:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-02T02:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-02T03:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-02T04:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-02T05:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-02T06:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-02T07:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-02T08:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-02T09:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-02T10:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-02T11:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-02T12:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-02T13:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-02T14:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-02T15:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-02T16:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-02T17:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-02T18:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-02T19:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-02T20:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-02T21:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-02T22:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-02T23:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-03T00:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-03T01:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-03T02:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-03T03:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-03T04:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-03T05:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-03T06:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-03T07:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-03T08:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-03T09:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-03T10:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-03T11:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-03T12:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-03T13:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-03T14:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-03T15:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-03T16:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-03T17:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-03T18:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-03T19:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-03T20:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-03T21:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-03T22:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-03T23:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-04T00:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-04T01:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-04T02:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-04T03:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-04T04:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-04T05:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-04T06:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-04T07:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-04T08:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-04T09:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-04T10:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-04T11:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-04T12:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-04T13:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-04T14:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-04T15:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-04T16:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-04T17:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-04T18:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-04T19:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-04T20:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-04T21:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-04T22:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-04T23:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-05T00:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-05T01:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-05T02:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-05T03:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-05T04:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-05T05:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-05T06:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-05T07:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-05T08:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-05T09:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-05T10:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-05T11:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-05T12:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-05T13:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-05T14:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-05T15:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-05T16:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-05T17:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-05T18:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-05T19:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-05T20:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-05T21:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-05T22:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-05T23:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-06T00:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-06T01:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-06T02:00:00.000Z</dwd:TimeStep>
+<dwd:TimeStep>2027-01-06T03:00:00.000Z</dwd:TimeStep>
+</dwd:ForecastTimeSteps>
+</dwd:ProductDefinition>
+</kml:ExtendedData>
+<kml:Placemark>
+<kml:name>11034</kml:name>
+<kml:description>WIEN/CITY</kml:description>
+<kml:ExtendedData>
+<dwd:Forecast dwd:elementName="TTT">
+<dwd:value>283.25 283.05 283.05 282.95 283.05 282.85 282.85 282.75 282.45 282.45 282.05 281.65 281.55 281.45 281.15 281.05 281.25 281.55 282.05 282.75 283.25 283.45 282.95 282.05 281.55 280.95 280.05 279.65 279.25 279.15 278.85 278.75 278.55 278.45 278.55 278.35 278.45 278.45 278.35 278.45 278.55 278.85 279.15 279.55 279.65 279.75 279.75 279.75 279.75 279.65 279.55 279.65 279.85 279.95 280.15 280.15 279.95 279.85 279.75 279.85 279.75 279.55 279.45 279.75 279.95 280.75 281.45 281.95 282.05 282.35 282.35 281.55 280.95 280.35 280.05 279.85 279.75 279.55 279.15 278.95 278.85 278.35 278.15 277.95 278.05 278.35 278.35 278.65 279.05 279.35 279.95 280.05 279.75 280.05 279.95 279.65 279.25 279.05 278.45 278.25 277.75 277.75 277.45 277.25 276.85 276.65 276.35 276.35 276.05 275.95 276.05 275.95 276.35 276.45 276.85 277.35 277.65 277.65 277.35 276.95 276.75 276.55 276.15 275.85 275.75 275.55 275.25 275.15 275.15 274.75 274.65 274.55 274.55 274.45 275.05 274.95 274.55 274.95 275.25 275.75 275.95 276.45 276.45 276.45 276.25 276.15 275.95 275.75 275.45 275.25 275.05 274.75 274.55 274.45 274.35 274.35 274.35 274.15 273.75 273.75 274.05 274.15 274.35 274.65 274.85 275.15 275.35 275.05 274.95 274.85 274.65 274.25 274.05 273.85 273.65 273.45 273.35 273.15 272.95 272.75</dwd:value>
+</dwd:Forecast>
+<dwd:Forecast dwd:elementName="FF">
+<dwd:value>5.14 5.14 4.63 4.63 4.63 4.12 4.12 3.60 4.12 4.12 4.12 3.60 3.60 3.60 3.09 3.09 3.09 2.57 2.57 2.57 2.57 2.57 3.09 2.57 2.57 2.57 2.57 2.57 2.57 2.57 2.57 2.06 2.06 1.54 1.54 1.54 1.54 1.54 1.54 1.54 1.54 1.54 1.54 2.06 2.57 3.09 3.09 3.09 3.09 3.09 3.60 4.12 4.12 4.63 4.63 4.63 4.63 4.63 4.63 4.63 4.12 4.12 4.12 4.12 4.12 3.60 4.12 4.12 4.12 4.12 4.12 4.63 4.63 4.63 5.14 5.14 5.14 4.63 4.63 4.63 4.63 4.12 3.60 4.12 4.12 4.63 5.66 5.66 6.17 6.69 7.20 7.20 7.20 6.69 6.69 6.17 5.66 5.14 4.12 4.63 4.63 4.63 4.63 4.12 4.12 4.12 3.60 4.12 3.60 3.60 3.60 3.60 3.60 4.12 4.12 4.12 4.63 4.12 4.12 4.12 4.12 4.12 4.63 4.63 4.63 4.63 4.63 5.14 5.14 4.63 4.63 5.14 5.14 5.14 5.14 5.14 5.14 5.14 5.66 5.66 5.66 5.66 5.14 5.14 5.14 5.14 4.63 4.63 4.63 4.63 4.12 4.12 4.12 4.12 4.12 4.12 3.60 3.60 3.60 3.60 3.60 3.60 3.60 4.12 3.60 3.60 4.12 3.60 3.60 3.09 3.60 3.09 3.09 3.09 3.09 3.09 3.09 3.09 3.09 3.09</dwd:value>
+</dwd:Forecast>
+<dwd:Forecast dwd:elementName="FX1">
+<dwd:value>9.77 9.26 9.26 8.75 8.75 8.75 8.23 7.72 7.72 8.23 8.23 8.23 8.23 7.72 7.20 6.17 5.66 5.66 5.66 6.17 5.66 5.66 5.66 5.14 5.14 4.63 4.63 4.63 4.63 4.63 4.63 4.63 4.12 4.12 4.63 4.12 4.12 4.12 4.12 3.60 3.60 3.60 3.60 4.12 5.14 5.66 5.66 6.69 6.69 6.69 7.72 8.23 8.23 9.26 9.26 9.26 9.26 9.26 9.26 9.26 8.75 8.23 7.72 7.72 7.72 8.23 8.75 9.26 9.77 9.77 8.23 7.72 7.72 7.72 8.75 8.75 9.26 9.26 9.77 9.77 9.26 9.26 8.75 8.75 8.75 10.29 12.35 13.38 14.40 14.92 15.95 16.98 16.98 16.98 15.95 13.89 12.86 10.29 9.26 8.75 8.23 8.23 8.75 8.75 8.23 7.72 7.72 7.20 7.20 7.20 7.20 6.69 6.69 8.23 8.23 8.75 8.75 9.26 9.26 9.26 8.75 8.75 9.26 8.75 9.26 8.75 8.75 8.75 9.77 8.75 9.26 10.29 9.77 9.77 9.77 9.77 9.77 10.29 10.29 10.29 10.80 10.80 10.29 9.77 9.26 8.75 9.77 8.75 8.75 8.75 8.23 7.72 6.69 7.20 7.20 7.20 7.20 7.20 6.69 6.69 6.69 7.20 7.72 7.72 7.72 7.72 7.72 6.69 6.69 6.69 6.17 6.17 6.17 6.17 6.17 6.17 5.66 5.66 5.66 5.66</dwd:value>
+</dwd:Forecast>
+<dwd:Forecast dwd:elementName="N">
+<dwd:value>75.00 77.00 75.00 75.00 76.00 86.00 88.00 90.00 94.00 92.00 93.00 78.00 79.00 80.00 69.00 69.00 72.00 67.00 71.00 73.00 77.00 80.00 82.00 86.00 85.00 85.00 83.00 86.00 88.00 94.00 96.00 98.00 99.00 98.00 97.00 99.00 97.00 97.00 96.00 93.00 90.00 82.00 83.00 89.00 94.00 93.00 97.00 97.00 97.00 95.00 99.00 98.00 94.00 92.00 89.00 87.00 85.00 81.00 79.00 82.00 80.00 78.00 75.00 74.00 72.00 65.00 63.00 64.00 61.00 59.00 57.00 62.00 58.00 59.00 61.00 64.00 71.00 65.00 73.00 77.00 79.00 78.00 77.00 74.00 73.00 75.00 68.00 66.00 67.00 63.00 61.00 64.00 68.00 68.00 68.00 68.00 68.00 68.00 68.00 67.00 66.00 67.00 68.00 70.00 73.00 75.00 78.00 82.00 84.00 84.00 84.00 83.00 76.00 77.00 76.00 79.00 89.00 88.00 86.00 92.00 93.00 95.00 94.00 90.00 90.00 82.00 81.00 80.00 79.00 81.00 82.00 69.00 75.00 74.00 79.00 77.00 77.00 76.00 77.00 74.00 79.00 79.00 78.00 79.00 78.00 79.00 76.00 74.00 73.00 72.00 70.00 69.00 68.00 77.00 83.00 78.00 79.00 77.00 63.00 61.00 60.00 62.00 61.00 61.00 62.00 64.00 60.00 57.00 54.00 57.00 54.00 54.00 61.00 56.00 59.00 61.00 64.00 78.00 93.00 85.00</dwd:value>
+</dwd:Forecast>
+<dwd:Forecast dwd:elementName="RR1c">
+<dwd:value>0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.30 0.60 1.10 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00</dwd:value>
+</dwd:Forecast>
+<dwd:Forecast dwd:elementName="ww">
+<dwd:value>2.00 2.00 2.00 3.00 2.00 2.00 2.00 2.00 3.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 3.00 3.00 3.00 2.00 2.00 2.00 3.00 3.00 3.00 3.00 3.00 3.00 3.00 61.00 61.00 61.00 61.00 61.00 61.00 61.00 3.00 3.00 3.00 3.00 3.00 3.00 3.00 3.00 3.00 3.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 3.00 3.00 3.00 3.00 3.00 3.00 2.00 2.00 2.00 2.00 3.00 3.00 3.00 3.00 3.00 3.00 3.00 3.00 3.00 3.00 3.00 3.00 3.00 3.00 2.00 2.00 2.00 2.00 3.00 3.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 2.00 1.00 1.00 1.00 1.00 1.00 2.00 2.00 2.00 2.00 2.00 2.00 3.00 3.00</dwd:value>
+</dwd:Forecast>
+</kml:ExtendedData>
+<kml:Point>
+<kml:coordinates>16.37,48.2,171.0</kml:coordinates>
+</kml:Point>
+</kml:Placemark>
+</kml:Document>
+</kml:kml>

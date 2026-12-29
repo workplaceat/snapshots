@@ -1,0 +1,129 @@
+"""
+Deutscher Wetterdienst, Open Data (https://opendata.dwd.de), Lizenz CC BY 4.0: erste Reserve, wenn die
+GeoSphere-Vorhersage ausfällt (siehe vorhersage.py).
+
+Verwendet wird MOSMIX_L, die Stationsvorhersage des DWD: stündlich, zehn Tage voraus, alle sechs Stunden neu. Sie
+verbindet die Modelle ICON (DWD) und IFS (ECMWF) und ist an den Messwerten der Station geeicht. Unsere
+Messstation Wien Innere Stadt (11034) ist dabei. Ein Lauf braucht einen Abruf (etwa 17 KB, gezippte KML-Datei).
+
+Bewusst nicht ICON-D2, das feinste Modell des DWD: Es liegt nur als Raster für das ganze Gebiet vor, je Größe und
+Stunde eine Datei (gut 300 Dateien und 200 MB je Lauf, dazu eine eigene Bibliothek für GRIB2). An der Station war es
+am 29.12.2026 auch nicht genauer: mittlerer Fehler der Temperatur 0,6 °C, bei MOSMIX aus denselben Läufen 0,2 bis 0,3 °C.
+"""
+
+from __future__ import annotations
+
+import io
+import zipfile
+from datetime import datetime, timedelta
+from typing import Optional
+from xml.etree import ElementTree
+
+import requests
+
+from .. import modell, sonne
+from ..modell import DatenFehler, Stunde
+from .abruf import hole
+
+STATION = "11034"  # Wien Innere Stadt, wie die Messwerte (geosphere.STATIONEN)
+URL = ("https://opendata.dwd.de/weather/local_forecasts/mos/MOSMIX_L/single_stations/"
+       f"{STATION}/kml/MOSMIX_L_LATEST_{STATION}.kmz")
+
+# Entpackt sind es etwa 350 KB; mehr als das hier wird nicht gelesen
+MAX_BYTES = 5_000_000
+
+# Alle sechs Stunden kommt eine neue Vorhersage. Weil sie zehn Tage reicht, fiele eine stehengebliebene sonst nicht auf.
+MAX_ALTER = timedelta(hours=24)
+
+_DWD = "{https://opendata.dwd.de/weather/lib/pointforecast_dwd_extension_V1_0.xsd}"
+_NULLPUNKT = 273.15  # Temperaturen kommen in Kelvin
+
+# Wetterschlüssel `ww` (WMO-Tabelle 4677, der DWD verwendet nur diese) → GeoSphere-Symbolcode (wettercodes.py).
+# 0 bis 3 ist beim DWD die Bewölkung in vier Stufen; Stufe 3 teilt wettercode() noch in „stark bewölkt“ und „bedeckt“.
+# Für gefrierenden Regen (56, 57, 66, 67) hat die GeoSphere keinen eigenen Code: Er erscheint als Regen.
+WETTER = {
+    0: 1, 1: 2, 2: 3,
+    45: 6, 49: 6,                          # Nebel, Nebel mit Reif
+    51: 8, 53: 8, 55: 9, 56: 8, 57: 9,     # Sprühregen, gefrierender Sprühregen
+    61: 8, 63: 9, 65: 10, 66: 8, 67: 9,    # Regen, gefrierender Regen
+    68: 11, 69: 12,                        # Schneeregen
+    71: 14, 73: 15, 75: 16,                # Schnee
+    80: 17, 81: 18, 82: 19,                # Regenschauer
+    83: 20, 84: 21,                        # Schneeregenschauer
+    85: 23, 86: 24,                        # Schneeschauer
+    95: 26,                                # Gewitter
+}
+BEWOELKT = 3
+BEDECKT_AB = 93.75  # % Gesamtbewölkung, gerundet acht Achtel
+
+
+def entpacken(kmz: bytes) -> bytes:
+    """Die eine KML-Datei aus der KMZ-Datei (ein Zip-Archiv)."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(kmz)) as archiv:
+            dateien = [i for i in archiv.infolist() if i.filename.lower().endswith(".kml")]
+            if len(dateien) != 1 or dateien[0].file_size > MAX_BYTES:
+                raise ValueError("unerwarteter Inhalt")
+            return archiv.read(dateien[0])
+    except (zipfile.BadZipFile, NotImplementedError, RuntimeError, EOFError):
+        raise ValueError("kein lesbares Archiv") from None
+
+
+def _aus_antwort(antwort: requests.Response) -> bytes:
+    return entpacken(antwort.content)
+
+
+def lade() -> bytes:
+    return hole("DWD-Vorhersage", URL, {}, _aus_antwort, versuche=2)
+
+
+def wettercode(ww: float, bewoelkung: Optional[float]) -> int:
+    if ww == BEWOELKT:
+        return 5 if bewoelkung is None or bewoelkung >= BEDECKT_AB else 4
+    if ww not in WETTER:
+        raise DatenFehler("Unbekannter Wetterschlüssel (dwd.ww)")
+    return WETTER[ww]  # type: ignore[index]
+
+
+def _werte(wurzel: ElementTree.Element, element: str, anzahl: int) -> list[Optional[float]]:
+    """Die Zeitreihe eines Elements; „-“ steht für einen fehlenden Wert."""
+    for reihe in wurzel.iter(f"{_DWD}Forecast"):
+        if reihe.get(f"{_DWD}elementName") == element:
+            teile = (reihe.findtext(f"{_DWD}value") or "").split()
+            if len(teile) != anzahl:
+                raise DatenFehler(f"Zeitreihe unvollständig (dwd.{element})")
+            try:
+                return [None if t == "-" else modell.zahl(float(t), f"dwd.{element}") for t in teile]
+            except ValueError:
+                raise DatenFehler(f"Kein Zahlenwert (dwd.{element})") from None
+    raise DatenFehler(f"Element fehlt (dwd.{element})")
+
+
+def einlesen(kml: bytes, jetzt: datetime) -> tuple[Stunde, ...]:
+    try:
+        wurzel = ElementTree.fromstring(kml)
+    except ElementTree.ParseError:
+        raise DatenFehler("Antwort nicht lesbar (dwd)") from None
+    if jetzt - modell.zeitpunkt(wurzel.findtext(f".//{_DWD}IssueTime"), "dwd.IssueTime") > MAX_ALTER:
+        raise DatenFehler("Vorhersage veraltet (dwd.IssueTime)")
+    zeiten = [modell.zeitpunkt(z.text, "dwd.TimeStep") for z in wurzel.iter(f"{_DWD}TimeStep")]
+    if not zeiten:
+        raise DatenFehler("Antwort unvollständig (dwd.TimeStep)")
+
+    temperatur, ww, bewoelkung, menge, wind, boeen = (
+        _werte(wurzel, element, len(zeiten)) for element in ("TTT", "ww", "N", "RR1c", "FF", "FX1"))
+    stunden = []
+    for i, zeit in enumerate(zeiten):
+        kelvin, wetter, regen = temperatur[i], ww[i], menge[i]
+        if kelvin is None or wetter is None:
+            continue  # einzelne Lücken überspringen (in der letzten Stunde fehlt ww immer)
+        stunden.append(Stunde(
+            zeit=zeit,
+            temperatur=modell.temperatur(round(kelvin - _NULLPUNKT, 2), "dwd.TTT"),  # type: ignore[arg-type]
+            code=wettercode(wetter, bewoelkung[i]),
+            ist_tag=sonne.ist_tag(zeit),
+            niederschlag=None if regen is None else max(regen, 0.0),
+            wind=modell.km_h(wind[i]),
+            boeen=modell.km_h(boeen[i]),
+        ))
+    return tuple(stunden)
