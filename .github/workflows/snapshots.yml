@@ -108,6 +108,8 @@ jobs:
       contents: read
       pages: write
       id-token: write
+    outputs:
+      ausfaelle: ${{ steps.ausfaelle.outputs.ausfaelle }}
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
@@ -226,6 +228,15 @@ jobs:
             printf '%s\n' '</ul>'
           } > public/index.html
 
+      - name: 11b. Ausfälle festhalten
+        # Welche Seite bekam in diesem Lauf keine frischen Daten, und seit wann? Der Stand geht als ausfaelle.json mit
+        # online (der nächste Lauf zählt weiter) und an den Job „melden“. Scheitert der Schritt, wird trotzdem
+        # veröffentlicht; der Job „melden“ schlägt dann an.
+        id: ausfaelle
+        continue-on-error: true
+        timeout-minutes: 2
+        run: python .github/workflows/melde_ausfaelle.py pruefen
+
       - name: 12. Artefakt hochladen
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
@@ -246,3 +257,31 @@ jobs:
         id: deployment_retry
         if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  # Meldet Ausfälle, die Stunden dauern, als Issue (siehe Paket ausfall/). Eigener Job: Nur er darf in Issues schreiben, und
+  # er meldet auch, wenn der Build-Job abbricht.
+  melden:
+    name: Ausfälle melden
+    needs: build-and-publish
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+
+    steps:
+      - name: M1. Repository auschecken
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: M2. Issues anlegen, ergänzen oder schließen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ERGEBNIS: ${{ needs.build-and-publish.result }}
+          AUSFAELLE: ${{ needs.build-and-publish.outputs.ausfaelle }}
+          # Bekommt das Issue zugewiesen und damit die Mail von GitHub
+          ZUSTAENDIG: Origamihase
+        run: python3 .github/workflows/melde_ausfaelle.py melden

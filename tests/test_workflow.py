@@ -165,7 +165,7 @@ class WorkflowSchritt(unittest.TestCase):
         # liegt deshalb kein Zugangstoken – bei keinem Checkout (der Lauf braucht es auch nicht).
         zeilen = WORKFLOW.read_text(encoding="utf-8").splitlines()
         orte = [i for i, z in enumerate(zeilen) if "uses: actions/checkout@" in z]
-        self.assertEqual(len(orte), 2)   # je Job einer
+        self.assertEqual(len(orte), 3)   # je Job einer
         for ort in orte:
             ende = next(i for i in range(ort + 1, len(zeilen)) if zeilen[i].lstrip().startswith("- name: "))
             self.assertIn("persist-credentials: false", [z.strip() for z in zeilen[ort:ende]])
@@ -184,7 +184,7 @@ class WorkflowSchritt(unittest.TestCase):
                 with self.subTest(workflow=datei.name, zeile=ort + 1):
                     self.assertIn("persist-credentials: false", [z.strip() for z in zeilen[ort:ende]])
                 geprueft += 1
-        self.assertGreaterEqual(geprueft, 3)   # zwei in snapshots.yml, einer in tests.yml
+        self.assertGreaterEqual(geprueft, 4)   # drei in snapshots.yml, einer in tests.yml
 
     def installation(self, schritt: str, modus: str) -> tuple[int, str, list[str]]:
         """
@@ -360,6 +360,26 @@ class Jobs(unittest.TestCase):
         self.assertIn("      pages: write", build)
         self.assertIn("      id-token: write", build)
 
+    def test_nur_der_job_melden_darf_in_issues_schreiben(self):
+        # Er hat dafür keine Deploy-Rechte und bekommt kein Secret
+        melden = job_text("melden")
+        kopf = melden.partition("\n    steps:\n")[0]
+        rechte = re.search(r"\n    permissions:\n((?:      .*\n)+)", kopf + "\n").group(1)
+        self.assertEqual(rechte.split("\n")[:-1], ["      contents: read", "      actions: read", "      issues: write"])
+        self.assertEqual(WORKFLOW.read_text(encoding="utf-8").count("issues: write"), 1)
+        # Läuft auch, wenn der Build-Job scheitert, und erfährt sein Ergebnis
+        self.assertIn("    needs: build-and-publish\n    if: ${{ !cancelled() }}\n", kopf)
+        self.assertIn("ERGEBNIS: ${{ needs.build-and-publish.result }}", melden)
+        self.assertIn("AUSFAELLE: ${{ needs.build-and-publish.outputs.ausfaelle }}", melden)
+        self.assertIn("      ausfaelle: ${{ steps.ausfaelle.outputs.ausfaelle }}", job_text("build-and-publish"))
+        self.assertIn("\n        id: ausfaelle\n", schritte("build-and-publish")["11b. Ausfälle festhalten"])
+
+    def test_ausfaelle_werden_nach_den_seiten_und_vor_dem_deploy_festgehalten(self):
+        namen = list(schritte("build-and-publish"))
+        ort = namen.index("11b. Ausfälle festhalten")
+        self.assertGreater(ort, max(namen.index(n) for n in namen if n.startswith(("5", "Snapshot", "7.", "8.", "9.", "10."))))
+        self.assertLess(ort, namen.index("12. Artefakt hochladen"))
+
     def test_render_schritt_liegt_im_render_job(self):
         self.assertIn(f"- name: {RENDER_SCHRITT}", job_text("rendern"))
         self.assertIn("uses: actions/deploy-pages@", job_text("build-and-publish"))
@@ -384,11 +404,12 @@ class Jobs(unittest.TestCase):
         # veröffentlichte Stand zu haben ist: Ein Deploy ohne sie ersetzte die Seite auf dem TV durch einen 404
         # oder ein gutes Bild durch den Platzhalter. Ein „continue-on-error“ an einem dieser Schritte oder an
         # einem Job höbe das stillschweigend auf. Scheitern dürfen nur der Download der Bilder (dann bleibt
-        # das veröffentlichte Bild), die Sicherung des Wetter-Archivs und der erste Deploy (Schritt 15 wiederholt ihn).
-        duerfen = [name for job in ("rendern", "build-and-publish")
+        # das veröffentlichte Bild), die Sicherung des Wetter-Archivs, das Festhalten der
+        # Ausfälle (dann scheitert der Job „melden“ sichtbar) und der erste Deploy (Schritt 15 wiederholt ihn).
+        duerfen = [name for job in ("rendern", "build-and-publish", "melden")
                    for name, text in schritte(job).items() if "continue-on-error" in re.sub(r"#.*", "", text)]
         self.assertEqual(duerfen, ["5d. Archiv der Wettervorhersagen sichern", "6. Selbst gerenderte Bilder übernehmen",
-                                   "13. Auf GitHub Pages deployen"])
+                                   "11b. Ausfälle festhalten", "13. Auf GitHub Pages deployen"])
         ohne_kommentare = re.sub(r"#.*", "", WORKFLOW.read_text(encoding="utf-8"))
         self.assertEqual(ohne_kommentare.count("continue-on-error"), len(duerfen))
         wiederholung = schritte("build-and-publish")["15. Deploy wiederholen"]
