@@ -3,7 +3,7 @@ Nowcast der GeoSphere Austria: nowcast-v1-15min-1km (INCA, 1 km), die nächsten 
 alle 15 Minuten neu aus Messwerten und Modell.
 
 Die aktuellste Quelle, aber ohne Wettersymbol und zu kurz für die Seiten: kein Ersatz für eine Vorhersage, sondern eine
-Ergänzung für die nächsten Stunden (abgleich.py).
+Ergänzung für die nächsten Stunden. Angezeigt wird davon nur der Niederschlag (abgleich.py), abgelegt alles.
 """
 
 from __future__ import annotations

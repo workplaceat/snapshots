@@ -66,7 +66,7 @@ def _messung(ablage: Ablage, ausfaelle: Mapping[str, Exception], jetzt: datetime
 
 
 def _nowcast(ablage: Ablage, jetzt: datetime) -> tuple[Stunde, ...]:
-    """Fehlt er, ändert das wenig; deshalb keine Warnung (sammeln.py nennt den Ausfall im Log)."""
+    """Fehlt er, gilt der Niederschlag der Vorhersage; deshalb keine Warnung (sammeln.py nennt den Ausfall im Log)."""
     stand = ablage.staende.get(modell.NOWCAST)
     return stand.stunden if stand and jetzt - stand.abgerufen <= modell.MAX_ALTER_NOWCAST else ()
 
@@ -77,6 +77,6 @@ def zeigen(ablage: Ablage, ausfaelle: Mapping[str, Exception], jetzt: datetime) 
     stand = ablage.staende[quelle]
     messung = _messung(ablage, ausfaelle, jetzt)
     return modell.zusammenfuehren(
-        messung, abgleich.abstimmen(stand.stunden, _nowcast(ablage, jetzt), messung, jetzt),
+        messung, abgleich.abstimmen(stand.stunden, _nowcast(ablage, jetzt), messung),
         _spaetere_tage(ablage, ausfaelle, jetzt, quelle), jetzt,
         vorhersage_von=stand.abgerufen if quelle in ausfaelle else None, quelle=quelle)

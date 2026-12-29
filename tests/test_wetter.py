@@ -822,55 +822,53 @@ class AbgleichTest(unittest.TestCase):
 
     def test_ohne_beide_bleibt_die_vorhersage(self):
         s = self.stunden(5, 4, 3)
-        self.assertEqual(abgleich.abstimmen(s, (), None, self.UM_ACHT), s)
+        self.assertEqual(abgleich.abstimmen(s, (), None), s)
 
     def test_die_abweichung_der_messung_klingt_ab(self):
         s, r = self.stunden(*[5.0] * 30), abgleich.ABKLINGEN
-        t = [s.temperatur for s in abgleich.abstimmen(s, (), self.messung(7.0), self.UM_ACHT)]
+        t = [s.temperatur for s in abgleich.abstimmen(s, (), self.messung(7.0))]
         self.assertEqual(t[0], 5.0)  # die Stunde der Messung selbst zeigt keine Seite
         for i in (1, 2, 3, 10):
             self.assertAlmostEqual(t[i], 5 + 2 * r ** i)
-        self.assertLess(t[12] - 5, 0.15)
+        self.assertLess(t[24] - 5, 0.05)  # nach einem Tag gilt die Vorhersage
 
     def test_messung_zwischen_zwei_stunden(self):
         # Um 20:30 wären 4 °C zu erwarten; bis 21 Uhr vergeht nur eine halbe Stunde
         s = self.stunden(5, 3, 3)
-        self.assertEqual(self.temperaturen(s, (), self.messung(4.0, 30), self.UM_ACHT), [5, 3, 3])
+        self.assertEqual(self.temperaturen(s, (), self.messung(4.0, 30)), [5, 3, 3])
         r = abgleich.ABKLINGEN
-        self.assertEqual(self.temperaturen(s, (), self.messung(3.0, 30), self.UM_ACHT),
+        self.assertEqual(self.temperaturen(s, (), self.messung(3.0, 30)),
                          [5, round(3 - r ** 0.5, 3), round(3 - r ** 1.5, 3)])
 
     def test_vorhersage_beginnt_erst_nach_der_messung(self):
-        t = self.temperaturen(self.stunden(5, 5, ab=1), (), self.messung(7.0, 30), self.UM_ACHT)
+        t = self.temperaturen(self.stunden(5, 5, ab=1), (), self.messung(7.0, 30))
         self.assertEqual(t[0], round(5 + 2 * abgleich.ABKLINGEN ** 0.5, 3))
         # Weiter weg sagt die Vorhersage nichts über den Zeitpunkt der Messung
-        self.assertEqual(self.temperaturen(self.stunden(5, 5, ab=2), (), self.messung(7.0, 30), self.UM_ACHT), [5, 5])
+        self.assertEqual(self.temperaturen(self.stunden(5, 5, ab=2), (), self.messung(7.0, 30)), [5, 5])
 
-    def test_der_nowcast_zaehlt_immer_weniger(self):
-        a, r = abgleich.NOWCAST_ANTEIL, abgleich.ABKLINGEN
-        t = self.temperaturen(self.stunden(5, 5, 5, 5, 5, 5), self.stunden(9, 9, 8, ab=1), None, self.UM_ACHT)
-        # Nach seinem Ende (23 Uhr) wirkt sein letzter Unterschied weiter, aber immer schwächer
-        self.assertEqual(t, [5, *(round(5 + d * a * r ** h, 3) for h, d in enumerate((4, 4, 3, 3, 3), start=1))])
-        # Vor dem Abruf zählt er nicht mehr als jetzt (etwa die laufende Stunde, wenn die Messung fehlt)
-        self.assertEqual(self.temperaturen(self.stunden(5), self.stunden(9), None, self.UM_ACHT + timedelta(minutes=50)),
-                         [5 + 4 * a])
+    def test_die_temperatur_des_nowcasts_zaehlt_nicht(self):
+        # Er fällt rasch zum Modell der GeoSphere zurück und machte am 29.12.2026 jede Vorhersage schlechter
+        for messung in (None, self.messung(7.0)):
+            with self.subTest(messung=messung):
+                s = self.stunden(5, 5, 5, 5)
+                self.assertEqual(abgleich.abstimmen(s, self.stunden(9, 9, 8, ab=1), messung),
+                                 abgleich.abstimmen(s, (), messung))
 
     def test_kein_sprung(self):
-        # Die GeoSphere 2 °C zu kalt (so am 29.12.2026), der Nowcast dazwischen: Der Verlauf beginnt beim Messwert
-        s = abgleich.abstimmen(self.stunden(*[7.5] * 24), self.stunden(8.5, 8.0, 7.5, ab=1), self.messung(9.6), self.UM_ACHT)
+        # Die GeoSphere 2 °C zu kalt (so am 29.12.2026): Der Verlauf beginnt beim Messwert
+        s = abgleich.abstimmen(self.stunden(*[7.5] * 24), self.stunden(8.5, 8.0, 7.5, ab=1), self.messung(9.6))
         verlauf = [9.6] + [x.temperatur for x in s[1:]]
         schritte = [a - b for a, b in zip(verlauf, verlauf[1:])]
         self.assertGreater(min(schritte), 0)  # es wird durchgehend kühler
-        self.assertLess(max(schritte), 0.8)
-        self.assertAlmostEqual(verlauf[-1], 7.5, places=2)
+        self.assertLess(max(schritte), 0.5)
+        self.assertAlmostEqual(verlauf[-1], 7.5, delta=0.1)
 
     def test_niederschlag_und_symbol_passen_zusammen(self):
         nass, trocken = {"code": 9, "menge": 2.0}, {"code": 3, "menge": 0.0}
         for vorhersage, menge, erwartet in ((trocken, 1.5, (1.5, 9)), (nass, 0.0, (0.0, 4)), (nass, 0.5, (0.5, 9)),
                                             (trocken, 0.05, (0.05, 3)), (nass, None, (2.0, 9)), (trocken, None, (0.0, 3))):
             with self.subTest(vorhersage=vorhersage, nowcast=menge):
-                s = abgleich.abstimmen(self.stunden(5, 5, **vorhersage), self.stunden(5, code=None, menge=menge), None,
-                                       self.UM_ACHT)
+                s = abgleich.abstimmen(self.stunden(5, 5, **vorhersage), self.stunden(5, code=None, menge=menge), None)
                 self.assertEqual((s[0].niederschlag, s[0].code), erwartet)
                 self.assertEqual((s[1].niederschlag, s[1].code), (vorhersage["menge"], vorhersage["code"]))
 
@@ -878,7 +876,7 @@ class AbgleichTest(unittest.TestCase):
         # Der Nowcast verschiebt, was schon da ist; neue Gewitter sieht er nicht kommen
         gewitter = self.stunden(20, code=27, menge=3.0)
         for menge, erwartet in ((0.0, 3.0), (6.0, 6.0)):
-            s = abgleich.abstimmen(gewitter, self.stunden(20, code=None, menge=menge), None, self.UM_ACHT)
+            s = abgleich.abstimmen(gewitter, self.stunden(20, code=None, menge=menge), None)
             self.assertEqual((s[0].niederschlag, s[0].code), (erwartet, 27))
 
     def test_zeitumstellung(self):
@@ -886,7 +884,7 @@ class AbgleichTest(unittest.TestCase):
         zwei = [datetime(2026, 10, 25, 2, 0, tzinfo=WIEN, fold=f) for f in (0, 1)]
         s = tuple(modell.Stunde(z, 5.0, 3, False, 0.0) for z in zwei)
         n = (modell.Stunde(zwei[1], 5.0, None, False, 1.0),)
-        self.assertEqual([x.niederschlag for x in abgleich.abstimmen(s, n, None, zwei[0])], [0.0, 1.0])
+        self.assertEqual([x.niederschlag for x in abgleich.abstimmen(s, n, None)], [0.0, 1.0])
 
 
 class Aufbau(unittest.TestCase):

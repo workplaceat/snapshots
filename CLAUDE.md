@@ -621,19 +621,22 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
   gibt es nur eine Zeile im Log. Er antwortete am 29.12.2026 auch, während die Vorhersage der GeoSphere hing.
 - **Abgleich** (`abgleich.py`, Wunsch des Nutzers, 29.12.2026: „finde den Sweetspot, damit die Quellen möglichst exakt
   harmonieren“): Messwert, Nowcast und Vorhersage gehen ohne Sprung ineinander über; Ablage und Archiv behalten die Rohwerte.
-  - Temperatur: Der Nowcast verschiebt die Vorhersage um ein Viertel des Unterschieds (`NOWCAST_ANTEIL`), dann beginnt der
-    Verlauf beim Messwert. Beides klingt ab, je Stunde auf 75 % (`ABKLINGEN`); nach einem halben Tag gilt die Vorhersage
-    allein. Anlass: Um 22 Uhr waren 9,6 °C gemessen, die GeoSphere sagte 7,4 °C, der DWD 9,7 °C.
-  - Gemessen an 40 Stationen unter 600 m (DWD-Läufe vom 27. bis 29.12.2026, gut 2000 Vergleiche je Vorlaufstunde): Von einer
-    Abweichung sind nach einer Stunde im Mittel noch 85 % da, nach zwei 68 %, nach drei 54 % (im Osten 73, 54 und 41 %). Mit dem
-    Abgleich sinkt der mittlere Fehler nach einer Stunde von 1,15 auf 0,64 °C, nach drei von 1,19 auf 1,03 °C.
-  - Warum der Nowcast bei der Temperatur nur wenig zählt: Er kennt zwar den Messwert, fällt aber binnen einer Viertelstunde zum
-    Modell zurück. An denselben Stationen am 29.12.2026 abends (nur eine Stunde, 30 Minuten voraus): mittlerer Fehler 0,39 °C
-    ohne ihn, 0,40 mit einem Viertel, 0,45 mit der Hälfte, 0,63 mit vollem Gewicht; Vorhersage des DWD ohne Abgleich 1,09.
+  - Temperatur: Der Verlauf beginnt beim Messwert, der Unterschied zur Vorhersage klingt je Stunde auf 85 % ab (`ABKLINGEN`);
+    nach einem Tag gilt die Vorhersage allein. Anlass: Am 29.12.2026 um 22 Uhr waren 9,6 °C gemessen, die GeoSphere sagte
+    7,4 °C, der DWD 9,7 °C.
+  - Gemessen an 40 Stationen unter 600 m, mittlerer Fehler nach einer und drei Stunden: DWD (27. bis 29.12.2026) ohne Abgleich
+    1,16 und 1,19 °C, mit Abgleich 0,62 und 1,00 °C. GeoSphere (nur 29.12.) ohne 2,05 und 2,05 °C, mit 0,78 und 1,43 °C. Die
+    85 % sind ein Mittelweg: Die GeoSphere lag in Wien den ganzen Tag gleichmäßig zu tief (dafür wären 95 % besser), der DWD trifft in
+    Wien fast genau (dafür 60 bis 75 %; mit 85 % ist er dort nach drei Stunden um 0,04 °C schlechter als mit 75 %).
+  - Warum der Nowcast bei der Temperatur nicht zählt: Er kennt zwar den Messwert, fällt aber binnen einer Viertelstunde zum
+    Modell der GeoSphere zurück und bringt dessen Fehler mit. An denselben Stationen am 29.12.2026 abends, 60 bis 90 Minuten
+    voraus (117 Vergleiche, mit 85 %): Vorhersage der GeoSphere ohne ihn 0,75 °C, mit einem Viertel seines Unterschieds 0,94,
+    mit der Hälfte 1,23; DWD 0,45, 0,58 und 0,82. Das war nur ein Abend: Abgelegt und archiviert wird seine Temperatur weiter.
   - Niederschlag: die Menge vom Nowcast. Widerspricht ihr das Symbol der Vorhersage, wird es angepasst
     (`wettercodes.zur_menge()`): Wolken, wenn es trocken bleibt, sonst Regen, Schneeregen oder Schnee nach Temperatur. Ein
-    vorhergesagtes Gewitter bleibt, weil der Nowcast nur verschiebt, was schon da ist.
-  - Anpassen nur mit Messwerten: Die zwei Zahlen sind an drei Wintertagen bestimmt. Im Archiv sammelt sich, was es dafür
+    vorhergesagtes Gewitter bleibt, weil der Nowcast nur verschiebt, was schon da ist. Ob er beim Regen besser trifft, ist
+    noch nicht gemessen.
+  - Anpassen nur mit Messwerten: `ABKLINGEN` ist an drei Wintertagen bestimmt. Im Archiv sammelt sich, was es dafür
     braucht (nächste Punkte).
 - **Weitere Wetterdienste** lohnen sich nicht (Frage des Nutzers, 29.12.2026): MOSMIX verbindet schon ICON und das ECMWF,
   MET Norway zeigt für Wien das ECMWF. Dessen offene Daten gibt es nur in Schritten von drei Stunden und als GRIB2.
