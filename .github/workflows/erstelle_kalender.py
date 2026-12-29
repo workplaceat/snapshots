@@ -8,7 +8,7 @@ Erstellt aus dem Kalender (ICS-Quelle) die Küchendienst-Seite: wer diese Woche 
   und als privat/vertraulich markierte nie.
 
 Voraussetzung: Environment-Variable ICS_URL mit der ICS-Datei (geheim, nie ins Log).
-Ausgabe: public/kuechendienst/index.html und plan.json (Dienste der nächsten Wochen für einen Ausfall der Quelle)
+Ausgabe: public/kuechendienst/index.html und plan.json (Ablage: die Dienste der nächsten Wochen; daraus entsteht die Seite)
 
 Diese Datei ist nur der Einstieg. Die Arbeit steckt im Paket kalender/ daneben: ein Modul je Aufgabe,
 Übersicht in kalender/__init__.py.

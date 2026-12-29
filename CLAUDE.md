@@ -101,6 +101,9 @@ Schrittnummern in `tests/test_workflow.py` anpassen; die Tests prüfen dann jede
   (etwa „Office Küchendienst …“), fehlt er auf der Seite: lieber das als ein fremder Termin. Von
   einem Küchendienst stehen nur Küche, Team und bei einem Wechsel in der Woche die Tage auf der Seite, nie Uhrzeit,
   Ort, Beschreibung oder Teilnehmer (Tests: `NurKuechendienste` in `tests/test_kuechendienst.py`).
+- **Quelle → Ablage → Anzeige** (29.12.2026, der Nutzer sagt „Cache“): Wetter, Küchendienst und Störungen erstellen ihre
+  Seiten immer aus der Ablage, auch wenn die Quelle da ist. So prüft jeder Lauf den Weg mit, auf den es bei einem Ausfall
+  ankommt. Bei den Snapshots ist das veröffentlichte Bild selbst die Ablage.
 - **Bei einem Ausfall der Quelle das zeigen, was dann noch stimmt** (29.12.2026, je Seite vom Nutzer festgelegt):
   Küchendienst aus dem Plan der nächsten Wochen („lang im Voraus geplant“), bei den Störungen nur noch Geplantes
   („aktuelle Meldungen … wegfallen“), Wetter von einem anderen Wetterdienst (siehe
@@ -178,7 +181,8 @@ Schrittnummern in `tests/test_workflow.py` anpassen; die Tests prüfen dann jede
 - Actions sind per Commit-SHA gepinnt (Kommentar `# v4` usw. dahinter); Dependabot schlägt Updates vor.
 - Aufbau Kalender-Skript (Paket `kalender/`, ein Modul je Aufgabe wie bei Snapshots und Wetter):
   `quelle.lade_ics()` → `quelle.parse_ics()` → `sammler.WochenSammler(...).sammeln()` →
-  `dienste.kuechendienste()` → `dienstseite.render_dienstseite()` und `plan.packen()`, zusammengesetzt in `ablauf.py`.
+  `dienste.kuechendienste()` → `plan.packen()` (Ablage), dann `plan.auspacken()` → `dienstseite.render_dienstseite()`,
+  zusammengesetzt in `ablauf.py`.
   Abhängigkeiten nur `ablauf` → `quelle`/`sammler`/`plan`/`dienstseite` → `dienste`/`filter`/`zeit` (Test `Aufbau` in
   `tests/test_erstelle_kalender.py`). Der Sammler liefert die Titel als Klartext, für HTML maskiert erst
   `dienstseite`.
@@ -518,9 +522,9 @@ dem Riverty-Styleguide. Zuerst war sie eine Alternative zum Kalender, seit 22.12
   `test_tv_tauglich`).
 - Styleguide-Schrift (GT Ultra) gibt es auf dem TV nicht; wie bei den Wetterseiten die Systemschrift.
 - **Plan der nächsten Wochen** (`plan.py`, Wunsch des Nutzers, 29.12.2026): Jeder gute Lauf veröffentlicht die Dienste
-  dieser und der vier folgenden Wochen (`WOCHEN`) als `kuechendienst/plan.json`. Lässt sich die Seite nicht aus der
-  ICS-Quelle erstellen, entsteht sie daraus (`erstelle_kalender.py --aus-plan`, `::warning::`), auch nach einem
-  Wochenwechsel. „Zuletzt aktualisiert“ nennt dann die Zeit des letzten guten Abrufs. In der Datei stehen nur Küche, Wer und
+  dieser und der vier folgenden Wochen (`WOCHEN`) als `kuechendienst/plan.json`, und die Seite entsteht
+  immer daraus. Ist die ICS-Quelle nicht verwendbar, gilt der zuletzt veröffentlichte Plan (`erstelle_kalender.py
+  --aus-plan`, `::warning::`), auch nach einem Wochenwechsel. „Zuletzt aktualisiert“ nennt dann die Zeit des letzten guten Abrufs. In der Datei stehen nur Küche, Wer und
   Tage, aus demselben Filter wie die Seite (Test `test_nur_der_kuechendienst_wird_veroeffentlicht`); damit sind auch
   die Dienste der nächsten vier Wochen öffentlich abrufbar.
 - Fehlerverhalten (`kalender_schritt.sh`): Lässt sich die Seite auch aus dem Plan nicht erstellen, wird der
@@ -703,8 +707,8 @@ Linkliste `public/stoerungen/index.html`; Workflow-Schritt **5c** (ohne Secrets)
 - **Immer 10 Seiten**, weil in der Playlist feste Adressen stehen. Hat der Feed einmal weniger Meldungen, beginnen die
   übrigen Seiten wieder von vorn; ohne Meldungen steht auf allen „Derzeit sind keine Störungen gemeldet.“.
 - Aufbau: Einstieg `erstelle_stoerungen.py`, Paket `.github/workflows/stoerungen/` mit einem Modul je Aufgabe
-  (`meldung`, `quelle`, `geplant`, `linien`, `herkunft`, `masse`, `seite`, `ablauf`); Abhängigkeiten nur `ablauf` →
-  `quelle`/`geplant`/`seite` → die übrigen (Test `Aufbau` in `tests/test_stoerungen.py`).
+  (`meldung`, `quelle`, `ablage`, `geplant`, `linien`, `herkunft`, `masse`, `seite`, `ablauf`); Abhängigkeiten nur `ablauf` →
+  `quelle`/`ablage`/`geplant`/`seite` → die übrigen (Test `Aufbau` in `tests/test_stoerungen.py`).
 - Aussehen wie die Küchendienst-Seite (grüne Leisten). Links auf Grau die Linien als Kacheln in den in Wien üblichen
   Farben (`linien.py`); nennt die Meldung keine Linie, steht dort „Bahn“ (ÖBB), „S-Bahn“ (Verspätungen der
   Stammstrecke) oder „Baustelle“ (Stadt Wien: Der Titel ist dort nur die Straße). Rechts Überschrift, Text und
@@ -725,9 +729,11 @@ Linkliste `public/stoerungen/index.html`; Workflow-Schritt **5c** (ohne Secrets)
 - Unter jeder Meldung steht die Quelle (`herkunft.py`, nach `NOTICE.md` im Repo des Feeds): Wiener Linien und Stadt Wien
   unter CC BY 4.0 (Quelle, Lizenz und Hinweis auf die Bearbeitung sind Pflicht), © ÖBB. Für die Texte der ÖBB gibt es
   keine offene Lizenz: In Tests und Beispielen stehen deshalb nur erfundene Meldungen (`tests/stoerungsfeed.py`).
+- **Ablage** (`ablage.py`): Jeder gute Lauf veröffentlicht alle Meldungen des Feeds mit ihren Zeitpunkten als
+  `stoerungen/geplant.json` und erstellt die Seiten daraus. Der Dateiname stammt aus der Zeit, als nur Geplantes darin stand.
 - **Bei einem Ausfall des Feeds nur Geplantes** (`geplant.py`, Wunsch des Nutzers, 29.12.2026; „Baustellen waren hier
-  jedoch nur ein Beispiel“): Jeder gute Lauf veröffentlicht die geplanten Meldungen als `stoerungen/geplant.json`. Ist der
-  Feed an keiner Adresse verwendbar, zeigen die Seiten nur sie, solange ihr Ende nicht vorbei ist, mit „(nur Geplantes)“
+  jedoch nur ein Beispiel“): Ist der Feed an keiner Adresse verwendbar, zeigen die Seiten aus der Ablage nur die geplanten
+  Meldungen, solange ihr Ende nicht vorbei ist, mit „(nur Geplantes)“
   in der Fußleiste; gibt es keine, steht dort „Störungsmeldungen derzeit nicht verfügbar“. Der Feed kennzeichnet Geplantes
   nicht, `ist_geplant()` erkennt es an den Zeiten: keine Uhrzeit in der Zeitangabe („Seit 09:32“), und dazu am Vortag
   angekündigt, Ende mindestens 14 Tage nach dem Beginn oder Beginn um Mitternacht (nicht bei der ÖBB). Was nur „Heute“

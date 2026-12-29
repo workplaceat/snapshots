@@ -8,11 +8,12 @@ Ein Modul je Aufgabe (jeweils mit eigener Beschreibung am Dateianfang):
     meldung   eine Meldung des Feeds: Titel in Linien und Überschrift, Text und Zeitangabe zerlegen
     quelle    den RSS-Feed laden und einlesen
     linien    Verkehrsmittel und Farbe einer Linie (U6, S80, 13A, N31 …)
-    geplant   Geplantes erkennen, ablegen und daraus lesen, falls der Feed ausfällt
+    ablage    alle Meldungen ablegen; daraus entstehen die Seiten
+    geplant   Geplantes erkennen: nur das gilt noch, wenn der Feed ausfällt
     herkunft  Quellenangabe je Quelle (Lizenzen)
     masse     wie groß Schrift und Linienkacheln sein dürfen, damit alles ins Bild passt
     seite     HTML der Seiten
     ablauf    vom Aufruf bis zu den Dateien, Fehlerverhalten
 
-Abhängigkeiten laufen nur in eine Richtung: ablauf → quelle/geplant/seite → herkunft/linien/masse/meldung.
+Abhängigkeiten laufen nur in eine Richtung: ablauf → quelle/ablage/geplant/seite → herkunft/linien/masse/meldung.
 """

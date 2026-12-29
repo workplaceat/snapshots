@@ -5,8 +5,8 @@
 # Aufruf (aus dem Wurzelverzeichnis des Repos): bash .github/workflows/kalender_schritt.sh
 # Umgebung: ICS_URL (geheime ICS-Adresse, nur für erstelle_kalender.py), BASE_URL (veröffentlichte Seiten)
 #
-# 1. Seite neu erstellen (erstelle_kalender.py).
-# 2. Sonst aus dem Plan der nächsten Wochen, den jeder gute Lauf als kuechendienst/plan.json mitveröffentlicht
+# 1. Kalender abrufen, den Plan ablegen und die Seite daraus erstellen (erstelle_kalender.py).
+# 2. Sonst aus dem zuletzt veröffentlichten Plan, den jeder gute Lauf als kuechendienst/plan.json mitgibt
 #    (kalender/plan.py). Er bleibt auch dann im Deploy, wenn er nicht bis zu dieser Woche reicht.
 # 3. Sonst den veröffentlichten Stand übernehmen (nur eine echte Küchendienst-Seite mit class="kuechendienst").
 #    Die Zeile „Zuletzt aktualisiert“ zeigt dann weiter den Zeitpunkt des letzten Erfolgs.

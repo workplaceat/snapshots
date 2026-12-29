@@ -2,7 +2,8 @@
 """
 Plan: die Küchendienste dieser und der nächsten Wochen, mitveröffentlicht als kuechendienst/plan.json.
 
-Lässt sich die ICS-Quelle nicht abrufen, entsteht die Seite daraus (Wunsch des Nutzers, 29.12.2026): Die Dienste sind
+Er ist die Ablage zwischen Quelle und Anzeige: Die Seite entsteht immer daraus. Lässt sich die ICS-Quelle nicht abrufen, ist
+es der zuletzt veröffentlichte (Wunsch des Nutzers, 29.12.2026): Die Dienste sind
 lange im Voraus geplant, also stimmt sie auch nach einem Wochenwechsel. Ohne den Plan bliebe das Team der Vorwoche stehen.
 
 Die Datei ist öffentlich. Sie enthält deshalb nur, was auch auf der Seite steht (Küche, Wer, Tage), nie einen anderen
