@@ -12,7 +12,7 @@ import html
 from datetime import datetime
 from typing import Optional
 
-from . import farben
+from . import farben, modell
 from . import format as fmt
 
 F = farben.AKTIV
@@ -25,6 +25,12 @@ REGEN = F.regen
 MERKMAL = 'class="wetter"'
 
 QUELLE = "Datenquelle: GeoSphere Austria – data.hub.geosphere.at · MET Norway – api.met.no (CC BY 4.0)"
+
+# Ist die GeoSphere-Vorhersage ausgefallen, steht hier, woher die Vorhersage stattdessen kommt
+_ERSATZQUELLEN = {
+    modell.DWD: "Deutscher Wetterdienst – opendata.dwd.de",
+    modell.METNO: "MET Norway – api.met.no",
+}
 
 # Logo-Zeichen (das „r“ aus zwei Balken, wie auf der Küchendienst-Seite) als Inline-SVG
 _LOGO = (
@@ -73,16 +79,23 @@ def tropfen(groesse: int) -> str:
     return _TROPFEN.format(g=groesse)
 
 
-def seite(titel: str, stand: Optional[datetime], inhalt: str, css: str = "",
-          vorhersage_von: Optional[datetime] = None) -> str:
+def fusszeile(w: modell.Wetter) -> str:
+    """Quellenangabe (Pflicht nach CC BY 4.0); bei einem Ausfall der GeoSphere auch, welche Vorhersage gezeigt wird."""
+    if w.quelle in _ERSATZQUELLEN:
+        return (f"Ersatzvorhersage: {_ERSATZQUELLEN[w.quelle]} · "
+                "Messwerte: GeoSphere Austria – data.hub.geosphere.at (CC BY 4.0, Daten bearbeitet)")
+    if w.vorhersage_von is not None:  # aus der Ablage
+        von = w.vorhersage_von
+        return f"Vorhersage vom {fmt.datum_kurz(von.date())}, {fmt.uhrzeit(von)} Uhr · {QUELLE}"
+    return QUELLE
+
+
+def seite(titel: str, stand: Optional[datetime], inhalt: str, css: str = "", fuss: str = QUELLE) -> str:
     """
     Vollständiges HTML-Dokument mit Kopf (Ort, Datum, Stand) und Quellenangabe.
     stand=None: Platzhalterseite ohne Datum.
-    vorhersage_von: nur bei einer Vorhersage aus der Ablage; ihr Alter steht dann vor der Quellenangabe.
+    fuss: Quellenangabe, siehe fusszeile().
     """
-    fuss = QUELLE
-    if vorhersage_von is not None:
-        fuss = f"Vorhersage vom {fmt.datum_kurz(vorhersage_von.date())}, {fmt.uhrzeit(vorhersage_von)} Uhr · {QUELLE}"
     zeit = ""
     if stand is not None:
         zeit = (

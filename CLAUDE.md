@@ -103,7 +103,8 @@ Schrittnummern in `tests/test_workflow.py` anpassen; die Tests prüfen dann jede
   Ort, Beschreibung oder Teilnehmer (Tests: `NurKuechendienste` in `tests/test_kuechendienst.py`).
 - **Bei einem Ausfall der Quelle das zeigen, was dann noch stimmt** (29.12.2026, je Seite vom Nutzer festgelegt):
   Küchendienst aus dem Plan der nächsten Wochen („lang im Voraus geplant“), bei den Störungen nur noch Geplantes
-  („aktuelle Meldungen … wegfallen“), Wetter aus der abgelegten Vorhersage. Die Snapshots behalten ihr letztes Bild („da
+  („aktuelle Meldungen … wegfallen“), Wetter von einem anderen Wetterdienst (siehe
+  „Wetterseiten“), zuletzt aus der abgelegten Vorhersage. Die Snapshots behalten ihr letztes Bild („da
   wir nicht in die Zukunft blicken können“). Fehlt auch die Ablage, bleibt die veröffentlichte Seite stehen, nie ein 404.
   Die Ablagen (`kuechendienst/plan.json`, `stoerungen/geplant.json`, `wetter/vorhersage.json`) sind öffentlich und
   müssen in jedem Deploy dabei sein, sonst sind sie weg. Die ICS-Datei selbst wird nie abgelegt.
@@ -556,7 +557,8 @@ Ersetzt das Wetter-Widget von EasySignage (dessen Werte für Wien oft falsch war
 durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächste 12 h), `woche/` (7 Tage),
 `uebersicht/` (alles auf einen Blick); dazu die Linkliste `public/wetter/index.html`.
 
-- Code modular in `.github/workflows/wetter/`: `quellen/` (`geosphere`, `metno`, `ablage`, gemeinsamer `abruf`) →
+- Code modular in `.github/workflows/wetter/`: `quellen/` (`geosphere`, `dwd`, `metno`, `ablage`, gemeinsamer `abruf`) →
+  `vorhersage.waehlen()` (welche Vorhersage gilt) →
   `modell.zusammenfuehren()` → `seiten/<seite>.py`; dazu `wettercodes`, `sonne`, `symbole`, `format`, `layout`, `farben`.
   Einstieg `.github/workflows/erstelle_wetter.py`, Workflow-Schritt **5b** (eigener Schritt, ohne Secrets).
   Neue Seite = neues Modul in `seiten/` + Eintrag in `SEITEN`; der Workflow liest die Liste über
@@ -586,14 +588,25 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
 - „Heute“ umfasst nur die Zeit vom Stand bis Mitternacht: Die Vorhersage beginnt jetzt, gefallene Mengen
   liefert keine Quelle. Deshalb heißt die Zeile auf der Seite „Jetzt“ „Niederschlag bis 24 Uhr“; Min/Max von
   „Heute“ gelten ebenso nur für den Rest des Tages.
+- **Ausfall der GeoSphere-Vorhersage** (`vorhersage.py`, Wunsch des Nutzers, 29.12.2026: „DWD Open Data (opendata.dwd.de) als Failover“).
+  Antwortet sie nicht oder unbrauchbar, gilt der Reihe nach (`::warning::`, in der Fußzeile steht die Quelle):
+  1. Deutscher Wetterdienst (`quellen/dwd.py`): MOSMIX_L, die Stationsvorhersage für Wien Innere Stadt (11034), also
+     dieselbe Station wie die Messwerte; stündlich, zehn Tage, alle 6 Stunden neu, ein Abruf mit 17 KB. Auch die Tage
+     kommen dann von dort. Älter als 24 Stunden gilt sie nicht.
+  2. MET Norway (`metno.stunden_einlesen()`): Stundenwerte für rund 2,5 Tage, ohne Böen (globales Modell, 9 km).
+  3. die abgelegte Vorhersage (nächster Punkt).
+
+  ICON-D2, das feinste Modell des DWD (2 km), ist geprüft und verworfen: gut 300 Rasterdateien und grob 200 MB je Lauf,
+  dazu eine Bibliothek für GRIB2. An der Station war es am 29.12.2026 auch nicht genauer (mittlerer Fehler der Temperatur
+  0,6 °C, MOSMIX aus denselben Läufen 0,2 bis 0,3 °C; ein Tag, nur Temperatur).
 - **Abgelegte Vorhersage** (`quellen/ablage.py`, 29.12.2026): Jeder gute Lauf veröffentlicht die Antwort der GeoSphere samt
-  Abrufzeit als `wetter/vorhersage.json`. Antwortet die GeoSphere nicht oder unbrauchbar, entstehen die Seiten daraus
+  Abrufzeit als `wetter/vorhersage.json`. Antwortet kein Wetterdienst, entstehen die Seiten daraus
   (`::warning::`); Messwert, Stunden und Tage bleiben aktuell, und in der Fußzeile steht „Vorhersage vom …“. Anlass: Am
   28./29.12.2026 scheiterten 13 von 23 Läufen an der Vorhersage, die Seiten waren bis zu 12 Stunden alt. Die Datei muss in
   jedem Deploy dabei sein, sonst ist sie weg: Auch eine wiederverwendete wird wieder abgelegt (mit alter Abrufzeit), und
   `wetter_schritt.sh` nimmt sie mit, wenn es den veröffentlichten Stand übernimmt. Sie trägt gut zwei Tage, mindestens
   12 Stunden müssen noch vor ihr liegen (`MIN_STUNDEN`).
-- Fehlerverhalten: Ohne GeoSphere-Vorhersage und ohne brauchbare Ablage → je Seite veröffentlichten Stand übernehmen
+- Fehlerverhalten: Ohne Vorhersage eines Wetterdienstes und ohne brauchbare Ablage → je Seite veröffentlichten Stand übernehmen
   (nur mit Merkmal `class="wetter"` und nur vollständig angekommen: nach einer abgebrochenen Übertragung
   folgen weitere Versuche, siehe „Vollständige Bilder“); HTTP 404 (Erstlauf) → Platzhalter; sonst Abbruch
   des Laufs. Fallen nur Messstation (oder Messung älter als 2 h) oder MET Norway aus → `::warning::`, Seiten
@@ -607,8 +620,9 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
   bleiben bewusst in Wetterfarben. Nur Farbwerte übernehmen, keine Texte aus dem (internen) Styleguide.
 - Für Tizen 4.0 (Chromium 56, siehe „Anzeigegerät“ oben): kein JavaScript, kein CSS-Grid, kein `gap`, keine
   externen Abrufe (Symbole als Inline-SVG); feste 1920×1080. Kopf zeigt „Stand hh:mm Uhr“ (Zeit der Messung), damit Veraltetes auffällt.
-- Grenzen: GeoSphere 240 Anfragen/h (ein Lauf braucht zwei), MET Norway 20/s (ein Lauf braucht eine).
-- Die APIs sind aus Cloud-Sessions nicht erreichbar (Proxy); Beispieldaten in `tests/daten/wien-2026-12-03/`.
+- Grenzen: GeoSphere 240 Anfragen/h (ein Lauf braucht zwei), MET Norway 20/s (ein Lauf braucht eine). Der DWD nennt keine.
+- Aus Cloud-Sessions sind die APIs erreichbar, seit der Nutzer sie am 29.12.2026 in der Umgebung freigegeben hat.
+  Beispieldaten in `tests/daten/wien-2026-12-03/` und (Ausfall der GeoSphere) `wien-2026-12-29/`.
 - Tests: `tests/test_wetter.py`, `tests/test_wetter_workflow.py` (Schritt 5b, `wetter_schritt.sh`, gegen lokalen Server),
   `tests/test_wetterlagen.py`: jede Seite mit jeder Wetterlage aus `tests/wetterlagen.py` (alle 32 Codes, Nacht,
   Hitze/Kälte, Starkregen, Station/Wind/MET ausgefallen). Vorschau zum Ansehen im Browser:

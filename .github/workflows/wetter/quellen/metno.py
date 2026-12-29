@@ -3,16 +3,23 @@ MET Norway Locationforecast 2.0 (https://api.met.no), Lizenz CC BY 4.0.
 
 Liefert die Tage, die das GeoSphere-Modell nicht mehr abdeckt (bis etwa 9 Tage).
 Verwendet werden die 6-Stunden-Blöcke ab 00/06/12/18 UTC mit Symbol, Höchst-/Tiefstwert
-und Niederschlag. Bedingungen: aussagekräftiger User-Agent (siehe abruf.py), höchstens
+und Niederschlag (einlesen()).
+
+Dazu stündliche Werte für die ersten rund 2,5 Tage (stunden_einlesen()): die zweite Reserve, wenn weder
+die GeoSphere noch der Deutsche Wetterdienst antwortet (siehe vorhersage.py). Außerhalb Nordeuropas stammen
+sie vom globalen Modell des ECMWF (rund 9 km), Böen gibt es dort nicht.
+
+Bedingungen: aussagekräftiger User-Agent (siehe abruf.py), höchstens
 20 Anfragen/s; ein Lauf braucht eine.
 """
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from typing import Optional
 
-from .. import modell
-from ..modell import DatenFehler, Tag
+from .. import modell, sonne
+from ..modell import DatenFehler, Stunde, Tag
 from .abruf import hole_json
 from .ort import BREITE, HOEHE, LAENGE
 
@@ -51,17 +58,53 @@ def symbolcode(symbol: str) -> int:
     return SYMBOLE[basis]
 
 
-def einlesen(daten: dict) -> tuple[Tag, ...]:
-    """Tage (Wiener Datum) aus den 6-Stunden-Blöcken; nur Tage mit mindestens drei Blöcken."""
+def _reihe(daten: dict) -> list:
     try:
         reihe = daten["properties"]["timeseries"]
     except (KeyError, TypeError):
         raise DatenFehler("Antwort unvollständig (metno.timeseries)") from None
     if not isinstance(reihe, list):
         raise DatenFehler("Antwort unvollständig (metno.timeseries)")
+    return reihe
 
+
+def stunden_einlesen(daten: dict) -> tuple[Stunde, ...]:
+    """
+    Die stündlichen Werte. MET nennt Symbol und Niederschlag für die Stunde ab `time`, die Seiten zeigen sie wie
+    die GeoSphere für die Stunde bis zur genannten Uhrzeit: Beides kommt deshalb aus dem Eintrag davor. Die erste
+    Stunde hat keinen; dort gilt das Symbol der Stunde danach, die Menge bleibt offen.
+    """
+    stunden = []
+    davor: tuple[datetime, int, Optional[float]] | None = None  # (Ende der Stunde, Code, Menge)
+    for eintrag in _reihe(daten):
+        if not isinstance(eintrag, dict):
+            continue
+        d = eintrag.get("data") or {}
+        eine = d.get("next_1_hours")
+        if not isinstance(eine, dict):
+            continue  # ab hier nur noch 6-Stunden-Blöcke
+        zeit = modell.zeitpunkt(eintrag.get("time"), "metno.time")
+        code = symbolcode((eine.get("summary") or {}).get("symbol_code", ""))
+        menge = modell.zahl((eine.get("details") or {}).get("precipitation_amount"), "metno.precipitation_amount")
+        werte = (d.get("instant") or {}).get("details") or {}
+        code_bis, menge_bis = davor[1:] if davor and davor[0] == zeit else (code, None)
+        stunden.append(Stunde(
+            zeit=zeit,
+            temperatur=modell.temperatur(werte.get("air_temperature"), "metno.air_temperature"),  # type: ignore[arg-type]
+            code=code_bis,
+            ist_tag=sonne.ist_tag(zeit),
+            niederschlag=menge_bis,
+            wind=modell.km_h(modell.zahl(werte.get("wind_speed"), "metno.wind_speed")),
+            boeen=modell.km_h(modell.zahl(werte.get("wind_speed_of_gust"), "metno.wind_speed_of_gust")),
+        ))
+        davor = (zeit + timedelta(hours=1), code, menge)
+    return tuple(stunden)
+
+
+def einlesen(daten: dict) -> tuple[Tag, ...]:
+    """Tage (Wiener Datum) aus den 6-Stunden-Blöcken; nur Tage mit mindestens drei Blöcken."""
     bloecke: dict[date, list[tuple[int, bool, float, float, float]]] = {}
-    for eintrag in reihe:
+    for eintrag in _reihe(daten):
         if not isinstance(eintrag, dict):
             continue
         beginn = modell.zeitpunkt(eintrag.get("time"), "metno.time")
@@ -89,6 +132,6 @@ def einlesen(daten: dict) -> tuple[Tag, ...]:
             max=max(x[2] for x in b),
             min=min(x[3] for x in b),
             niederschlag=round(sum(x[4] for x in b), 1),
-            quelle="MET Norway",
+            quelle=modell.METNO,
         ))
     return tuple(tage)

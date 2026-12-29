@@ -4,7 +4,7 @@
 Tests für den Workflow-Schritt „5b. Wetterseiten erstellen“ in snapshots.yml (wetter_schritt.sh).
 
 Das Skript läuft so, wie der Workflow es aufruft, in einem Arbeitsverzeichnis, in dem der
-Abruf bei GeoSphere und MET Norway immer scheitert.
+Abruf bei GeoSphere, Deutschem Wetterdienst und MET Norway immer scheitert.
 Ein lokaler HTTP-Server spielt die veröffentlichte Seite (BASE_URL). Geprüft wird
 das Fehlerverhalten: abgelegte Vorhersage verwenden, sonst veröffentlichten Stand übernehmen (nur vollständig angekommen),
 Platzhalter nur beim Erstlauf (404), sonst Abbruch. Benötigt bash und curl.
@@ -82,8 +82,9 @@ class WetterSchrittTest(unittest.TestCase):
             f.write("\n\nfrom .abruf import AbrufFehler\n\n"
                     "def lade_vorhersage(*args, **kwargs):\n    raise AbrufFehler('Test: kein Netz')\n\n"
                     "lade_messung = lade_vorhersage\n")
-        with open(ziel / "wetter" / "quellen" / "metno.py", "a", encoding="utf-8") as f:
-            f.write("\n\nfrom .geosphere import lade_vorhersage as lade\n")
+        for quelle in ("dwd", "metno"):
+            with open(ziel / "wetter" / "quellen" / f"{quelle}.py", "a", encoding="utf-8") as f:
+                f.write("\n\nfrom .geosphere import lade_vorhersage as lade\n")
         # "Veröffentlichte Seite"
         self.web = tmp / "web"
         (self.web / "base").mkdir(parents=True)

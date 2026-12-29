@@ -162,7 +162,8 @@ jobs:
         run: bash .github/workflows/kalender_schritt.sh
 
       - name: 5b. Wetterseiten erstellen
-        # Daten von GeoSphere Austria und MET Norway (frei, ohne Schlüssel); Ersatz siehe wetter_schritt.sh
+        # Daten von GeoSphere Austria, Deutschem Wetterdienst und MET Norway (frei, ohne Schlüssel); Ersatz siehe
+        # wetter_schritt.sh
         run: bash .github/workflows/wetter_schritt.sh
 
       - name: 5c. Störungsseiten erstellen

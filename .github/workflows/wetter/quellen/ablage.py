@@ -1,8 +1,8 @@
 """
 Ablage: die letzte gute GeoSphere-Vorhersage, mitveröffentlicht als wetter/vorhersage.json.
 
-Antwortet die GeoSphere nicht, entstehen die Seiten daraus: Die Vorhersage reicht mehr als zwei Tage voraus, Messwert,
-Uhrzeiten und Tage bleiben so aktuell. Ohne sie bliebe die ganze Seite stehen (am 28./29.12.2026 bis zu zwölf Stunden).
+Antwortet kein Wetterdienst (siehe vorhersage.py), entstehen die Seiten daraus: Die Vorhersage reicht mehr als zwei Tage
+voraus, Messwert, Uhrzeiten und Tage bleiben so aktuell. Ohne sie bliebe die ganze Seite stehen.
 
 Die Datei enthält die unveränderte Antwort der GeoSphere und die Zeit des Abrufs. Sie muss in jedem Deploy dabei sein,
 sonst ist sie weg: Auch eine wiederverwendete Vorhersage wird deshalb wieder abgelegt, mit ihrer alten Abrufzeit.

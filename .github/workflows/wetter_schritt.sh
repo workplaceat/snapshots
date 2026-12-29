@@ -2,10 +2,12 @@
 # Schritt „5b. Wetterseiten erstellen“ in snapshots.yml: public/wetter/<seite>/index.html.
 #
 # Aufruf (aus dem Wurzelverzeichnis des Repos): bash .github/workflows/wetter_schritt.sh
-# Umgebung: BASE_URL (veröffentlichte Seiten). Keine Secrets: Die Daten sind frei (GeoSphere, MET Norway).
+# Umgebung: BASE_URL (veröffentlichte Seiten). Keine Secrets: Die Daten sind frei
+# (GeoSphere, Deutscher Wetterdienst, MET Norway).
 #
-# 1. Wetterseiten neu erstellen (erstelle_wetter.py). Antwortet die GeoSphere nicht, nimmt das Skript die zuletzt
-#    abgelegte Vorhersage (wetter/vorhersage.json auf den veröffentlichten Seiten).
+# 1. Wetterseiten neu erstellen (erstelle_wetter.py). Antwortet die GeoSphere nicht, nimmt das Skript die
+#    Vorhersage des Deutschen Wetterdienstes, dann die von MET Norway, zuletzt die abgelegte
+#    (wetter/vorhersage.json auf den veröffentlichten Seiten).
 # 2. Sonst je Seite den veröffentlichten Stand übernehmen (nur echte Wetterseiten mit class="wetter").
 #    Die Seiten zeigen „Stand hh:mm Uhr“, ein älterer Stand ist auf dem TV also erkennbar.
 # 3. Noch nie veröffentlichte Seiten (HTTP 404, erster Lauf) bekommen einen Platzhalter.

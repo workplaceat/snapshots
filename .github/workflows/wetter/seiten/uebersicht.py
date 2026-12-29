@@ -47,4 +47,4 @@ def html(w: Wetter) -> str:
         "</div>"
         f'<div class="u-tage">{tage}</div>'
     )
-    return layout.seite(TITEL, w.stand, inhalt, CSS, w.vorhersage_von)
+    return layout.seite(TITEL, w.stand, inhalt, CSS, layout.fusszeile(w))
