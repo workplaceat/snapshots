@@ -1,12 +1,22 @@
 """
-Datenquellen der Wetterseiten.
+Datenquellen der Wetterseiten, je Quelle ein Modul. Alle liefern freie Daten unter CC BY 4.0, auch für kommerzielle Nutzung.
 
-- geosphere: GeoSphere Austria (amtlicher Wetterdienst), Messstation Wien Innere Stadt und
-  Vorhersagemodell mit 1 km Auflösung (etwa 2,5 Tage)
-- dwd: Deutscher Wetterdienst, Stationsvorhersage für Wien Innere Stadt; Ersatz, wenn die GeoSphere ausfällt
-- metno: MET Norway (norwegischer Wetterdienst), Vorhersage für die Tage danach; zweiter Ersatz
-- ablage: die letzte gute Vorhersage jeder Quelle, mitveröffentlicht für den Fall, dass keine antwortet
+Eine Vorhersage hat
+  DATEI  – Name der Rohdaten bei erstelle_wetter.py --daten (Tests, Vorschau)
+  lade() – Rohdaten aus dem Netz
+  stand(antwort, jetzt) – geprüft und umgewandelt (modell.Stand)
+Neue Quelle = neues Modul + Name in modell.py + Eintrag in VORHERSAGEN: Dann kommt sie in Ablage und Archiv. Ob und
+wofür sie gezeigt wird, entscheidet auswahl.py.
 
-Alle liefern freie Daten unter CC BY 4.0, auch für kommerzielle Nutzung.
-Jede Quelle (außer der Ablage) hat lade() (Rohdaten) und einlesen() (prüfen, umwandeln).
+Die Messstation (station) hat statt stand() einlesen(). Gemeinsames: abruf (HTTP), datahub (GeoSphere).
 """
+
+from .. import modell
+from . import dwd, geosphere, metno, nowcast
+
+VORHERSAGEN = {
+    modell.GEOSPHERE: geosphere,
+    modell.DWD: dwd,
+    modell.METNO: metno,
+    modell.NOWCAST: nowcast,
+}

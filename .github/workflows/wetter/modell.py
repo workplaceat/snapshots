@@ -4,7 +4,7 @@ Datenobjekte der Wetterseiten und das Zusammenführen der Quellen.
 Alle Zeiten sind zeitzonenbewusst in Wiener Ortszeit (Europe/Vienna).
 
 - Aktuell: Messwerte der Station (GeoSphere), Wettersymbol aus der Vorhersage
-- Stunden: Vorhersagemodell der GeoSphere (etwa 2,5 Tage), bei einem Ausfall eine Ersatzquelle (vorhersage.py)
+- Stunden: Vorhersagemodell der GeoSphere (etwa 2,5 Tage), bei einem Ausfall eine Ersatzquelle (auswahl.py)
 - Tage: aus diesen Stunden, solange sie den Tag abdecken, danach MET Norway
 
 Fehlt Wesentliches oder sind Werte unplausibel, wird DatenFehler ausgelöst: Dann
@@ -27,7 +27,10 @@ WIEN = ZoneInfo("Europe/Vienna")
 GEOSPHERE = "GeoSphere Austria"
 DWD = "Deutscher Wetterdienst"
 METNO = "MET Norway"
-QUELLEN = (GEOSPHERE, DWD, METNO)  # in der Reihenfolge, in der sie gelten (vorhersage.py)
+QUELLEN = (GEOSPHERE, DWD, METNO)  # in der Reihenfolge, in der sie gelten (auswahl.py)
+NOWCAST = "GeoSphere-Nowcast"  # nur drei Stunden, ohne Wettersymbol: allein keine Vorhersage für die Seiten
+ABGELEGT = QUELLEN + (NOWCAST,)  # was jeder Lauf holt und aufhebt (ablage.py, archiv.py)
+STATION = "Messstation"
 
 # Plausible Grenzen (°C); außerhalb davon ist eine Antwort fehlerhaft
 MIN_TEMP = -45.0
@@ -65,7 +68,7 @@ class Messung:
 class Stunde:
     zeit: datetime
     temperatur: float
-    code: int
+    code: Optional[int]  # None nur beim Nowcast, den die Seiten nicht zeigen
     ist_tag: bool
     niederschlag: Optional[float]  # mm in der Stunde bis `zeit`
     wind: Optional[float] = None   # km/h
@@ -84,6 +87,18 @@ class Tag:
     min: float
     niederschlag: Optional[float]
     quelle: str
+
+
+@dataclass(frozen=True)
+class Stand:
+    """Was eine Quelle bei einem Abruf vorhergesagt hat."""
+    abgerufen: datetime
+    stunden: tuple[Stunde, ...]
+    tage: tuple[Tag, ...] = ()  # nur MET Norway
+
+    def reicht(self, jetzt: datetime, stunden: int = MIN_STUNDEN) -> bool:
+        """Sind noch so viele Stunden vor uns? Ohne Angabe: genug für die Seiten."""
+        return sum(s.zeit > jetzt for s in self.stunden) >= stunden
 
 
 @dataclass(frozen=True)
@@ -106,7 +121,7 @@ class Wetter:
     tage: tuple[Tag, ...]
     # Nur gesetzt, wenn die Vorhersage aus der Ablage kommt (keine Quelle verfügbar): Zeit ihres Abrufs
     vorhersage_von: Optional[datetime] = None
-    # Woher die Stunden kommen: die GeoSphere oder, wenn sie ausfällt, eine Ersatzquelle (siehe vorhersage.py)
+    # Woher die Stunden kommen: die GeoSphere oder, wenn sie ausfällt, eine Ersatzquelle (siehe auswahl.py)
     quelle: str = GEOSPHERE
 
     @property

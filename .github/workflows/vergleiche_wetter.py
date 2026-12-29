@@ -16,8 +16,8 @@ import argparse
 import sys
 from datetime import datetime, timedelta
 
-from wetter import modell, vergleich
-from wetter.quellen import ablage, geosphere
+from wetter import ablage, modell, vergleich
+from wetter.quellen import station
 from wetter.quellen.abruf import AbrufFehler
 
 BASIS = "https://workplaceat.github.io/snapshots"
@@ -42,7 +42,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         archiv = ablage.auspacken(ablage.lade(a.basis)).archiv
         jetzt = datetime.now(modell.WIEN)
-        messreihen = geosphere.messreihe_einlesen(geosphere.lade_messreihe(jetzt - timedelta(days=15), jetzt))
+        messreihen = station.reihe_einlesen(station.lade_reihe(jetzt - timedelta(days=15), jetzt))
         print(bericht(archiv, messreihen))
     except (AbrufFehler, modell.DatenFehler) as e:
         print(f"Fehler: {e}", file=sys.stderr)

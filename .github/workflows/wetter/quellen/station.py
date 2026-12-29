@@ -1,0 +1,79 @@
+"""
+Messwerte der GeoSphere Austria: Stationsnetz TAWES, 10-Minuten-Werte von Wien Innere Stadt (11034), Ersatz Hohe Warte
+(11035), falls dort Werte fehlen.
+
+Die Messreihe ist dieselbe Station rückwirkend, nur für den Vergleich der Quellen (vergleiche_wetter.py).
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Optional
+
+from .. import modell
+from ..modell import Messung
+from . import datahub
+from .datahub import werte, zeitreihen
+
+# Am Hauptbahnhof gibt es keine Station; Innere Stadt ist die nächste (etwa 1,6 km)
+STATIONEN = ("11034", "11035")  # Wien Innere Stadt, Wien Hohe Warte
+
+DATEI = "messung.json"
+
+
+def lade() -> dict:
+    return datahub.lade("GeoSphere-Messwerte", "station/current/tawes-v1-10min", ("TL", "RF", "FF", "FFX"),
+                        {"station_ids": ",".join(STATIONEN)})
+
+
+def einlesen(daten: dict) -> Optional[Messung]:
+    """Erste Station mit gültiger Temperatur, in der Reihenfolge von STATIONEN; sonst None."""
+    zeiten, features = zeitreihen(daten, "messung")
+    zeit = modell.zeitpunkt(zeiten[-1], "messung.timestamps")
+    nach_station = {str(f.get("properties", {}).get("station")): f for f in features if isinstance(f, dict)}
+    for station in STATIONEN:
+        f = nach_station.get(station)
+        if f is None:
+            continue
+        temp = modell.temperatur(werte(f, "TL", len(zeiten), "messung")[-1], "messung.TL", pflicht=False)
+        if temp is None:
+            continue
+        return Messung(
+            zeit=zeit,
+            temperatur=temp,
+            feuchte=modell.zahl(werte(f, "RF", len(zeiten), "messung")[-1], "messung.RF"),
+            wind=modell.km_h(modell.zahl(werte(f, "FF", len(zeiten), "messung")[-1], "messung.FF")),
+            boeen=modell.km_h(modell.zahl(werte(f, "FFX", len(zeiten), "messung")[-1], "messung.FFX")),
+        )
+    return None
+
+
+def lade_reihe(von: datetime, bis: datetime) -> dict:
+    return datahub.lade("GeoSphere-Messreihe", "station/historical/tawes-v1-10min", ("TL", "RR", "FF"), {
+        "station_ids": STATIONEN[0],
+        "start": f"{von.astimezone(timezone.utc):%Y-%m-%dT%H:%M}",
+        "end": f"{bis.astimezone(timezone.utc):%Y-%m-%dT%H:%M}",
+    })
+
+
+def reihe_einlesen(daten: dict) -> dict[str, dict[datetime, float]]:
+    """Gemessene Werte zur vollen Stunde je Größe (wie in archiv.py); Niederschlag: Summe der Stunde davor."""
+    zeiten, features = zeitreihen(daten, "messreihe")
+    n = len(zeiten)
+    nach_zeit = {}
+    temperatur, regen, wind = (werte(features[0], p, n, "messreihe") for p in ("TL", "RR", "FF"))
+    for i, z in enumerate(zeiten):
+        nach_zeit[modell.zeitpunkt(z, "messreihe.timestamps").timestamp()] = (temperatur[i], regen[i], wind[i])
+    reihen: dict[str, dict[datetime, float]] = {"temperatur": {}, "niederschlag": {}, "wind": {}}
+    for z, (t, _, w) in nach_zeit.items():
+        if z % 3600:
+            continue
+        stunde = datetime.fromtimestamp(z, modell.WIEN)
+        if t is not None:
+            reihen["temperatur"][stunde] = t
+        if w is not None:
+            reihen["wind"][stunde] = w * 3.6
+        mengen = [nach_zeit.get(z - 600 * i, (None, None, None))[1] for i in range(6)]
+        if None not in mengen:
+            reihen["niederschlag"][stunde] = round(sum(mengen), 1)
+    return reihen

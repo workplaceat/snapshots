@@ -6,7 +6,7 @@ Erstellt die Wetterseiten für Wien als statisches HTML (für die TVs, kein Java
 Ausgabe:
   public/wetter/<seite>/index.html   je Seite (jetzt, stunden, woche, uebersicht)
   public/wetter/index.html           Linkliste
-  public/wetter/vorhersage.json      Vorhersagen aller Quellen: für den nächsten Ausfall (quellen/ablage.py)
+  public/wetter/vorhersage.json      Vorhersagen aller Quellen: für den nächsten Ausfall (wetter/ablage.py)
                                      und für den Vergleich mit den Messwerten (wetter/archiv.py)
 
 Datenquellen (frei, CC BY 4.0, auch kommerziell nutzbar):
@@ -15,12 +15,12 @@ Datenquellen (frei, CC BY 4.0, auch kommerziell nutzbar):
   MET Norway – die weiteren Tage der 7-Tage-Vorschau
 Fallen Messstation oder MET Norway aus, entstehen die Seiten trotzdem (mit Warnung).
 Ohne GeoSphere-Vorhersage springt der Deutsche Wetterdienst ein, dann MET Norway, zuletzt die abgelegte Vorhersage
-(BASE_URL/wetter/vorhersage.json; Reihenfolge in wetter/vorhersage.py). Ist nichts davon zu gebrauchen, scheitert der
+(BASE_URL/wetter/vorhersage.json; Reihenfolge in wetter/auswahl.py). Ist nichts davon zu gebrauchen, scheitert der
 Lauf (veröffentlichter Stand bleibt).
 
 Aufrufe:
   erstelle_wetter.py                  Daten laden, alle Seiten schreiben
-  erstelle_wetter.py --daten VERZ     Rohdaten aus messung.json, vorhersage.json, dwd.kml, metno.json,
+  erstelle_wetter.py --daten VERZ     Rohdaten aus messung.json, vorhersage.json, dwd.kml, metno.json, nowcast.json,
                                       ablage.json statt aus dem Netz (Tests, Vorschau); --jetzt ZEIT dazu
   erstelle_wetter.py --platzhalter    nur fehlende Seiten durch einen Platzhalter ersetzen
                                       (erster Lauf ohne Daten, siehe snapshots.yml)
@@ -39,10 +39,8 @@ import sys
 from pathlib import Path
 
 from datetime import datetime
-from typing import Callable
 
-from wetter import layout, modell, vorhersage
-from wetter.quellen import ablage, dwd, geosphere, metno
+from wetter import ablage, auswahl, layout, modell, sammeln
 from wetter.quellen.abruf import AbrufFehler
 from wetter.seiten import SEITEN
 
@@ -88,55 +86,24 @@ def platzhalter_schreiben(ziel: Path = AUSGABE) -> list[str]:
     return neu
 
 
-class _Datei:
+def _datei(verzeichnis: str, name: str):
     """Rohdaten aus einem Verzeichnis statt aus dem Netz (Tests, Vorschau)."""
-
-    def __init__(self, verzeichnis: str):
-        self.verzeichnis = Path(verzeichnis)
-
-    def inhalt(self, datei: str) -> bytes:
-        pfad = self.verzeichnis / datei
-        if not pfad.exists():
-            raise AbrufFehler(f"{datei} fehlt.")
-        return pfad.read_bytes()
-
-    def json(self, name: str):
-        return lambda: json.loads(self.inhalt(f"{name}.json"))
-
-
-def quellen_waehlen(verzeichnis: str | None) -> tuple[vorhersage.Quellen, Callable[[], dict]]:
-    """(Quellen der Vorhersage, Abruf der Messwerte), aus dem Netz oder aus einem Verzeichnis."""
-    if verzeichnis:
-        d = _Datei(verzeichnis)
-        return vorhersage.Quellen(geosphere=d.json("vorhersage"), dwd=lambda: d.inhalt("dwd.kml"),
-                                  metno=d.json("metno"), ablage=d.json("ablage")), d.json("messung")
-    return vorhersage.Quellen(
-        geosphere=geosphere.lade_vorhersage,
-        dwd=dwd.lade,
-        metno=metno.lade,
-        ablage=lambda: ablage.lade(os.environ.get("BASE_URL", "")),
-    ), geosphere.lade_messung
+    pfad = Path(verzeichnis) / name
+    if not pfad.exists():
+        raise AbrufFehler(f"{name} fehlt.")
+    return json.loads(pfad.read_bytes()) if pfad.suffix == ".json" else pfad.read_bytes()
 
 
 def wetter_laden(verzeichnis: str | None = None, jetzt: datetime | None = None) -> tuple[modell.Wetter, ablage.Ablage]:
-    """
-    Lädt alle Quellen und führt sie zusammen; dazu, was abzulegen ist. Nur eine stündliche Vorhersage
-    ist Pflicht (von welchem Dienst, siehe wetter/vorhersage.py); fällt die Messstation aus, gibt es eine Warnung im
-    Workflow.
-    """
+    """Quellen → Ablage → Anzeige: was die Seiten zeigen, und die neue Ablage."""
     jetzt = jetzt or datetime.now(modell.WIEN)
-    quellen, lade_messung = quellen_waehlen(verzeichnis)
-    v = vorhersage.waehlen(quellen, jetzt)
-
-    messung = None
-    try:
-        messung = geosphere.messung_einlesen(lade_messung())
-        if messung is None:
-            print("::warning::Wetter: keine gültigen Messwerte der Station – Werte aus der Vorhersage.")
-    except (AbrufFehler, modell.DatenFehler) as e:
-        print(f"::warning::Wetter: Messwerte nicht verfügbar ({type(e).__name__}) – Werte aus der Vorhersage.")
-
-    return modell.zusammenfuehren(messung, v.stunden, v.weitere_tage, jetzt, v.von, v.quelle), v.abzulegen
+    if verzeichnis:
+        alt = ablage.vorige(lambda: _datei(verzeichnis, "ablage.json"))
+        neu, ausfaelle = sammeln.sammeln(lambda quelle: _datei(verzeichnis, quelle.DATEI), alt, jetzt)
+    else:
+        alt = ablage.vorige(lambda: ablage.lade(os.environ.get("BASE_URL", "")))
+        neu, ausfaelle = sammeln.sammeln(lambda quelle: quelle.lade(), alt, jetzt)
+    return auswahl.zeigen(neu, ausfaelle, jetzt), neu
 
 
 def main(argv: list[str] | None = None) -> int:

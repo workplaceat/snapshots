@@ -557,15 +557,19 @@ Ersetzt das Wetter-Widget von EasySignage (dessen Werte für Wien oft falsch war
 durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächste 12 h), `woche/` (7 Tage),
 `uebersicht/` (alles auf einen Blick); dazu die Linkliste `public/wetter/index.html`.
 
-- Code modular in `.github/workflows/wetter/`: `quellen/` (`geosphere`, `dwd`, `metno`, `ablage`, gemeinsamer `abruf`) →
-  `vorhersage.waehlen()` (welche Vorhersage gilt, was abgelegt wird) →
-  `modell.zusammenfuehren()` → `seiten/<seite>.py`; dazu `wettercodes`, `sonne`, `symbole`, `format`, `layout`, `farben`.
+- Code modular in `.github/workflows/wetter/`, Aufbau **Quellen → Ablage → Anzeige** (Nutzer, 29.12.2026: „Quellen -> Cache ->
+  Anzeige“, „sehr modular und clever“): `sammeln.py` holt alle `quellen/` gleichzeitig (`geosphere`, `dwd`, `metno`,
+  `nowcast`, `station`; gemeinsam `abruf`, `datahub`) und füllt die Ablage (`ablage.py`), `auswahl.py` entscheidet allein aus
+  ihr, was gezeigt wird → `modell.zusammenfuehren()` → `seiten/<seite>.py`; dazu `wettercodes`, `sonne`, `symbole`,
+  `format`, `layout`, `farben`, `ort`. Welches Modul welches verwenden darf, prüft `Aufbau` in `tests/test_wetter.py`.
+  Neue Quelle = neues Modul in `quellen/` + Name in `modell.py` + Eintrag in `VORHERSAGEN` (`quellen/__init__.py`): Damit
+  steht sie in Ablage und Archiv; gezeigt wird sie erst, wenn `auswahl.py` sie nimmt.
   Einstieg `.github/workflows/erstelle_wetter.py`, Workflow-Schritt **5b** (eigener Schritt, ohne Secrets).
   Neue Seite = neues Modul in `seiten/` + Eintrag in `SEITEN`; der Workflow liest die Liste über
   `erstelle_wetter.py --liste`.
 - **Datenquellen (Entscheidung des Nutzers, 03.12.2026):** Open-Meteo wurde verworfen (freie API nur
   nicht-kommerziell). Stattdessen frei und auch kommerziell nutzbar (CC BY 4.0, Quellenangabe in der Fußzeile):
-  - Vorhersagepunkt für alle Quellen: Wien Hauptbahnhof (`quellen/ort.py`, Wunsch des Nutzers). Dort gibt es
+  - Vorhersagepunkt für alle Quellen: Wien Hauptbahnhof (`ort.py`, Wunsch des Nutzers). Dort gibt es
     keine Messstation; die nächste ist Innere Stadt (etwa 1,6 km), alle anderen liegen über 7 km entfernt.
   - GeoSphere Austria: aktuelle Werte von der Messstation Wien Innere Stadt (11034, Ersatz Hohe Warte 11035),
     Stunden und die ersten Tage aus dem Modell `nwp-v2-1h-1km` (1 km, etwa 61 h ab Modelllauf). Ein Tag kommt
@@ -588,7 +592,7 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
 - „Heute“ umfasst nur die Zeit vom Stand bis Mitternacht: Die Vorhersage beginnt jetzt, gefallene Mengen
   liefert keine Quelle. Deshalb heißt die Zeile auf der Seite „Jetzt“ „Niederschlag bis 24 Uhr“; Min/Max von
   „Heute“ gelten ebenso nur für den Rest des Tages.
-- **Ausfall der GeoSphere-Vorhersage** (`vorhersage.py`, Wunsch des Nutzers, 29.12.2026: „DWD Open Data (opendata.dwd.de) als Failover“).
+- **Ausfall der GeoSphere-Vorhersage** (`auswahl.py`, Wunsch des Nutzers, 29.12.2026: „DWD Open Data (opendata.dwd.de) als Failover“).
   Antwortet sie nicht oder unbrauchbar, gilt der Reihe nach (`::warning::`, in der Fußzeile steht die Quelle):
   1. Deutscher Wetterdienst (`quellen/dwd.py`): MOSMIX_L, die Stationsvorhersage für Wien Innere Stadt (11034), also
      dieselbe Station wie die Messwerte; stündlich, zehn Tage, alle 6 Stunden neu, ein Abruf mit 17 KB. Auch die Tage
@@ -599,17 +603,24 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
   ICON-D2, das feinste Modell des DWD (2 km), ist geprüft und verworfen: gut 300 Rasterdateien und grob 200 MB je Lauf,
   dazu eine Bibliothek für GRIB2. An der Station war es am 29.12.2026 auch nicht genauer (mittlerer Fehler der Temperatur
   0,6 °C, MOSMIX aus denselben Läufen 0,2 bis 0,3 °C; ein Tag, nur Temperatur).
-- **Abgelegte Vorhersagen aller Quellen** (`quellen/ablage.py`, Idee des Nutzers, 29.12.2026: „unseren Cache immer mit allen
+- **Ablage aller Quellen** (`ablage.py`, Idee des Nutzers, 29.12.2026: „unseren Cache immer mit allen
   verfügbaren Daten aller Quellen befüllen“): Jeder Lauf holt GeoSphere, DWD und MET Norway und veröffentlicht, was kam,
   mit Abrufzeit als `wetter/vorhersage.json`; von einer ausgefallenen Quelle bleibt der vorige Stand. Antwortet keine,
   entstehen die Seiten aus der neuesten abgelegten (`::warning::`); Messwert, Stunden und Tage bleiben aktuell, und in der
-  Fußzeile steht „Vorhersage vom …“. Fehlt nur MET Norway, kommen die späteren Tage der Woche vom letzten Abruf. Anlass: Am
+  Fußzeile steht „Vorhersage vom …“. Fehlt nur MET Norway, kommen die späteren Tage der Woche vom letzten Abruf. Auch die
+  letzte Messung steht darin und gilt bis zu zwei Stunden, wenn die Station nicht antwortet. Anlass: Am
   28./29.12.2026 scheiterten 13 von 23 Läufen an der Vorhersage, die Seiten waren bis zu 12 Stunden alt. Die Datei muss in
   jedem Deploy dabei sein, sonst ist sie weg; `wetter_schritt.sh` nimmt sie mit, wenn es den veröffentlichten Stand
   übernimmt. Mindestens 12 Stunden müssen noch vor ihr liegen (`MIN_STUNDEN`).
+- **Nowcast der GeoSphere** (`quellen/nowcast.py`, vom Nutzer am 29.12.2026 gewünscht): die nächsten drei Stunden, alle 15
+  Minuten neu aus Messwerten und Modell, also die aktuellste Quelle. Steht in Ablage und Archiv, wird aber noch nicht
+  gezeigt; er hat kein Wettersymbol und ist nie Ersatz für eine Vorhersage. Fehlt er, gibt es nur eine Zeile im Log. Er
+  antwortete am 29.12.2026 auch, während die Vorhersage der GeoSphere hing.
+- **Weitere Wetterdienste** lohnen sich nicht (Frage des Nutzers, 29.12.2026): MOSMIX verbindet schon ICON und das ECMWF,
+  MET Norway zeigt für Wien das ECMWF. Dessen offene Daten gibt es nur in Schritten von drei Stunden und als GRIB2.
 - **Archiv für den Vergleich** (`archiv.py`, in derselben Datei): was jede Quelle in den letzten 14 Tagen vorhergesagt hat, alle
-  drei Stunden ein Eintrag mit 48 Stunden, je Größe getrennt (Temperatur, Niederschlag, Symbolcode, Wind). Nachträglich
-  gibt es das nirgends. Zweck (Nutzer, 29.12.2026): je Größe die Quelle zeigen, die in Wien besser trifft. Umgestellt ist
+  drei Stunden ein Eintrag mit 48 Stunden (Nowcast: drei), je Größe getrennt (Temperatur, Niederschlag, Symbolcode, Wind).
+  Nachträglich gibt es das nirgends. Zweck (Nutzer, 29.12.2026): je Größe die Quelle zeigen, die in Wien besser trifft. Umgestellt ist
   noch nichts; entschieden wird mit Zahlen aus `python .github/workflows/vergleiche_wetter.py` (Fehler je Quelle und
   Vorlaufzeit, gegen die Messwerte der Station Innere Stadt). Dabei beachten: Symbol und Niederschlag gehören aus
   derselben Quelle, sonst steht eine Sonne neben 2 mm Regen. Feuchte und Wind zeigen die Seiten nur als Messwert.
@@ -619,7 +630,7 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
   (nur mit Merkmal `class="wetter"` und nur vollständig angekommen: nach einer abgebrochenen Übertragung
   folgen weitere Versuche, siehe „Vollständige Bilder“); HTTP 404 (Erstlauf) → Platzhalter; sonst Abbruch
   des Laufs. Fallen nur Messstation (oder Messung älter als 2 h) oder MET Norway aus → `::warning::`, Seiten
-  trotzdem (Werte aus der Vorhersage bzw. Woche kürzer). Meldungen nur mit Fehlertyp, ohne Traceback. Der
+  trotzdem (aus der Ablage, sonst Werte aus der Vorhersage bzw. Woche kürzer). Meldungen nur mit Fehlertyp, ohne Traceback. Der
   Abbruch, wenn eine Wetterseite weder neu noch veröffentlicht zu haben ist, hält auch Snapshots und Küchendienst
   dieses Laufs auf. Bewusst so belassen (Audit 03.12.2026): Beides zugleich ist selten, der nächste Lauf holt
   es nach, und ein Deploy ohne die Seite ersetzte sie auf dem TV durch einen 404.
@@ -632,7 +643,7 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
   bleiben bewusst in Wetterfarben. Nur Farbwerte übernehmen, keine Texte aus dem (internen) Styleguide.
 - Für Tizen 4.0 (Chromium 56, siehe „Anzeigegerät“ oben): kein JavaScript, kein CSS-Grid, kein `gap`, keine
   externen Abrufe (Symbole als Inline-SVG); feste 1920×1080. Kopf zeigt „Stand hh:mm Uhr“ (Zeit der Messung), damit Veraltetes auffällt.
-- Grenzen: GeoSphere 240 Anfragen/h (ein Lauf braucht zwei), MET Norway 20/s (ein Lauf braucht eine), DWD keine genannt
+- Grenzen: GeoSphere 240 Anfragen/h (ein Lauf braucht drei), MET Norway 20/s (ein Lauf braucht eine), DWD keine genannt
   (ein Lauf braucht eine).
 - Aus Cloud-Sessions sind die APIs erreichbar, seit der Nutzer sie am 29.12.2026 in der Umgebung freigegeben hat.
   Beispieldaten in `tests/daten/wien-2026-12-03/` und (Ausfall der GeoSphere) `wien-2026-12-29/`.

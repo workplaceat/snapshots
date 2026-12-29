@@ -1,0 +1,74 @@
+"""
+Ablage → Anzeige: welcher Stand welcher Quelle auf die Seiten kommt. Die Stunden kommen von der ersten, die gerade
+geantwortet hat:
+
+1. GeoSphere (Modell mit 1 km Auflösung)
+2. Deutscher Wetterdienst (Stationsvorhersage MOSMIX für Wien Innere Stadt)
+3. MET Norway
+4. hat keine geantwortet: von der zuletzt abgerufenen, solange sie weit genug reicht
+
+Die späteren Tage kommen von MET Norway, die aktuellen Werte von der Messstation; beide notfalls vom letzten Abruf. Weicht
+etwas vom Normalfall ab, gibt es eine Warnung am Lauf.
+
+Der Nowcast der GeoSphere wird (noch) nicht gezeigt. Soll je Größe die Quelle gelten, die in Wien am besten trifft
+(vergleiche_wetter.py), gehört das hierher.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Mapping, Optional
+
+from . import modell
+from .ablage import Ablage
+from .modell import Messung, Tag
+
+
+def _warnen(text: str) -> None:
+    print(f"::warning::Wetter: {text}")
+
+
+def _quelle(ablage: Ablage, ausfaelle: Mapping[str, Exception], jetzt: datetime) -> str:
+    for name in modell.QUELLEN:
+        if name not in ausfaelle:
+            if name != modell.GEOSPHERE:
+                _warnen(f"GeoSphere-Vorhersage nicht verfügbar ({type(ausfaelle[modell.GEOSPHERE]).__name__}) – "
+                        f"Ersatz: {name}.")
+            return name
+    brauchbar = [n for n in modell.QUELLEN if n in ablage.staende and ablage.staende[n].reicht(jetzt)]
+    if not brauchbar:
+        raise ausfaelle[modell.GEOSPHERE]
+    name = max(brauchbar, key=lambda n: ablage.staende[n].abgerufen)  # bei gleichem Alter die übliche Reihenfolge
+    _warnen(f"keine Quelle verfügbar – letzte Vorhersage vom {ablage.staende[name].abgerufen:%d.%m., %H:%M} Uhr "
+            f"verwendet ({name}).")
+    return name
+
+
+def _spaetere_tage(ablage: Ablage, ausfaelle: Mapping[str, Exception], jetzt: datetime, quelle: str) -> tuple[Tag, ...]:
+    stand = ablage.staende.get(modell.METNO)
+    tage = tuple(t for t in stand.tage if t.datum >= jetzt.date()) if stand else ()
+    if stand is None or stand.abgerufen < jetzt:
+        _warnen(f"MET Norway nicht verfügbar ({type(ausfaelle[modell.METNO]).__name__}) – "
+                + ("spätere Tage vom letzten Abruf." if tage else f"Vorschau nur so weit wie {quelle}."))
+    return tage
+
+
+def _messung(ablage: Ablage, ausfaelle: Mapping[str, Exception], jetzt: datetime) -> Optional[Messung]:
+    messung = ablage.messung
+    if messung and jetzt - messung.zeit > modell.MAX_ALTER_MESSUNG:
+        messung = None
+        if modell.STATION not in ausfaelle:
+            _warnen("Messwerte veraltet – Werte aus der Vorhersage.")
+    if modell.STATION in ausfaelle:
+        _warnen(f"Messwerte nicht verfügbar ({type(ausfaelle[modell.STATION]).__name__}) – "
+                + (f"letzte Messung von {messung.zeit:%H:%M} Uhr verwendet." if messung else "Werte aus der Vorhersage."))
+    return messung
+
+
+def zeigen(ablage: Ablage, ausfaelle: Mapping[str, Exception], jetzt: datetime) -> modell.Wetter:
+    """Ist gar nichts zu gebrauchen, gilt der Fehler der GeoSphere."""
+    quelle = _quelle(ablage, ausfaelle, jetzt)
+    stand = ablage.staende[quelle]
+    return modell.zusammenfuehren(
+        _messung(ablage, ausfaelle, jetzt), stand.stunden, _spaetere_tage(ablage, ausfaelle, jetzt, quelle), jetzt,
+        vorhersage_von=stand.abgerufen if quelle in ausfaelle else None, quelle=quelle)

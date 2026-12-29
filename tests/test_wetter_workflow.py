@@ -78,13 +78,10 @@ class WetterSchrittTest(unittest.TestCase):
         ziel = self.arbeit / ".github" / "workflows"
         shutil.copytree(REPO / ".github" / "workflows", ziel,
                         ignore=shutil.ignore_patterns("__pycache__", "*.yml"))
-        with open(ziel / "wetter" / "quellen" / "geosphere.py", "a", encoding="utf-8") as f:
-            f.write("\n\nfrom .abruf import AbrufFehler\n\n"
-                    "def lade_vorhersage(*args, **kwargs):\n    raise AbrufFehler('Test: kein Netz')\n\n"
-                    "lade_messung = lade_vorhersage\n")
-        for quelle in ("dwd", "metno"):
+        for quelle in ("geosphere", "dwd", "metno", "nowcast", "station"):
             with open(ziel / "wetter" / "quellen" / f"{quelle}.py", "a", encoding="utf-8") as f:
-                f.write("\n\nfrom .geosphere import lade_vorhersage as lade\n")
+                f.write("\n\nfrom .abruf import AbrufFehler\n\n"
+                        "def lade():\n    raise AbrufFehler('Test: kein Netz')\n")
         # "Veröffentlichte Seite"
         self.web = tmp / "web"
         (self.web / "base").mkdir(parents=True)
