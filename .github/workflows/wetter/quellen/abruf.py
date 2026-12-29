@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sys
 import time
-from typing import Callable, Optional, TypeVar
+from typing import Callable, TypeVar
 
 import requests
 
@@ -47,23 +47,3 @@ def _json_objekt(antwort: requests.Response) -> dict:
 
 def hole_json(name: str, url: str, params: dict[str, str], versuche: int = 3, pause: float = 5.0) -> dict:
     return hole(name, url, params, _json_objekt, versuche, pause)
-
-
-def einmal(lade: Callable[[], dict]) -> Callable[[], dict]:
-    """Derselbe Abruf, aber höchstens einmal je Lauf: Auch ein Fehlschlag gilt beim zweiten Aufruf weiter."""
-    ergebnis: Optional[dict] = None
-    fehler: Optional[AbrufFehler] = None
-
-    def laden() -> dict:
-        nonlocal ergebnis, fehler
-        if fehler is not None:
-            raise fehler
-        if ergebnis is None:
-            try:
-                ergebnis = lade()
-            except AbrufFehler as e:
-                fehler = e
-                raise
-        return ergebnis
-
-    return laden

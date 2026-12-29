@@ -1,38 +1,103 @@
 """
-Ablage: die letzte gute GeoSphere-Vorhersage, mitveröffentlicht als wetter/vorhersage.json.
+Ablage: die letzte gute Vorhersage jeder Quelle, mitveröffentlicht als wetter/vorhersage.json.
 
-Antwortet kein Wetterdienst (siehe vorhersage.py), entstehen die Seiten daraus: Die Vorhersage reicht mehr als zwei Tage
-voraus, Messwert, Uhrzeiten und Tage bleiben so aktuell. Ohne sie bliebe die ganze Seite stehen.
+Jeder Lauf holt alle Quellen und legt ab, was er bekommen hat; von einer ausgefallenen bleibt der vorige Stand. Fällt
+alles aus, entstehen die Seiten daraus (siehe vorhersage.py), und fehlt nur MET Norway, bleiben die späteren Tage der
+Woche erhalten. Die Datei muss in jedem Deploy dabei sein, sonst ist sie weg.
 
-Die Datei enthält die unveränderte Antwort der GeoSphere und die Zeit des Abrufs. Sie muss in jedem Deploy dabei sein,
-sonst ist sie weg: Auch eine wiederverwendete Vorhersage wird deshalb wieder abgelegt, mit ihrer alten Abrufzeit.
+Darin steht auch das Archiv für den Vergleich der Quellen (siehe archiv.py).
 """
 
 from __future__ import annotations
 
-from datetime import datetime
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from typing import Optional
 
-from .. import modell
-from ..modell import DatenFehler
+from .. import modell, sonne
+from ..modell import DatenFehler, Stunde, Tag
 from .abruf import AbrufFehler, hole_json
 
 DATEI = "vorhersage.json"
+
+
+@dataclass(frozen=True)
+class Stand:
+    """Was eine Quelle bei einem Abruf vorhergesagt hat."""
+    abgerufen: datetime
+    stunden: tuple[Stunde, ...]
+    tage: tuple[Tag, ...] = ()  # nur MET Norway
+
+
+@dataclass(frozen=True)
+class Ablage:
+    staende: dict[str, Stand] = field(default_factory=dict)  # je Quelle (modell.GEOSPHERE usw.)
+    archiv: dict = field(default_factory=dict)
 
 
 def lade(basis: str) -> dict:
     """basis: Adresse der veröffentlichten Seiten (BASE_URL)."""
     if not basis:
         raise AbrufFehler("Adresse der veröffentlichten Seiten fehlt.")
-    return hole_json("Abgelegte Vorhersage", f"{basis}/wetter/{DATEI}", {}, versuche=2, pause=2.0)
+    return hole_json("Abgelegte Vorhersagen", f"{basis}/wetter/{DATEI}", {}, versuche=3, pause=2.0)
 
 
-def packen(vorhersage: dict, abgerufen: datetime) -> dict:
-    return {"abgerufen": abgerufen.isoformat(timespec="seconds"), "vorhersage": vorhersage}
+def _rund(wert: Optional[float]) -> Optional[float]:
+    return None if wert is None else round(wert, 2)
 
 
-def auspacken(ablage: dict) -> tuple[dict, datetime]:
-    """(Antwort der GeoSphere, Zeit ihres Abrufs)"""
-    vorhersage = ablage.get("vorhersage")
-    if not isinstance(vorhersage, dict):
-        raise DatenFehler("Ablage ohne Vorhersage")
-    return vorhersage, modell.zeitpunkt(ablage.get("abgerufen"), "ablage.abgerufen")
+def packen(ablage: Ablage) -> dict:
+    return {
+        "quellen": {
+            name: {
+                "abgerufen": s.abgerufen.isoformat(timespec="seconds"),
+                "stunden": [[x.zeit.isoformat(timespec="minutes"), _rund(x.temperatur), x.code, _rund(x.niederschlag),
+                             _rund(x.wind), _rund(x.boeen)] for x in s.stunden],
+                "tage": [[t.datum.isoformat(), t.code, t.max, t.min, t.niederschlag] for t in s.tage],
+            } for name, s in ablage.staende.items()
+        },
+        "archiv": ablage.archiv,
+    }
+
+
+def _stunde(werte: list) -> Stunde:
+    zeit, temperatur, code, menge, wind, boeen = werte
+    beginn = modell.zeitpunkt(zeit, "ablage.zeit")
+    return Stunde(
+        zeit=beginn,
+        temperatur=modell.temperatur(temperatur, "ablage.temperatur"),  # type: ignore[arg-type]
+        code=int(modell.zahl(code, "ablage.code", pflicht=True)),  # type: ignore[arg-type]
+        ist_tag=sonne.ist_tag(beginn),
+        niederschlag=modell.zahl(menge, "ablage.niederschlag"),
+        wind=modell.zahl(wind, "ablage.wind"),
+        boeen=modell.zahl(boeen, "ablage.boeen"),
+    )
+
+
+def _tag(werte: list, quelle: str) -> Tag:
+    datum, code, hoch, tief, menge = werte
+    return Tag(
+        datum=date.fromisoformat(datum),
+        code=int(modell.zahl(code, "ablage.code", pflicht=True)),  # type: ignore[arg-type]
+        max=modell.temperatur(hoch, "ablage.max"),  # type: ignore[arg-type]
+        min=modell.temperatur(tief, "ablage.min"),  # type: ignore[arg-type]
+        niederschlag=modell.zahl(menge, "ablage.niederschlag"),
+        quelle=quelle,
+    )
+
+
+def auspacken(daten: dict) -> Ablage:
+    try:
+        staende = {
+            name: Stand(
+                abgerufen=modell.zeitpunkt(s["abgerufen"], "ablage.abgerufen"),
+                stunden=tuple(_stunde(w) for w in s["stunden"]),
+                tage=tuple(_tag(w, name) for w in s["tage"]),
+            ) for name, s in daten["quellen"].items() if name in modell.QUELLEN
+        }
+        archiv = daten["archiv"]
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise DatenFehler("Ablage unvollständig") from None
+    if not isinstance(archiv, dict):
+        raise DatenFehler("Ablage unvollständig")
+    return Ablage(staende, archiv)

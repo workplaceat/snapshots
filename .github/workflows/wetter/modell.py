@@ -27,6 +27,7 @@ WIEN = ZoneInfo("Europe/Vienna")
 GEOSPHERE = "GeoSphere Austria"
 DWD = "Deutscher Wetterdienst"
 METNO = "MET Norway"
+QUELLEN = (GEOSPHERE, DWD, METNO)  # in der Reihenfolge, in der sie gelten (vorhersage.py)
 
 # Plausible Grenzen (°C); außerhalb davon ist eine Antwort fehlerhaft
 MIN_TEMP = -45.0
@@ -103,7 +104,7 @@ class Wetter:
     aktuell: Aktuell
     stunden: tuple[Stunde, ...]
     tage: tuple[Tag, ...]
-    # Nur gesetzt, wenn die Vorhersage aus der Ablage kommt (GeoSphere ausgefallen): Zeit ihres Abrufs
+    # Nur gesetzt, wenn die Vorhersage aus der Ablage kommt (keine Quelle verfügbar): Zeit ihres Abrufs
     vorhersage_von: Optional[datetime] = None
     # Woher die Stunden kommen: die GeoSphere oder, wenn sie ausfällt, eine Ersatzquelle (siehe vorhersage.py)
     quelle: str = GEOSPHERE
