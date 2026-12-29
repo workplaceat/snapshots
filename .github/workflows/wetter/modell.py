@@ -4,7 +4,8 @@ Datenobjekte der Wetterseiten und das Zusammenführen der Quellen.
 Alle Zeiten sind zeitzonenbewusst in Wiener Ortszeit (Europe/Vienna).
 
 - Aktuell: Messwerte der Station (GeoSphere), Wettersymbol aus der Vorhersage
-- Stunden: Vorhersagemodell der GeoSphere (etwa 2,5 Tage), bei einem Ausfall eine Ersatzquelle (vorhersage.py)
+- Stunden: Vorhersagemodell der GeoSphere (etwa 2,5 Tage), bei einem Ausfall eine Ersatzquelle (auswahl.py);
+  die nächsten Stunden abgestimmt mit Messwert und Nowcast (abgleich.py)
 - Tage: aus diesen Stunden, solange sie den Tag abdecken, danach MET Norway
 
 Fehlt Wesentliches oder sind Werte unplausibel, wird DatenFehler ausgelöst: Dann
@@ -27,7 +28,12 @@ WIEN = ZoneInfo("Europe/Vienna")
 GEOSPHERE = "GeoSphere Austria"
 DWD = "Deutscher Wetterdienst"
 METNO = "MET Norway"
-QUELLEN = (GEOSPHERE, DWD, METNO)  # in der Reihenfolge, in der sie gelten (vorhersage.py)
+QUELLEN = (GEOSPHERE, DWD, METNO)  # in der Reihenfolge, in der sie gelten (auswahl.py)
+NOWCAST = "GeoSphere-Nowcast"  # nur drei Stunden, ohne Wettersymbol: allein keine Vorhersage für die Seiten
+ABGELEGT = QUELLEN + (NOWCAST,)  # was jeder Lauf holt und ablegt (ablage.py)
+STATION = "Messstation"
+ANGEZEIGT = "Angezeigt"  # was die Seiten daraus machen (abgleich.py)
+ARCHIVIERT = ABGELEGT + (ANGEZEIGT,)  # was archiv.py für den Vergleich aufhebt
 
 # Plausible Grenzen (°C); außerhalb davon ist eine Antwort fehlerhaft
 MIN_TEMP = -45.0
@@ -39,6 +45,9 @@ MIN_TAGE = 3
 
 # Messwerte, die älter sind, gelten als ausgefallen (dann Werte aus der Vorhersage)
 MAX_ALTER_MESSUNG = timedelta(hours=2)
+
+# Ein Nowcast, der vor längerer Zeit abgerufen wurde, zählt nicht mehr (er reicht nur drei Stunden)
+MAX_ALTER_NOWCAST = timedelta(hours=1)
 
 # Ein Tag wird aus den Vorhersagestunden gebildet, wenn sie ihn bis mindestens zu
 # dieser Uhrzeit abdecken (der Abend fehlt beim letzten Vorhersagetag oft)
@@ -65,7 +74,7 @@ class Messung:
 class Stunde:
     zeit: datetime
     temperatur: float
-    code: int
+    code: Optional[int]  # None nur beim Nowcast; auf den Seiten gilt das Symbol der Vorhersage (abgleich.py)
     ist_tag: bool
     niederschlag: Optional[float]  # mm in der Stunde bis `zeit`
     wind: Optional[float] = None   # km/h
@@ -84,6 +93,18 @@ class Tag:
     min: float
     niederschlag: Optional[float]
     quelle: str
+
+
+@dataclass(frozen=True)
+class Stand:
+    """Was eine Quelle bei einem Abruf vorhergesagt hat."""
+    abgerufen: datetime
+    stunden: tuple[Stunde, ...]
+    tage: tuple[Tag, ...] = ()  # nur MET Norway
+
+    def reicht(self, jetzt: datetime, stunden: int = MIN_STUNDEN) -> bool:
+        """Sind noch so viele Stunden vor uns? Ohne Angabe: genug für die Seiten."""
+        return sum(s.zeit > jetzt for s in self.stunden) >= stunden
 
 
 @dataclass(frozen=True)
@@ -106,7 +127,7 @@ class Wetter:
     tage: tuple[Tag, ...]
     # Nur gesetzt, wenn die Vorhersage aus der Ablage kommt (keine Quelle verfügbar): Zeit ihres Abrufs
     vorhersage_von: Optional[datetime] = None
-    # Woher die Stunden kommen: die GeoSphere oder, wenn sie ausfällt, eine Ersatzquelle (siehe vorhersage.py)
+    # Woher die Stunden kommen: die GeoSphere oder, wenn sie ausfällt, eine Ersatzquelle (siehe auswahl.py)
     quelle: str = GEOSPHERE
 
     @property

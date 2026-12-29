@@ -87,6 +87,38 @@ def staerke(code: int) -> int:
     return _STAERKE.get(code, 0)
 
 
+# Ab dieser Menge je Stunde (mm) zeigt auch die GeoSphere ein Niederschlagssymbol, darunter Wolken
+NASS_AB = 0.1
+# Ab diesen Mengen ist er normal und stark
+NORMAL_AB = 1.0
+STARK_AB = 4.0
+# Temperatur (°C), unter der es eher schneit und ab der es eher regnet; dazwischen Schneeregen
+SCHNEE_BIS = 0.5
+REGEN_AB = 1.5
+
+_STARK_BEWOELKT = 4
+_REGEN = (8, 9, 10)
+_SCHNEEREGEN = (11, 12, 13)
+_SCHNEE = (14, 15, 16)
+
+
+def ist_nass(menge: float) -> bool:
+    return menge >= NASS_AB
+
+
+def zur_menge(code: int, menge: float, temperatur: float) -> int:
+    """
+    Der Code, der zur Menge einer anderen Quelle passt. Sind sich beide einig, ob es nass ist, bleibt er; sonst Wolken
+    oder leichter bis starker Niederschlag, je nach Temperatur als Regen, Schneeregen oder Schnee.
+    """
+    if ist_nass(menge) == (staerke(code) > 0):
+        return code
+    if not ist_nass(menge):
+        return _STARK_BEWOELKT
+    arten = _SCHNEE if temperatur < SCHNEE_BIS else _SCHNEEREGEN if temperatur < REGEN_AB else _REGEN
+    return arten[(menge >= NORMAL_AB) + (menge >= STARK_AB)]
+
+
 def lage(code: int) -> Wetterlage:
     return CODES.get(code, UNBEKANNT)
 

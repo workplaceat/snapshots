@@ -6,7 +6,7 @@ Verwendet werden die 6-Stunden-Blöcke ab 00/06/12/18 UTC mit Symbol, Höchst-/T
 und Niederschlag (einlesen()).
 
 Dazu stündliche Werte für die ersten rund 2,5 Tage (stunden_einlesen()): die zweite Reserve, wenn weder
-die GeoSphere noch der Deutsche Wetterdienst antwortet (siehe vorhersage.py). Außerhalb Nordeuropas stammen
+die GeoSphere noch der Deutsche Wetterdienst antwortet (siehe auswahl.py). Außerhalb Nordeuropas stammen
 sie vom globalen Modell des ECMWF (rund 9 km), Böen gibt es dort nicht.
 
 Bedingungen: aussagekräftiger User-Agent (siehe abruf.py), höchstens
@@ -19,10 +19,11 @@ from datetime import date, datetime, timedelta
 from typing import Optional
 
 from .. import modell, sonne
-from ..modell import DatenFehler, Stunde, Tag
+from ..modell import DatenFehler, Stand, Stunde, Tag
+from ..ort import BREITE, HOEHE, LAENGE
 from .abruf import hole_json
-from .ort import BREITE, HOEHE, LAENGE
 
+DATEI = "metno.json"
 URL = "https://api.met.no/weatherapi/locationforecast/2.0/complete"
 
 # MET-Symbol (ohne _day/_night) → GeoSphere-Symbolcode (wettercodes.py)
@@ -41,6 +42,10 @@ def lade() -> dict:
     return hole_json("MET-Norway-Vorhersage", URL, {
         "lat": str(BREITE), "lon": str(LAENGE), "altitude": str(HOEHE),
     })
+
+
+def stand(antwort: dict, jetzt: datetime) -> Stand:
+    return Stand(jetzt, stunden_einlesen(antwort), einlesen(antwort))
 
 
 def symbolcode(symbol: str) -> int:

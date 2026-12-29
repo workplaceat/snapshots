@@ -2,9 +2,14 @@
 Wetterseiten für Wien (statisches HTML für die TVs, kein JavaScript).
 
 Aufbau:
-- quellen/        Abruf der Daten: geosphere (Messstation, Vorhersagemodell), metno (weitere Tage),
-                  abruf (gemeinsamer HTTP-Abruf), ort (Vorhersagepunkt Wien Hauptbahnhof)
-- modell.py       Prüfen der Werte, Datenobjekte und Zusammenführen der Quellen
+- quellen/        Je Quelle ein Modul (Liste in quellen/__init__.py)
+- sammeln.py      Quellen → Ablage: alle holen, ablegen, was brauchbar ist
+- ablage.py       Ablage: der letzte gute Stand jeder Quelle (wetter/vorhersage.json)
+- auswahl.py      Ablage → Anzeige: welche Quelle auf die Seiten kommt
+- abgleich.py     Messwert, Nowcast und Vorhersage so abstimmen, dass sie ohne Sprung ineinander übergehen
+- archiv.py       Was im letzten Monat vorhergesagt und gezeigt wurde (wetter/archiv.json)
+- vergleich.py    Archiv gegen Messwerte (nur für vergleiche_wetter.py)
+- modell.py       Datenobjekte, Prüfen der Werte und Zusammenführen von Messung, Stunden und Tagen
 - wettercodes.py  GeoSphere-Symbolcodes 1–32 → deutscher Text, Symbol-Art und Stärke
 - symbole.py      Wettersymbole als Inline-SVG
 - format.py       Zahlen, Uhrzeiten und Datum auf Deutsch

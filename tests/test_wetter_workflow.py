@@ -78,13 +78,10 @@ class WetterSchrittTest(unittest.TestCase):
         ziel = self.arbeit / ".github" / "workflows"
         shutil.copytree(REPO / ".github" / "workflows", ziel,
                         ignore=shutil.ignore_patterns("__pycache__", "*.yml"))
-        with open(ziel / "wetter" / "quellen" / "geosphere.py", "a", encoding="utf-8") as f:
-            f.write("\n\nfrom .abruf import AbrufFehler\n\n"
-                    "def lade_vorhersage(*args, **kwargs):\n    raise AbrufFehler('Test: kein Netz')\n\n"
-                    "lade_messung = lade_vorhersage\n")
-        for quelle in ("dwd", "metno"):
+        for quelle in ("geosphere", "dwd", "metno", "nowcast", "station"):
             with open(ziel / "wetter" / "quellen" / f"{quelle}.py", "a", encoding="utf-8") as f:
-                f.write("\n\nfrom .geosphere import lade_vorhersage as lade\n")
+                f.write("\n\nfrom .abruf import AbrufFehler\n\n"
+                        "def lade():\n    raise AbrufFehler('Test: kein Netz')\n")
         # "Veröffentlichte Seite"
         self.web = tmp / "web"
         (self.web / "base").mkdir(parents=True)
@@ -161,7 +158,7 @@ class WetterSchrittTest(unittest.TestCase):
         beginn = beginn.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
         stunden = [[(beginn + timedelta(hours=i)).isoformat(), 3.5, 3, 0.0, 10.0, 20.0] for i in range(75)]
         inhalt = json.dumps({"quellen": {"GeoSphere Austria": {"abgerufen": beginn.isoformat(), "stunden": stunden,
-                                                               "tage": []}}, "archiv": {}})
+                                                               "tage": []}}})
         pfad = self.web / "base" / "wetter" / "vorhersage.json"
         pfad.parent.mkdir(parents=True, exist_ok=True)
         pfad.write_text(inhalt, encoding="utf-8")
@@ -189,10 +186,12 @@ class WetterSchrittTest(unittest.TestCase):
         for name in SEITEN:
             self.veroeffentlichen(name, GUELTIG.format(name=name))
         inhalt = self.vorhersage_veroeffentlichen(datetime.now(timezone.utc) - timedelta(days=5))
+        (self.web / "base" / "wetter" / "archiv.json").write_text('{"Archiv": {}}', encoding="utf-8")
         r = self.ausfuehren()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.seite("jetzt"), GUELTIG.format(name="jetzt"))
         self.assertEqual(self.abgelegt().read_text(encoding="utf-8"), inhalt)
+        self.assertEqual(self.abgelegt().with_name("archiv.json").read_text(encoding="utf-8"), '{"Archiv": {}}')
 
     def test_nicht_abrufbare_ablage_haelt_den_lauf_nicht_auf(self):
         for name in SEITEN:

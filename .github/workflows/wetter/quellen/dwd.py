@@ -1,6 +1,6 @@
 """
 Deutscher Wetterdienst, Open Data (https://opendata.dwd.de), Lizenz CC BY 4.0: erste Reserve, wenn die
-GeoSphere-Vorhersage ausfällt (siehe vorhersage.py).
+GeoSphere-Vorhersage ausfällt (siehe auswahl.py).
 
 Verwendet wird MOSMIX_L, die Stationsvorhersage des DWD: stündlich, zehn Tage voraus, alle sechs Stunden neu. Sie
 verbindet die Modelle ICON (DWD) und IFS (ECMWF) und ist an den Messwerten der Station geeicht. Unsere
@@ -22,10 +22,11 @@ from xml.etree import ElementTree
 import requests
 
 from .. import modell, sonne
-from ..modell import DatenFehler, Stunde
+from ..modell import DatenFehler, Stand, Stunde
 from .abruf import hole
 
-STATION = "11034"  # Wien Innere Stadt, wie die Messwerte (geosphere.STATIONEN)
+DATEI = "dwd.kml"
+STATION = "11034"  # Wien Innere Stadt, wie die Messwerte (station.STATIONEN)
 URL = ("https://opendata.dwd.de/weather/local_forecasts/mos/MOSMIX_L/single_stations/"
        f"{STATION}/kml/MOSMIX_L_LATEST_{STATION}.kmz")
 
@@ -75,6 +76,10 @@ def _aus_antwort(antwort: requests.Response) -> bytes:
 
 def lade() -> bytes:
     return hole("DWD-Vorhersage", URL, {}, _aus_antwort, versuche=2)
+
+
+def stand(antwort: bytes, jetzt: datetime) -> Stand:
+    return Stand(jetzt, einlesen(antwort, jetzt))
 
 
 def wettercode(ww: float, bewoelkung: Optional[float]) -> int:

@@ -1,9 +1,11 @@
 """
 Vergleich: Wie gut haben die Quellen getroffen? Archivierte Vorhersagen (archiv.py) gegen die Messwerte der Station.
+„Angezeigt“ ist, was die Seiten nach dem Abgleich (abgleich.py) daraus gemacht haben.
 
 Verglichen wird je Vorlaufzeit (Stunden zwischen Abruf und vorhergesagter Stunde): Eine Vorhersage für die nächste
 Stunde ist immer besser als eine für übermorgen. Damit keine Quelle leichtere Stunden erwischt, zählen nur Stunden, für
-die im selben Bereich alle verglichenen Quellen eine Vorhersage haben.
+die im selben Bereich alle verglichenen Quellen eine Vorhersage haben. Der Nowcast reicht nur drei Stunden und wird nur
+dort verglichen.
 """
 
 from __future__ import annotations
@@ -15,7 +17,8 @@ from datetime import datetime
 from . import modell
 
 # Vorlaufzeit in Stunden: (von, bis), beide eingeschlossen
-BEREICHE = ((1, 6), (7, 12), (13, 24), (25, 48))
+NOWCAST_BEREICH = (1, 3)
+BEREICHE = (NOWCAST_BEREICH, (4, 6), (7, 12), (13, 24), (25, 48))
 
 
 @dataclass(frozen=True)
@@ -44,9 +47,10 @@ def _abweichungen(eintraege: dict, messwerte: dict[datetime, float], groesse: st
 def vergleichen(archiv: dict, messwerte: dict[datetime, float], groesse: str = "temperatur"
                 ) -> dict[tuple[int, int], dict[str, Treffer]]:
     """messwerte: gemessener Wert je voller Stunde. Ergebnis: je Vorlaufbereich und Quelle."""
-    namen = [n for n in modell.QUELLEN if archiv.get(n)]
     ergebnis = {}
     for bereich in BEREICHE:
+        namen = [n for n in modell.ARCHIVIERT
+                 if archiv.get(n) and (n != modell.NOWCAST or bereich == NOWCAST_BEREICH)]
         je_quelle = {n: _abweichungen(archiv[n], messwerte, groesse, bereich) for n in namen}
         gemeinsam = set.intersection(*(set(a) for a in je_quelle.values())) if je_quelle else set()
         if gemeinsam:

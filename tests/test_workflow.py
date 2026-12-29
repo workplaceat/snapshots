@@ -379,15 +379,16 @@ class Jobs(unittest.TestCase):
         self.assertIn("name: snapshots-bilder", download)
         self.assertIn("path: ${{ runner.temp }}/snapshots\n", download + "\n")
 
-    def test_nur_download_und_erster_deploy_duerfen_scheitern(self):
+    def test_nur_entbehrliches_und_erster_deploy_duerfen_scheitern(self):
         # Küchendienst, Wetterseiten und Snapshots brechen den Lauf bewusst ab, wenn weder ein neuer noch der
         # veröffentlichte Stand zu haben ist: Ein Deploy ohne sie ersetzte die Seite auf dem TV durch einen 404
         # oder ein gutes Bild durch den Platzhalter. Ein „continue-on-error“ an einem dieser Schritte oder an
         # einem Job höbe das stillschweigend auf. Scheitern dürfen nur der Download der Bilder (dann bleibt
-        # das veröffentlichte Bild) und der erste Deploy (Schritt 15 wiederholt ihn).
+        # das veröffentlichte Bild), die Sicherung des Wetter-Archivs und der erste Deploy (Schritt 15 wiederholt ihn).
         duerfen = [name for job in ("rendern", "build-and-publish")
                    for name, text in schritte(job).items() if "continue-on-error" in re.sub(r"#.*", "", text)]
-        self.assertEqual(duerfen, ["6. Selbst gerenderte Bilder übernehmen", "13. Auf GitHub Pages deployen"])
+        self.assertEqual(duerfen, ["5d. Archiv der Wettervorhersagen sichern", "6. Selbst gerenderte Bilder übernehmen",
+                                   "13. Auf GitHub Pages deployen"])
         ohne_kommentare = re.sub(r"#.*", "", WORKFLOW.read_text(encoding="utf-8"))
         self.assertEqual(ohne_kommentare.count("continue-on-error"), len(duerfen))
         wiederholung = schritte("build-and-publish")["15. Deploy wiederholen"]
@@ -432,7 +433,15 @@ class Jobs(unittest.TestCase):
         self.assertIn("if-no-files-found: ignore", upload)
         self.assertIn("retention-days: 1", upload)
         self.assertEqual(rendern.count("uses: actions/upload-artifact@"), 1)
-        self.assertEqual(WORKFLOW.read_text(encoding="utf-8").count("actions/upload-artifact@"), 1)
+        # Sonst wird nur das Archiv der Wettervorhersagen gesichert (öffentliche Daten, liegt auch auf den Seiten).
+        # Kein Workflow liest es wieder ein.
+        self.assertEqual(WORKFLOW.read_text(encoding="utf-8").count("actions/upload-artifact@"), 2)
+        sicherung = schritte("build-and-publish")["5d. Archiv der Wettervorhersagen sichern"]
+        self.assertIn("\n        uses: actions/upload-artifact@", sicherung)
+        self.assertIn("\n          path: public/wetter/archiv.json\n", sicherung)
+        self.assertIn("\n          retention-days: 31\n", sicherung)
+        self.assertRegex(sicherung, r"\n        timeout-minutes: [1-5]\n")
+        self.assertEqual(WORKFLOW.read_text(encoding="utf-8").count("actions/download-artifact@"), 1)
 
     def test_actions_sind_per_commit_gepinnt(self):
         for zeile in WORKFLOW.read_text(encoding="utf-8").splitlines():

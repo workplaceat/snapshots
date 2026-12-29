@@ -21,7 +21,7 @@ class AbrufFehler(Exception):
 
 
 def hole(name: str, url: str, params: dict[str, str], auswerten: Callable[[requests.Response], T],
-         versuche: int = 3, pause: float = 5.0) -> T:
+         versuche: int = 3, pause: float = 5.0, nochmal_bei_404: bool = True) -> T:
     """auswerten: macht aus der Antwort das Ergebnis; ein ValueError darin zählt als gescheiterter Versuch."""
     for versuch in range(1, versuche + 1):
         try:
@@ -31,6 +31,8 @@ def hole(name: str, url: str, params: dict[str, str], auswerten: Callable[[reque
         except requests.HTTPError as e:
             status = e.response.status_code if e.response is not None else "?"
             print(f"Versuch {versuch}: {name} nicht abrufbar (HTTP {status})", file=sys.stderr)
+            if status == 404 and not nochmal_bei_404:
+                break
         except (requests.RequestException, ValueError) as e:
             print(f"Versuch {versuch}: {name} nicht abrufbar ({type(e).__name__})", file=sys.stderr)
         if versuch < versuche:
@@ -47,3 +49,13 @@ def _json_objekt(antwort: requests.Response) -> dict:
 
 def hole_json(name: str, url: str, params: dict[str, str], versuche: int = 3, pause: float = 5.0) -> dict:
     return hole(name, url, params, _json_objekt, versuche, pause)
+
+
+def hole_veroeffentlicht(name: str, basis: str, datei: str, versuche: int = 3, pause: float = 2.0) -> dict:
+    """
+    Eine Datei, die ein früherer Lauf neben den Seiten veröffentlicht hat. basis: deren Adresse (BASE_URL).
+    404 heißt, dass es sie noch nicht gibt (erster Lauf): Das ändert sich beim nächsten Versuch nicht.
+    """
+    if not basis:
+        raise AbrufFehler("Adresse der veröffentlichten Seiten fehlt.")
+    return hole(name, f"{basis}/wetter/{datei}", {}, _json_objekt, versuche, pause, nochmal_bei_404=False)

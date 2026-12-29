@@ -16,7 +16,7 @@ from __future__ import annotations
 import math
 from datetime import datetime, timezone
 
-from .quellen.ort import BREITE, LAENGE
+from .ort import BREITE, LAENGE
 
 # Höhe der Sonnenmitte bei Sonnenauf- und -untergang (Grad)
 HORIZONT = -0.833
