@@ -219,7 +219,7 @@ class KalenderSchrittTest(unittest.TestCase):
     def plan_veroeffentlichen(self, wochen_alt: int) -> str:
         """Ein Plan, der vor wochen_alt Wochen entstand: jede Woche ein anderes Team."""
         montag = date.today() - timedelta(days=date.today().weekday(), weeks=wochen_alt)
-        # Eine Woche mehr als im Betrieb, damit der Test auch um Mitternacht von Sonntag auf Montag stimmt
+        # Mehr Wochen als nötig, damit der Test auch um Mitternacht von Sonntag auf Montag stimmt
         wochen = {(montag + timedelta(weeks=w)).isoformat(): [
             {"kueche": "Falco", "wer": f"Team {w}", "tage": [(montag + timedelta(weeks=w, days=t)).isoformat() for t in range(5)]}
         ] for w in range(6)}

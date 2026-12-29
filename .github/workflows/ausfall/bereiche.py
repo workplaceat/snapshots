@@ -27,7 +27,7 @@ BEREICHE = {
         "Wetter: keine frische Vorhersage",
         "Kein Wetterdienst liefert eine Vorhersage, auch der Ersatz nicht. Die Seiten zeigen die letzte abgelegte Vorhersage.",
         {"wetter": "wetter/"}),
-    # Der Plan reicht vier Wochen voraus: Das eilt nicht
+    # Der Plan reicht ein Jahr voraus: Das eilt nicht
     "kuechendienst": Bereich(
         "Küchendienst: Kalender nicht abrufbar",
         "Die Seite zeigt den Küchendienst aus dem zuletzt abgelegten Plan. Änderungen im Kalender fehlen darauf.",

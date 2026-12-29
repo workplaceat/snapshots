@@ -359,7 +359,7 @@ class NurKuechendienste(unittest.TestCase):
         abgelegt = json.loads(dateien[PLAN])
         self.assertEqual(list(abgelegt), ["abgerufen", "wochen"])
         self.assertEqual(list(abgelegt["wochen"].values()),
-                         [[{"kueche": "Küche Nord", "wer": "Team A", "tage": ["2026-11-30"]}], [], [], [], []])
+                         [[{"kueche": "Küche Nord", "wer": "Team A", "tage": ["2026-11-30"]}], *[[]] * (plan.WOCHEN - 1)])
 
     def test_andere_termine_aendern_die_seite_nicht(self):
         # Schärfer als eine Wortliste: Mit und ohne die anderen Termine sind Seite und Plan Byte für Byte gleich
@@ -382,7 +382,8 @@ class AusPlan(unittest.TestCase):
         ("20261207", "20261212", "Küchendienst Nord- Team B"),
         ("20261214", "20261217", "Küchendienst Nord- Team C <&>"),
         ("20261217", "20261219", "Küchendienst Nord- Team D"),
-        ("20270104", "20270109", "Küchendienst Nord- zu spät für den Plan"),
+        ("20271129", "20271204", "Küchendienst Nord- in einem Jahr"),
+        ("20271206", "20271211", "Küchendienst Nord- zu spät für den Plan"),
     )))
 
     def setUp(self):
@@ -432,7 +433,8 @@ class AusPlan(unittest.TestCase):
             direkt = seite_erzeugen(ics(*self.TERMINE), jetzt)
             self.assertEqual(self.aus_plan(jetzt), direkt.replace(f"am {jetzt:%d.%m.%Y} um", "am 02.12.2026 um"))
 
-    def test_plan_reicht_nur_fuenf_wochen(self):
+    def test_plan_reicht_ein_jahr(self):
+        self.assertEqual(karten(self.aus_plan(JETZT + timedelta(weeks=52))), [("Nord", "in einem Jahr", "")])
         self.assertNotIn("zu spät", self.dateien[PLAN])
         with self.assertRaises(plan.PlanFehler):
             self.aus_plan(JETZT + timedelta(weeks=plan.WOCHEN))
