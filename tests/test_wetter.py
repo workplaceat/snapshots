@@ -33,8 +33,9 @@ WORKFLOWS = Path(__file__).resolve().parent.parent / ".github" / "workflows"
 sys.path.insert(0, str(WORKFLOWS))
 
 import erstelle_wetter  # noqa: E402
+import vergleiche_wetter  # noqa: E402
 from wetter import format as fmt  # noqa: E402
-from wetter import farben, layout, modell, sonne, symbole, wettercodes  # noqa: E402
+from wetter import archiv, farben, layout, modell, sonne, symbole, vergleich, wettercodes  # noqa: E402
 from wetter.quellen import ablage, abruf, dwd, geosphere, metno  # noqa: E402
 from wetter.seiten import SEITEN  # noqa: E402
 
@@ -354,8 +355,13 @@ class SeitenTest(unittest.TestCase):
         self.assertNotIn("geheim", err)
 
 
+def abgelegt(quelle: str, stunden, jetzt: datetime, tage=()) -> ablage.Ablage:
+    """Ablage mit einer Quelle."""
+    return ablage.Ablage({quelle: ablage.Stand(jetzt, tuple(stunden), tuple(tage))})
+
+
 class AblageTest(unittest.TestCase):
-    """Antwortet die GeoSphere nicht, entstehen die Seiten aus der zuletzt abgelegten Vorhersage."""
+    """Antwortet keine Quelle, entstehen die Seiten aus der zuletzt abgelegten Vorhersage."""
 
     SPAETER = JETZT + timedelta(hours=5)   # 19:16
 
@@ -363,7 +369,7 @@ class AblageTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.ziel = Path(self.tmp.name) / "wetter"
-        # Rohdaten für 19:16 Uhr: neue Messung, aber keine Vorhersage
+        # Rohdaten für 19:16 Uhr: neue Messung und die Tage von MET Norway, aber keine stündliche Vorhersage
         self.daten = Path(self.tmp.name) / "daten"
         self.daten.mkdir()
         shutil.copy(DATEN / "metno.json", self.daten)
@@ -374,10 +380,10 @@ class AblageTest(unittest.TestCase):
     def schreiben(self, name: str, inhalt) -> None:
         (self.daten / f"{name}.json").write_text(json.dumps(inhalt), encoding="utf-8")
 
-    def ablegen(self) -> dict:
-        abgelegt = ablage.packen(roh("vorhersage"), JETZT)
-        self.schreiben("ablage", abgelegt)
-        return abgelegt
+    def ablegen(self) -> ablage.Ablage:
+        a = abgelegt(modell.GEOSPHERE, geosphere.vorhersage_einlesen(roh("vorhersage")), JETZT)
+        self.schreiben("ablage", ablage.packen(a))
+        return a
 
     def erzeugen(self, jetzt: datetime = SPAETER):
         return ausfuehren("--daten", str(self.daten), "--jetzt", jetzt.isoformat(), "--ziel", str(self.ziel))
@@ -385,21 +391,37 @@ class AblageTest(unittest.TestCase):
     def seite(self, name: str) -> str:
         return (self.ziel / name / "index.html").read_text(encoding="utf-8")
 
+    def neue_ablage(self) -> ablage.Ablage:
+        return ablage.auspacken(json.loads((self.ziel / "vorhersage.json").read_text(encoding="utf-8")))
+
     def test_jeder_gute_lauf_legt_die_vorhersage_ab(self):
         code, out, err = ausfuehren("--daten", str(DATEN), "--jetzt", JETZT.isoformat(), "--ziel", str(self.ziel))
         self.assertEqual(code, 0, err)
         self.assertNotIn("::warning::", out)
-        abgelegt = json.loads((self.ziel / "vorhersage.json").read_text(encoding="utf-8"))
-        self.assertEqual(ablage.auspacken(abgelegt), (roh("vorhersage"), JETZT))
+        neu = self.neue_ablage()
+        self.assertEqual(neu.staende[modell.GEOSPHERE].abgerufen, JETZT)
+        self.assertEqual(len(neu.staende[modell.GEOSPHERE].stunden), 54)
+        self.assertEqual(neu.staende[modell.METNO].tage, metno.einlesen(roh("metno")))
+        self.assertEqual(list(neu.archiv[modell.GEOSPHERE]), ["2026-12-03T14:16+01:00"])
         for name in SEITEN:
             self.assertNotIn("Vorhersage vom", self.seite(name))
 
+    def test_was_abgelegt_ist_kommt_wieder_heraus(self):
+        for quelle, stunden in ((modell.GEOSPHERE, geosphere.vorhersage_einlesen(roh("vorhersage"))),
+                                (modell.DWD, dwd.einlesen((AUSFALL / "dwd.kml").read_bytes(), AUSFALL_JETZT))):
+            wieder = ablage.auspacken(json.loads(json.dumps(ablage.packen(abgelegt(quelle, stunden, JETZT)))))
+            zurueck = wieder.staende[quelle].stunden
+            self.assertEqual([(s.zeit, s.code, s.ist_tag) for s in zurueck], [(s.zeit, s.code, s.ist_tag) for s in stunden])
+            for a, b in zip(zurueck, stunden):
+                self.assertAlmostEqual(a.temperatur, b.temperatur, delta=0.006)
+                self.assertAlmostEqual(a.niederschlag, b.niederschlag, delta=0.006)
+
     def test_ausfall_seiten_bleiben_aktuell(self):
-        abgelegt = self.ablegen()
+        self.ablegen()
         code, out, err = self.erzeugen()
         self.assertEqual(code, 0, err)
-        self.assertIn("::warning::Wetter: GeoSphere-Vorhersage nicht verfügbar (AbrufFehler) – "
-                      "letzte Vorhersage vom 03.12., 14:16 Uhr verwendet.", out)
+        self.assertIn("::warning::Wetter: keine Quelle verfügbar – letzte Vorhersage vom 03.12., 14:16 Uhr verwendet "
+                      "(GeoSphere Austria).", out)
         for name in SEITEN:
             self.assertIn("Stand 19:10 Uhr", self.seite(name))
             self.assertIn("Vorhersage vom 3.12., 14:16 Uhr · Datenquelle: GeoSphere Austria", self.seite(name))
@@ -407,7 +429,17 @@ class AblageTest(unittest.TestCase):
         self.assertEqual((stunden[0], len(stunden)), ("20 Uhr", 12))
         self.assertNotIn("Messstation ausgefallen", self.seite("jetzt"))
         # Wieder abgelegt, mit der alten Abrufzeit: Sonst fehlte sie nach diesem Deploy oder sähe neu aus
-        self.assertEqual(json.loads((self.ziel / "vorhersage.json").read_text(encoding="utf-8")), abgelegt)
+        self.assertEqual(self.neue_ablage().staende[modell.GEOSPHERE].abgerufen, JETZT)
+        self.assertEqual(self.neue_ablage().archiv[modell.GEOSPHERE], {})
+
+    def test_die_neueste_abgelegte_gilt(self):
+        a = self.ablegen()
+        alt = a.staende[modell.GEOSPHERE]
+        neuer = ablage.Stand(JETZT + timedelta(hours=1), alt.stunden)
+        self.schreiben("ablage", ablage.packen(ablage.Ablage({modell.GEOSPHERE: alt, modell.DWD: neuer})))
+        _, out, _ = self.erzeugen()
+        self.assertIn("vom 03.12., 15:16 Uhr verwendet (Deutscher Wetterdienst)", out)
+        self.assertIn("Ersatzvorhersage vom 3.12., 15:16 Uhr: Deutscher Wetterdienst", self.seite("jetzt"))
 
     def test_auch_bei_unbrauchbarer_vorhersage(self):
         self.ablegen()
@@ -416,27 +448,34 @@ class AblageTest(unittest.TestCase):
         self.schreiben("vorhersage", kaputt)
         code, out, err = self.erzeugen()
         self.assertEqual(code, 0, err)
-        self.assertIn("nicht verfügbar (DatenFehler)", out)
+        self.assertIn("GeoSphere Austria nicht verwendbar (DatenFehler)", err)
         self.assertIn("Stand 19:10 Uhr", self.seite("jetzt"))
 
     def test_zu_alte_ablage_schreibt_nichts(self):
         # Reicht sie nicht mehr weit genug voraus, bleibt der veröffentlichte Stand (wetter_schritt.sh)
         self.ablegen()
         code, _, err = self.erzeugen(JETZT + timedelta(days=2))
-        self.assertEqual(code, 3)
-        self.assertIn("Wetterdaten fehlerhaft", err)
+        self.assertEqual(code, 2)
         self.assertFalse(self.ziel.exists())
 
     def test_ohne_brauchbare_ablage_gilt_der_fehler_der_geosphere(self):
-        for name, inhalt in {"fehlt": None, "leer": {}, "ohne Zeit": {"vorhersage": roh("vorhersage")},
-                             "ohne Zone": {"vorhersage": roh("vorhersage"), "abgerufen": "2026-12-03T14:16:00"},
-                             "unvollständig": ablage.packen({"timestamps": []}, JETZT)}.items():
+        gut = ablage.packen(self.ablegen())
+        quelle = gut["quellen"][modell.GEOSPHERE]
+        for name, inhalt in {
+            "fehlt": None, "leer": {}, "früheres Format": {"abgerufen": JETZT.isoformat(), "vorhersage": roh("vorhersage")},
+            "ohne Zeit": {**gut, "quellen": {modell.GEOSPHERE: {k: v for k, v in quelle.items() if k != "abgerufen"}}},
+            "ohne Zone": {**gut, "quellen": {modell.GEOSPHERE: {**quelle, "abgerufen": "2026-12-03T14:16:00"}}},
+            "unvollständig": {**gut, "quellen": {modell.GEOSPHERE: {**quelle, "stunden": [["2026-12-03T15:00+01:00", 1]]}}},
+            "Archiv fehlt": {"quellen": gut["quellen"]},
+            "Archiv unbrauchbar": {**gut, "archiv": []},
+        }.items():
             with self.subTest(ablage=name):
+                (self.daten / "ablage.json").unlink(missing_ok=True)
                 if inhalt is not None:
                     self.schreiben("ablage", inhalt)
                 code, _, err = self.erzeugen()
                 self.assertEqual(code, 2)
-                self.assertIn("keine abgelegte Vorhersage verwendbar", err)
+                self.assertIn("keine abgelegten Vorhersagen verwendbar", err)
                 self.assertFalse(self.ziel.exists())
 
     def test_adresse_der_ablage(self):
@@ -531,7 +570,7 @@ class DwdTest(unittest.TestCase):
 
 
 class ErsatzTest(unittest.TestCase):
-    """Reihenfolge bei einem Ausfall der GeoSphere: Deutscher Wetterdienst, MET Norway, Ablage (wetter/vorhersage.py)."""
+    """Welche Quelle gilt, und was von den übrigen aufgehoben wird (wetter/vorhersage.py)."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -549,17 +588,38 @@ class ErsatzTest(unittest.TestCase):
     def seite(self, name: str) -> str:
         return (self.ziel / name / "index.html").read_text(encoding="utf-8")
 
-    def ablegen(self) -> dict:
-        """Eine Ablage vom Nachmittag, die noch weit genug reicht."""
-        d = roh("vorhersage")
-        beginn = datetime(2026, 12, 29, 14, 0, tzinfo=WIEN)
-        d["timestamps"] = [(beginn + timedelta(hours=i)).isoformat() for i in range(len(d["timestamps"]))]
-        abgelegt = ablage.packen(d, beginn)
-        (self.daten / "ablage.json").write_text(json.dumps(abgelegt), encoding="utf-8")
-        return abgelegt
+    def neue_ablage(self) -> ablage.Ablage:
+        return ablage.auspacken(json.loads((self.ziel / "vorhersage.json").read_text(encoding="utf-8")))
 
-    def test_zuerst_der_deutsche_wetterdienst(self):
-        abgelegt = self.ablegen()
+    @staticmethod
+    def geosphere_ab(beginn: datetime) -> dict:
+        d = roh("vorhersage")
+        d["timestamps"] = [(beginn + timedelta(hours=i)).isoformat() for i in range(len(d["timestamps"]))]
+        return d
+
+    def ablegen(self) -> datetime:
+        """Alle drei Quellen, um 14 Uhr abgerufen."""
+        beginn = datetime(2026, 12, 29, 14, 0, tzinfo=WIEN)
+        met = json.loads((AUSFALL / "metno.json").read_text(encoding="utf-8"))
+        a = ablage.Ablage({
+            modell.GEOSPHERE: ablage.Stand(beginn, geosphere.vorhersage_einlesen(self.geosphere_ab(beginn))),
+            modell.METNO: ablage.Stand(beginn, metno.stunden_einlesen(met), metno.einlesen(met)),
+        }, {modell.GEOSPHERE: {"2026-12-29T14:00+01:00": {"ab": "2026-12-29T15:00+01:00"}}})
+        (self.daten / "ablage.json").write_text(json.dumps(ablage.packen(a)), encoding="utf-8")
+        return beginn
+
+    def test_die_geosphere_zuerst_die_anderen_nur_in_die_ablage(self):
+        d = self.geosphere_ab(datetime(2026, 12, 29, 21, 0, tzinfo=WIEN))
+        (self.daten / "vorhersage.json").write_text(json.dumps(d), encoding="utf-8")
+        self.assertNotIn("::warning::", self.erzeugen())
+        self.assertIn("Datenquelle: GeoSphere Austria", self.seite("jetzt"))
+        self.assertNotIn("rsatzvorhersage", self.seite("jetzt"))
+        neu = self.neue_ablage()
+        self.assertEqual(set(neu.staende), set(modell.QUELLEN))
+        self.assertEqual([len(neu.archiv[n]) for n in modell.QUELLEN], [1, 1, 1])
+
+    def test_dann_der_deutsche_wetterdienst(self):
+        beginn = self.ablegen()
         meldungen = self.erzeugen()
         self.assertIn("::warning::Wetter: GeoSphere-Vorhersage nicht verfügbar (AbrufFehler) – "
                       "Ersatz: Deutscher Wetterdienst.", meldungen)
@@ -571,11 +631,13 @@ class ErsatzTest(unittest.TestCase):
             self.assertNotIn("MET Norway", self.seite(name))  # auch die Tage kommen alle vom DWD
         self.assertEqual(self.seite("stunden").count('class="std-zeit"'), 12)
         self.assertEqual(self.seite("woche").count('class="tag"'), 7)
-        # Die Ablage bleibt im Deploy, sonst wäre sie beim nächsten Ausfall weg
-        self.assertEqual(json.loads((self.ziel / "vorhersage.json").read_text(encoding="utf-8")), abgelegt)
+        # Von der ausgefallenen Quelle bleibt der vorige Stand, die anderen sind neu
+        neu = self.neue_ablage()
+        self.assertEqual({n: s.abgerufen for n, s in neu.staende.items()},
+                         {modell.GEOSPHERE: beginn, modell.DWD: AUSFALL_JETZT, modell.METNO: AUSFALL_JETZT})
+        self.assertEqual(list(neu.archiv[modell.GEOSPHERE]), ["2026-12-29T14:00+01:00"])
 
     def test_dann_met_norway(self):
-        self.ablegen()
         for fall in ("fehlt", "veraltet"):
             with self.subTest(dwd=fall):
                 if fall == "fehlt":
@@ -584,29 +646,29 @@ class ErsatzTest(unittest.TestCase):
                     kml = (AUSFALL / "dwd.kml").read_bytes().replace(b"IssueTime>2026-12-29", b"IssueTime>2026-12-27")
                     (self.daten / "dwd.kml").write_bytes(kml)
                 meldungen = self.erzeugen()
-                self.assertIn("auch Deutscher Wetterdienst nicht verwendbar", meldungen)
+                self.assertIn("Deutscher Wetterdienst nicht verwendbar", meldungen)
                 self.assertIn("Ersatz: MET Norway.", meldungen)
                 self.assertIn("Ersatzvorhersage: MET Norway – api.met.no", self.seite("jetzt"))
                 self.assertEqual(self.seite("stunden").count('class="std-zeit"'), 12)
                 self.assertEqual(self.seite("woche").count('class="tag"'), 7)
+                self.assertNotIn(modell.DWD, self.neue_ablage().staende)
 
-    def test_zuletzt_die_ablage(self):
+    def test_alles_ausgefallen(self):
         self.ablegen()
         (self.daten / "dwd.kml").unlink()
         (self.daten / "metno.json").unlink()
         meldungen = self.erzeugen()
-        self.assertIn("letzte Vorhersage vom 29.12., 14:00 Uhr verwendet", meldungen)
+        self.assertIn("letzte Vorhersage vom 29.12., 14:00 Uhr verwendet (GeoSphere Austria)", meldungen)
         self.assertIn("Vorhersage vom 29.12., 14:00 Uhr · Datenquelle: GeoSphere Austria", self.seite("jetzt"))
-
-    def test_ohne_ablage_geht_es_trotzdem(self):
-        self.erzeugen()
-        self.assertIn("Ersatzvorhersage: Deutscher Wetterdienst", self.seite("jetzt"))
-        self.assertFalse((self.ziel / "vorhersage.json").exists())
+        self.assertIn("spätere Tage vom letzten Abruf", meldungen)
+        self.assertEqual(self.seite("woche").count('class="tag"'), 7)
 
     def test_zu_kurze_vorhersage_der_geosphere_zaehlt_als_ausfall(self):
         # Die Daten vom 03.12. sind gültig, liegen aber ganz in der Vergangenheit
+        beginn = self.ablegen()
         shutil.copy(DATEN / "vorhersage.json", self.daten)
         self.assertIn("nicht verfügbar (DatenFehler) – Ersatz: Deutscher Wetterdienst.", self.erzeugen())
+        self.assertEqual(self.neue_ablage().staende[modell.GEOSPHERE].abgerufen, beginn)  # die gute bleibt
 
     def test_met_stunden(self):
         stunden = metno.stunden_einlesen(json.loads((AUSFALL / "metno.json").read_text(encoding="utf-8")))
@@ -618,18 +680,65 @@ class ErsatzTest(unittest.TestCase):
         self.assertIsNone(stunden[0].niederschlag)
         self.assertIsNone(stunden[0].boeen)
 
-    def test_met_norway_wird_nur_einmal_abgerufen(self):
-        for ergebnis in ({"a": 1}, abruf.AbrufFehler("x")):
-            with self.subTest(ergebnis=type(ergebnis).__name__):
-                lade = mock.Mock(side_effect=[ergebnis])
-                laden = abruf.einmal(lade)
-                for _ in range(2):
-                    if isinstance(ergebnis, dict):
-                        self.assertEqual(laden(), ergebnis)
-                    else:
-                        with self.assertRaises(abruf.AbrufFehler):
-                            laden()
-                self.assertEqual(lade.call_count, 1)
+
+class VergleichTest(unittest.TestCase):
+    """Archiv der Vorhersagen (archiv.py) und Vergleich mit den Messwerten (vergleich.py)."""
+
+    BEGINN = datetime(2026, 12, 29, 12, 20, tzinfo=WIEN)
+
+    def stand(self, abgerufen: datetime, temperatur: float, stunden: int = 60) -> ablage.Stand:
+        erste = abgerufen.replace(minute=0)
+        return ablage.Stand(abgerufen, tuple(
+            modell.Stunde(erste + timedelta(hours=i), temperatur, 1, True, 0.0, 10.0) for i in range(stunden)))
+
+    def test_eintrag_alle_drei_stunden_und_zwei_wochen_lang(self):
+        a: dict = {}
+        for i in range(0, 20 * 48):  # 20 Tage lang jede halbe Stunde ein Lauf
+            jetzt = self.BEGINN + timedelta(minutes=30 * i)
+            a = archiv.ergaenzen(a, {modell.DWD: self.stand(jetzt, 5.0)}, jetzt)
+        zeiten = [datetime.fromisoformat(z) for z in a[modell.DWD]]
+        self.assertEqual(len(zeiten), 14 * 8)
+        self.assertEqual({b - a for a, b in zip(zeiten, zeiten[1:])}, {timedelta(hours=3)})
+        self.assertEqual(a[modell.GEOSPHERE], {})
+        self.assertLess(len(json.dumps(a)) * 3, 400_000)
+
+    def test_inhalt(self):
+        s = self.stand(self.BEGINN, 5.04, stunden=3)
+        eintrag = archiv.ergaenzen({}, {modell.DWD: s}, self.BEGINN)[modell.DWD]["2026-12-29T12:20+01:00"]
+        self.assertEqual(eintrag["ab"], "2026-12-29T13:00+01:00")  # die laufende Stunde ist keine Vorhersage
+        self.assertEqual(eintrag["temperatur"], [5.0, 5.0] + [None] * (archiv.STUNDEN - 2))
+        self.assertEqual(set(eintrag), {"ab", "temperatur", "niederschlag", "code", "wind"})
+
+    def test_unlesbares_faellt_weg(self):
+        for alt in ({modell.DWD: {"x": {}}}, {modell.DWD: []}, {"fremd": {}}):
+            self.assertEqual(archiv.ergaenzen(alt, {}, self.BEGINN), {n: {} for n in modell.QUELLEN})
+
+    def test_vergleich(self):
+        a = archiv.ergaenzen({}, {modell.GEOSPHERE: self.stand(self.BEGINN, 3.0, stunden=20),
+                                  modell.DWD: self.stand(self.BEGINN, 6.0)}, self.BEGINN)
+        gemessen = {self.BEGINN.replace(minute=0) + timedelta(hours=i): 5.0 for i in range(-5, 40)}
+        ergebnis = vergleich.vergleichen(a, gemessen)
+        t = ergebnis[(1, 6)]
+        self.assertEqual(t[modell.GEOSPHERE], vergleich.Treffer(6, 2.0, -2.0))
+        self.assertEqual(t[modell.DWD], vergleich.Treffer(6, 1.0, 1.0))
+        # Ab 19 Stunden hat nur noch der DWD Werte: Die zählen nicht, sonst wäre der Vergleich ungerecht
+        self.assertEqual(ergebnis[(13, 24)][modell.DWD].anzahl, 7)
+        self.assertNotIn((25, 48), ergebnis)
+        self.assertEqual(vergleich.vergleichen({}, gemessen), {})
+
+    def test_messreihe_und_bericht(self):
+        zeiten = [f"2026-12-29T{h:02}:{m:02}+00:00" for h in (11, 12, 13) for m in range(0, 60, 10)]
+        daten = {"timestamps": zeiten, "features": [{"properties": {"parameters": {
+            "TL": {"data": [5.0] * 18}, "RR": {"data": [None] + [0.1] * 17}, "FF": {"data": [10 / 3.6] * 18}}}}]}
+        with mock.patch.object(abruf.requests, "get", return_value=mock.Mock(**{"json.return_value": daten})) as get:
+            reihen = geosphere.messreihe_einlesen(geosphere.lade_messreihe(self.BEGINN, self.BEGINN))
+        self.assertEqual(get.call_args.kwargs["params"]["start"], "2026-12-29T11:20")
+        eins = datetime(2026, 12, 29, 13, 0, tzinfo=WIEN)
+        self.assertEqual(len(reihen["temperatur"]), 3)
+        self.assertEqual(reihen["niederschlag"], {eins: 0.6, eins + timedelta(hours=1): 0.6})
+        a = archiv.ergaenzen({}, {modell.DWD: self.stand(self.BEGINN, 6.0)}, self.BEGINN)
+        text = vergleiche_wetter.bericht(a, reihen)
+        self.assertRegex(text, r"1– 6 h voraus  Deutscher Wetterdienst +2 Stunden  Fehler  1.00  Verzerrung  \+1.00")
 
 
 class FarbenTest(unittest.TestCase):

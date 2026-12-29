@@ -6,11 +6,14 @@ GeoSphere Austria Data Hub (https://data.hub.geosphere.at), Lizenz CC BY 4.0.
 - Vorhersage: Modell nwp-v2-1h-1km (C-LAEF, 1 km, stündlich, etwa 61 h ab Modelllauf)
   mit eigenem Wettersymbol `sy` (Codes 1–32, siehe wettercodes.py).
 
+- Messreihe: dieselbe Station rückwirkend, nur für den Vergleich der Quellen (vergleiche_wetter.py)
+
 Grenze der API: 5 Anfragen/s, 240/h. Ein Lauf braucht zwei.
 """
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Optional
 
 from .. import modell, sonne
@@ -20,6 +23,7 @@ from .ort import BREITE, LAENGE
 
 BASIS = "https://dataset.api.hub.geosphere.at/v1"
 MESSUNG_URL = f"{BASIS}/station/current/tawes-v1-10min"
+MESSREIHE_URL = f"{BASIS}/station/historical/tawes-v1-10min"
 VORHERSAGE_URL = f"{BASIS}/timeseries/forecast/nwp-v2-1h-1km"
 
 # Am Hauptbahnhof gibt es keine Station; Innere Stadt ist die nächste (etwa 1,6 km)
@@ -33,6 +37,16 @@ def lade_messung() -> dict:
     return hole_json("GeoSphere-Messwerte", MESSUNG_URL, {
         "station_ids": ",".join(STATIONEN),
         "parameters": ",".join(MESSWERTE),
+        "output_format": "geojson",
+    })
+
+
+def lade_messreihe(von: datetime, bis: datetime) -> dict:
+    return hole_json("GeoSphere-Messreihe", MESSREIHE_URL, {
+        "station_ids": STATIONEN[0],
+        "parameters": "TL,RR,FF",
+        "start": f"{von.astimezone(timezone.utc):%Y-%m-%dT%H:%M}",
+        "end": f"{bis.astimezone(timezone.utc):%Y-%m-%dT%H:%M}",
         "output_format": "geojson",
     })
 
@@ -83,6 +97,29 @@ def messung_einlesen(daten: dict) -> Optional[Messung]:
             boeen=modell.km_h(modell.zahl(_werte(f, "FFX", len(zeiten), "messung")[-1], "messung.FFX")),
         )
     return None
+
+
+def messreihe_einlesen(daten: dict) -> dict[str, dict[datetime, float]]:
+    """Gemessene Werte zur vollen Stunde je Größe (wie in archiv.py); Niederschlag: Summe der Stunde davor."""
+    zeiten, features = _reihen(daten, "messreihe")
+    n = len(zeiten)
+    nach_zeit = {}
+    temperatur, regen, wind = (_werte(features[0], p, n, "messreihe") for p in ("TL", "RR", "FF"))
+    for i, z in enumerate(zeiten):
+        nach_zeit[modell.zeitpunkt(z, "messreihe.timestamps").timestamp()] = (temperatur[i], regen[i], wind[i])
+    reihen: dict[str, dict[datetime, float]] = {"temperatur": {}, "niederschlag": {}, "wind": {}}
+    for z, (t, _, w) in nach_zeit.items():
+        if z % 3600:
+            continue
+        stunde = datetime.fromtimestamp(z, modell.WIEN)
+        if t is not None:
+            reihen["temperatur"][stunde] = t
+        if w is not None:
+            reihen["wind"][stunde] = w * 3.6
+        mengen = [nach_zeit.get(z - 600 * i, (None, None, None))[1] for i in range(6)]
+        if None not in mengen:
+            reihen["niederschlag"][stunde] = round(sum(mengen), 1)
+    return reihen
 
 
 def vorhersage_einlesen(daten: dict) -> tuple[Stunde, ...]:

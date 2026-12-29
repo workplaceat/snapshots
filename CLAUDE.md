@@ -104,7 +104,7 @@ Schrittnummern in `tests/test_workflow.py` anpassen; die Tests prüfen dann jede
 - **Bei einem Ausfall der Quelle das zeigen, was dann noch stimmt** (29.12.2026, je Seite vom Nutzer festgelegt):
   Küchendienst aus dem Plan der nächsten Wochen („lang im Voraus geplant“), bei den Störungen nur noch Geplantes
   („aktuelle Meldungen … wegfallen“), Wetter von einem anderen Wetterdienst (siehe
-  „Wetterseiten“), zuletzt aus der abgelegten Vorhersage. Die Snapshots behalten ihr letztes Bild („da
+  „Wetterseiten“), zuletzt aus der neuesten abgelegten Vorhersage. Die Snapshots behalten ihr letztes Bild („da
   wir nicht in die Zukunft blicken können“). Fehlt auch die Ablage, bleibt die veröffentlichte Seite stehen, nie ein 404.
   Die Ablagen (`kuechendienst/plan.json`, `stoerungen/geplant.json`, `wetter/vorhersage.json`) sind öffentlich und
   müssen in jedem Deploy dabei sein, sonst sind sie weg. Die ICS-Datei selbst wird nie abgelegt.
@@ -558,7 +558,7 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
 `uebersicht/` (alles auf einen Blick); dazu die Linkliste `public/wetter/index.html`.
 
 - Code modular in `.github/workflows/wetter/`: `quellen/` (`geosphere`, `dwd`, `metno`, `ablage`, gemeinsamer `abruf`) →
-  `vorhersage.waehlen()` (welche Vorhersage gilt) →
+  `vorhersage.waehlen()` (welche Vorhersage gilt, was abgelegt wird) →
   `modell.zusammenfuehren()` → `seiten/<seite>.py`; dazu `wettercodes`, `sonne`, `symbole`, `format`, `layout`, `farben`.
   Einstieg `.github/workflows/erstelle_wetter.py`, Workflow-Schritt **5b** (eigener Schritt, ohne Secrets).
   Neue Seite = neues Modul in `seiten/` + Eintrag in `SEITEN`; der Workflow liest die Liste über
@@ -594,18 +594,27 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
      dieselbe Station wie die Messwerte; stündlich, zehn Tage, alle 6 Stunden neu, ein Abruf mit 17 KB. Auch die Tage
      kommen dann von dort. Älter als 24 Stunden gilt sie nicht.
   2. MET Norway (`metno.stunden_einlesen()`): Stundenwerte für rund 2,5 Tage, ohne Böen (globales Modell, 9 km).
-  3. die abgelegte Vorhersage (nächster Punkt).
+  3. die neueste abgelegte Vorhersage (nächster Punkt).
 
   ICON-D2, das feinste Modell des DWD (2 km), ist geprüft und verworfen: gut 300 Rasterdateien und grob 200 MB je Lauf,
   dazu eine Bibliothek für GRIB2. An der Station war es am 29.12.2026 auch nicht genauer (mittlerer Fehler der Temperatur
   0,6 °C, MOSMIX aus denselben Läufen 0,2 bis 0,3 °C; ein Tag, nur Temperatur).
-- **Abgelegte Vorhersage** (`quellen/ablage.py`, 29.12.2026): Jeder gute Lauf veröffentlicht die Antwort der GeoSphere samt
-  Abrufzeit als `wetter/vorhersage.json`. Antwortet kein Wetterdienst, entstehen die Seiten daraus
-  (`::warning::`); Messwert, Stunden und Tage bleiben aktuell, und in der Fußzeile steht „Vorhersage vom …“. Anlass: Am
+- **Abgelegte Vorhersagen aller Quellen** (`quellen/ablage.py`, Idee des Nutzers, 29.12.2026: „unseren Cache immer mit allen
+  verfügbaren Daten aller Quellen befüllen“): Jeder Lauf holt GeoSphere, DWD und MET Norway und veröffentlicht, was kam,
+  mit Abrufzeit als `wetter/vorhersage.json`; von einer ausgefallenen Quelle bleibt der vorige Stand. Antwortet keine,
+  entstehen die Seiten aus der neuesten abgelegten (`::warning::`); Messwert, Stunden und Tage bleiben aktuell, und in der
+  Fußzeile steht „Vorhersage vom …“. Fehlt nur MET Norway, kommen die späteren Tage der Woche vom letzten Abruf. Anlass: Am
   28./29.12.2026 scheiterten 13 von 23 Läufen an der Vorhersage, die Seiten waren bis zu 12 Stunden alt. Die Datei muss in
-  jedem Deploy dabei sein, sonst ist sie weg: Auch eine wiederverwendete wird wieder abgelegt (mit alter Abrufzeit), und
-  `wetter_schritt.sh` nimmt sie mit, wenn es den veröffentlichten Stand übernimmt. Sie trägt gut zwei Tage, mindestens
-  12 Stunden müssen noch vor ihr liegen (`MIN_STUNDEN`).
+  jedem Deploy dabei sein, sonst ist sie weg; `wetter_schritt.sh` nimmt sie mit, wenn es den veröffentlichten Stand
+  übernimmt. Mindestens 12 Stunden müssen noch vor ihr liegen (`MIN_STUNDEN`).
+- **Archiv für den Vergleich** (`archiv.py`, in derselben Datei): was jede Quelle in den letzten 14 Tagen vorhergesagt hat, alle
+  drei Stunden ein Eintrag mit 48 Stunden, je Größe getrennt (Temperatur, Niederschlag, Symbolcode, Wind). Nachträglich
+  gibt es das nirgends. Zweck (Nutzer, 29.12.2026): je Größe die Quelle zeigen, die in Wien besser trifft. Umgestellt ist
+  noch nichts; entschieden wird mit Zahlen aus `python .github/workflows/vergleiche_wetter.py` (Fehler je Quelle und
+  Vorlaufzeit, gegen die Messwerte der Station Innere Stadt). Dabei beachten: Symbol und Niederschlag gehören aus
+  derselben Quelle, sonst steht eine Sonne neben 2 mm Regen. Feuchte und Wind zeigen die Seiten nur als Messwert.
+  Kleine Unterschiede sagen nichts: Die GeoSphere sagt für den Hauptbahnhof vorher, gemessen wird 1,6 km weiter (am
+  29.12.2026 um 20 Uhr war es am Hauptbahnhof laut Analyse der GeoSphere rund 0,3 °C kühler).
 - Fehlerverhalten: Ohne Vorhersage eines Wetterdienstes und ohne brauchbare Ablage → je Seite veröffentlichten Stand übernehmen
   (nur mit Merkmal `class="wetter"` und nur vollständig angekommen: nach einer abgebrochenen Übertragung
   folgen weitere Versuche, siehe „Vollständige Bilder“); HTTP 404 (Erstlauf) → Platzhalter; sonst Abbruch
@@ -614,13 +623,17 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
   Abbruch, wenn eine Wetterseite weder neu noch veröffentlicht zu haben ist, hält auch Snapshots und Küchendienst
   dieses Laufs auf. Bewusst so belassen (Audit 03.12.2026): Beides zugleich ist selten, der nächste Lauf holt
   es nach, und ein Deploy ohne die Seite ersetzte sie auf dem TV durch einen 404.
+- **Eigene Symbole** (Nutzer, 29.12.2026: „Wir bleiben bei unseren eigenen“): Das Aussehen der Wettersymbole (`symbole.py`)
+  und das Layout nicht ändern, wenn Quellen dazukommen oder wechseln, und keine Symbole der Wetterdienste übernehmen. Jede
+  Quelle liefert nur den Code.
 - **Firmenfarben** (Wunsch des Nutzers, 03.12.2026): `wetter/farben.py` mit den Riverty-Farben (Vanguard #527A42,
   Charcoal, Haze, Ember und Abstufungen). Kopfzeile Vanguard mit Logo-Zeichen. Zwei Schemata
   `HELL` (Haze-Fläche) und `DUNKEL` (Charcoal-Fläche), gültig ist `AKTIV`. Regen blau und Sonne gelb/orange
   bleiben bewusst in Wetterfarben. Nur Farbwerte übernehmen, keine Texte aus dem (internen) Styleguide.
 - Für Tizen 4.0 (Chromium 56, siehe „Anzeigegerät“ oben): kein JavaScript, kein CSS-Grid, kein `gap`, keine
   externen Abrufe (Symbole als Inline-SVG); feste 1920×1080. Kopf zeigt „Stand hh:mm Uhr“ (Zeit der Messung), damit Veraltetes auffällt.
-- Grenzen: GeoSphere 240 Anfragen/h (ein Lauf braucht zwei), MET Norway 20/s (ein Lauf braucht eine). Der DWD nennt keine.
+- Grenzen: GeoSphere 240 Anfragen/h (ein Lauf braucht zwei), MET Norway 20/s (ein Lauf braucht eine), DWD keine genannt
+  (ein Lauf braucht eine).
 - Aus Cloud-Sessions sind die APIs erreichbar, seit der Nutzer sie am 29.12.2026 in der Umgebung freigegeben hat.
   Beispieldaten in `tests/daten/wien-2026-12-03/` und (Ausfall der GeoSphere) `wien-2026-12-29/`.
 - Tests: `tests/test_wetter.py`, `tests/test_wetter_workflow.py` (Schritt 5b, `wetter_schritt.sh`, gegen lokalen Server),

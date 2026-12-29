@@ -6,8 +6,8 @@
 # (GeoSphere, Deutscher Wetterdienst, MET Norway).
 #
 # 1. Wetterseiten neu erstellen (erstelle_wetter.py). Antwortet die GeoSphere nicht, nimmt das Skript die
-#    Vorhersage des Deutschen Wetterdienstes, dann die von MET Norway, zuletzt die abgelegte
-#    (wetter/vorhersage.json auf den veröffentlichten Seiten).
+#    Vorhersage des Deutschen Wetterdienstes, dann die von MET Norway, zuletzt die neueste abgelegte
+#    (wetter/vorhersage.json auf den veröffentlichten Seiten, mit den Vorhersagen aller Quellen).
 # 2. Sonst je Seite den veröffentlichten Stand übernehmen (nur echte Wetterseiten mit class="wetter").
 #    Die Seiten zeigen „Stand hh:mm Uhr“, ein älterer Stand ist auf dem TV also erkennbar.
 # 3. Noch nie veröffentlichte Seiten (HTTP 404, erster Lauf) bekommen einen Platzhalter.
@@ -44,8 +44,8 @@ seite_uebernehmen() {
   [ "${code}" = "404" ]
 }
 
-# Die abgelegte Vorhersage im Deploy behalten, sonst fehlte sie beim nächsten Lauf. Anders als eine Seite ist sie
-# entbehrlich: Lässt sie sich nicht vollständig holen, geht es ohne sie weiter.
+# Die abgelegten Vorhersagen im Deploy behalten, sonst fehlten sie beim nächsten Lauf. Anders als eine Seite sind
+# sie entbehrlich: Lassen sie sich nicht vollständig holen, geht es ohne sie weiter.
 ablage_uebernehmen() {
   local code
   code="$(curl -sL --connect-timeout 10 --max-time 30 --retry 1 --retry-delay 2 --retry-all-errors \

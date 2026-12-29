@@ -157,13 +157,11 @@ class WetterSchrittTest(unittest.TestCase):
     # ---- die abgelegte Vorhersage (wetter/vorhersage.json) ----
 
     def vorhersage_veroeffentlichen(self, beginn: datetime) -> str:
-        """Legt eine Vorhersage ab, die zur vollen Stunde `beginn` anfängt und 75 Stunden reicht."""
-        d = json.loads((REPO / "tests" / "daten" / "wien-2026-12-03" / "vorhersage.json").read_text(encoding="utf-8"))
+        """Legt eine Vorhersage der GeoSphere ab, die zur vollen Stunde `beginn` anfängt und 75 Stunden reicht."""
         beginn = beginn.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
-        d["timestamps"] = [(beginn + timedelta(hours=i)).isoformat() for i in range(75)]
-        for reihe in d["features"][0]["properties"]["parameters"].values():
-            reihe["data"] = (reihe["data"] * 2)[:75]
-        inhalt = json.dumps({"abgerufen": beginn.isoformat(), "vorhersage": d})
+        stunden = [[(beginn + timedelta(hours=i)).isoformat(), 3.5, 3, 0.0, 10.0, 20.0] for i in range(75)]
+        inhalt = json.dumps({"quellen": {"GeoSphere Austria": {"abgerufen": beginn.isoformat(), "stunden": stunden,
+                                                               "tage": []}}, "archiv": {}})
         pfad = self.web / "base" / "wetter" / "vorhersage.json"
         pfad.parent.mkdir(parents=True, exist_ok=True)
         pfad.write_text(inhalt, encoding="utf-8")
@@ -178,11 +176,13 @@ class WetterSchrittTest(unittest.TestCase):
         inhalt = self.vorhersage_veroeffentlichen(datetime.now(timezone.utc) - timedelta(hours=1))
         r = self.ausfuehren()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("::warning::Wetter: GeoSphere-Vorhersage nicht verfügbar", r.stdout)
+        self.assertIn("::warning::Wetter: keine Quelle verfügbar – letzte Vorhersage", r.stdout)
         self.assertNotIn("vorheriger Stand wird beibehalten", r.stdout)
         for name in SEITEN:
             self.assertIn("Vorhersage vom", self.seite(name))
-        self.assertEqual(json.loads(self.abgelegt().read_text(encoding="utf-8")), json.loads(inhalt))
+        neu, alt = (json.loads(t)["quellen"]["GeoSphere Austria"] for t in (self.abgelegt().read_text("utf-8"), inhalt))
+        self.assertEqual(datetime.fromisoformat(neu["abgerufen"]), datetime.fromisoformat(alt["abgerufen"]))
+        self.assertEqual(len(neu["stunden"]), 75)
 
     def test_ablage_bleibt_neben_dem_vorherigen_stand_erhalten(self):
         # Zu alt für neue Seiten: Es gilt der vorherige Stand, die Datei bleibt trotzdem im Deploy

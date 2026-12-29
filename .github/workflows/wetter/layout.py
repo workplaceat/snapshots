@@ -81,13 +81,12 @@ def tropfen(groesse: int) -> str:
 
 def fusszeile(w: modell.Wetter) -> str:
     """Quellenangabe (Pflicht nach CC BY 4.0); bei einem Ausfall der GeoSphere auch, welche Vorhersage gezeigt wird."""
+    von = w.vorhersage_von  # nur aus der Ablage
+    vom = "" if von is None else f" vom {fmt.datum_kurz(von.date())}, {fmt.uhrzeit(von)} Uhr"
     if w.quelle in _ERSATZQUELLEN:
-        return (f"Ersatzvorhersage: {_ERSATZQUELLEN[w.quelle]} · "
+        return (f"Ersatzvorhersage{vom}: {_ERSATZQUELLEN[w.quelle]} · "
                 "Messwerte: GeoSphere Austria – data.hub.geosphere.at (CC BY 4.0, Daten bearbeitet)")
-    if w.vorhersage_von is not None:  # aus der Ablage
-        von = w.vorhersage_von
-        return f"Vorhersage vom {fmt.datum_kurz(von.date())}, {fmt.uhrzeit(von)} Uhr · {QUELLE}"
-    return QUELLE
+    return f"Vorhersage{vom} · {QUELLE}" if vom else QUELLE
 
 
 def seite(titel: str, stand: Optional[datetime], inhalt: str, css: str = "", fuss: str = QUELLE) -> str:
