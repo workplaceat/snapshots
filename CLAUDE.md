@@ -31,8 +31,8 @@ statt `gap`, kein `min()`/`clamp()`, kein `aspect-ratio`; Grid ohne Not meiden.
 
 - `.github/workflows/snapshots.yml` – baut alles und deployt auf Pages. Zwei Jobs: `rendern` (Snapshots in
   Chrome, Schritt R4, gibt nur die PNGs als Artefakt weiter) und `build-and-publish` (Küchendienst Schritt 5,
-  Wetter 5b, Störungen 5c, übernimmt die Bilder in Schritt 6, ruft je Seite `safe_fetch.sh` auf (Schritte 7–10),
-  Deploy).
+  Wetter 5b, Störungen 5c, sichert in 5d das Wetter-Archiv, übernimmt die Bilder in Schritt 6, ruft je Seite
+  `safe_fetch.sh` auf (Schritte 7–10), Deploy).
 - `.github/workflows/kalender_schritt.sh`, `wetter_schritt.sh`, `stoerungen_schritt.sh` – Schritte 5, 5b und 5c samt
   Ersatz (veröffentlichten Stand übernehmen oder Lauf abbrechen); eine Funktion je Schritt, die Reihenfolge steht am
   Dateiende
@@ -106,8 +106,9 @@ Schrittnummern in `tests/test_workflow.py` anpassen; die Tests prüfen dann jede
   („aktuelle Meldungen … wegfallen“), Wetter von einem anderen Wetterdienst (siehe
   „Wetterseiten“), zuletzt aus der neuesten abgelegten Vorhersage. Die Snapshots behalten ihr letztes Bild („da
   wir nicht in die Zukunft blicken können“). Fehlt auch die Ablage, bleibt die veröffentlichte Seite stehen, nie ein 404.
-  Die Ablagen (`kuechendienst/plan.json`, `stoerungen/geplant.json`, `wetter/vorhersage.json`) sind öffentlich und
-  müssen in jedem Deploy dabei sein, sonst sind sie weg. Die ICS-Datei selbst wird nie abgelegt.
+  Die Ablagen (`kuechendienst/plan.json`, `stoerungen/geplant.json`, `wetter/vorhersage.json`, dazu das Archiv
+  `wetter/archiv.json`) sind öffentlich und müssen in jedem Deploy dabei sein, sonst sind sie weg. Die ICS-Datei selbst
+  wird nie abgelegt.
 - **Kein öffentlicher Kalender mehr** (22.12.2026: „Kalender wird nicht mehr gebraucht, da Küchendienst diesen sehr
   gut ersetzt.“). Die Wochenübersicht Mo–Fr (`public/calendar/`) ist samt Code und Logo-Datei entfernt.
 - **Keine Anzeige des Bildalters** auf den Snapshot-Seiten. Die Zeile „Zuletzt aktualisiert am …“ auf der
@@ -635,11 +636,17 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
     braucht (nächste Punkte).
 - **Weitere Wetterdienste** lohnen sich nicht (Frage des Nutzers, 29.12.2026): MOSMIX verbindet schon ICON und das ECMWF,
   MET Norway zeigt für Wien das ECMWF. Dessen offene Daten gibt es nur in Schritten von drei Stunden und als GRIB2.
-- **Archiv für den Vergleich** (`archiv.py`, in derselben Datei): was jede Quelle in den letzten 14 Tagen vorhergesagt hat, alle
-  drei Stunden ein Eintrag mit 48 Stunden (Nowcast: drei), je Größe getrennt (Temperatur, Niederschlag, Symbolcode, Wind).
-  Nachträglich gibt es das nirgends. Zweck (Nutzer, 29.12.2026): je Größe die Quelle zeigen, die in Wien besser trifft. Welche
-  Vorhersage gilt, ist noch nicht umgestellt; entschieden wird mit Zahlen aus `python .github/workflows/vergleiche_wetter.py` (Fehler je Quelle und
-  Vorlaufzeit, gegen die Messwerte der Station Innere Stadt). Dabei beachten: Symbol und Niederschlag gehören aus
+- **Archiv für den Vergleich** (`archiv.py`, `wetter/archiv.json`; Wunsch des Nutzers, 29.12.2026: „Lege gerne eine History
+  an und merke dir einen Monat, damit wir später nachbessern können“): was jede Quelle in den letzten 31 Tagen vorhergesagt
+  hat und was die Seiten nach dem Abgleich zeigten („Angezeigt“, dazu die Messung, von der sie ausgingen). Alle drei Stunden
+  ein Eintrag für alle zugleich mit 48 Stunden (Nowcast: drei), je Größe getrennt (Temperatur, Niederschlag, Symbolcode,
+  Wind), zusammen rund 1 MB. Nachträglich gibt es das nirgends. Die Datei muss wie die Ablage in jedem Deploy dabei sein.
+  Lässt sie sich einmal nicht holen, beginnt sie neu (`::notice::`); deshalb sichert Schritt 5d sie bei jedem Lauf 31 Tage
+  lang als Artefakt `wetter-archiv`. Kein Workflow liest das Artefakt; von Hand legt `vergleiche_wetter.py --datei` mehrere
+  Stände zusammen. Zweck: je Größe die Quelle zeigen, die in Wien besser trifft, und den Abgleich nachstellen. Welche
+  Vorhersage gilt, ist noch nicht umgestellt; entschieden wird mit Zahlen aus
+  `python .github/workflows/vergleiche_wetter.py` (Fehler je Quelle und Vorlaufzeit, gegen die Messwerte der Station Innere
+  Stadt). Dabei beachten: Symbol und Niederschlag gehören aus
   derselben Quelle, sonst steht eine Sonne neben 2 mm Regen. Feuchte und Wind zeigen die Seiten nur als Messwert.
   Kleine Unterschiede sagen nichts: Die GeoSphere sagt für den Hauptbahnhof vorher, gemessen wird 1,6 km weiter (am
   29.12.2026 um 20 Uhr war es am Hauptbahnhof laut Analyse der GeoSphere rund 0,3 °C kühler).

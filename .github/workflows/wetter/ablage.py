@@ -5,7 +5,7 @@ Quellen → Ablage → Anzeige: Jeder Lauf holt alle Quellen und legt ab, was er
 der vorige Stand (sammeln.py). Die Seiten entstehen nur aus der Ablage (auswahl.py). Die Datei muss in jedem Deploy dabei
 sein, sonst ist sie weg.
 
-Darin steht auch das Archiv für den Vergleich der Quellen (archiv.py).
+Was die Quellen früher vorhergesagt haben, steht getrennt davon im Archiv (archiv.py).
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from typing import Callable, Optional
 
 from . import modell, sonne
 from .modell import DatenFehler, Messung, Stand, Stunde, Tag
-from .quellen.abruf import AbrufFehler, hole_json
+from .quellen.abruf import AbrufFehler, hole_veroeffentlicht
 
 DATEI = "vorhersage.json"
 
@@ -25,15 +25,12 @@ DATEI = "vorhersage.json"
 @dataclass(frozen=True)
 class Ablage:
     staende: dict[str, Stand] = field(default_factory=dict)  # je Quelle (modell.GEOSPHERE usw.)
-    archiv: dict = field(default_factory=dict)
     messung: Optional[Messung] = None
 
 
 def lade(basis: str) -> dict:
     """basis: Adresse der veröffentlichten Seiten (BASE_URL)."""
-    if not basis:
-        raise AbrufFehler("Adresse der veröffentlichten Seiten fehlt.")
-    return hole_json("Abgelegte Vorhersagen", f"{basis}/wetter/{DATEI}", {}, versuche=3, pause=2.0)
+    return hole_veroeffentlicht("Abgelegte Vorhersagen", basis, DATEI)
 
 
 def _rund(wert: Optional[float]) -> Optional[float]:
@@ -53,7 +50,6 @@ def packen(ablage: Ablage) -> dict:
         },
         "messung": None if m is None else [m.zeit.isoformat(timespec="minutes"), _rund(m.temperatur), _rund(m.feuchte),
                                            _rund(m.wind), _rund(m.boeen)],
-        "archiv": ablage.archiv,
     }
 
 
@@ -107,12 +103,9 @@ def auspacken(daten: dict) -> Ablage:
             ) for name, s in daten["quellen"].items() if name in modell.ABGELEGT
         }
         messung = _messung(daten.get("messung"))
-        archiv = daten["archiv"]
     except (KeyError, TypeError, ValueError, AttributeError):
         raise DatenFehler("Ablage unvollständig") from None
-    if not isinstance(archiv, dict):
-        raise DatenFehler("Ablage unvollständig")
-    return Ablage(staende, archiv, messung)
+    return Ablage(staende, messung)
 
 
 def vorige(rohdaten: Callable[[], dict]) -> Ablage:

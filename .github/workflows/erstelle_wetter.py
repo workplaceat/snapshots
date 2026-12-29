@@ -6,8 +6,8 @@ Erstellt die Wetterseiten für Wien als statisches HTML (für die TVs, kein Java
 Ausgabe:
   public/wetter/<seite>/index.html   je Seite (jetzt, stunden, woche, uebersicht)
   public/wetter/index.html           Linkliste
-  public/wetter/vorhersage.json      Vorhersagen aller Quellen: für den nächsten Ausfall (wetter/ablage.py)
-                                     und für den Vergleich mit den Messwerten (wetter/archiv.py)
+  public/wetter/vorhersage.json      letzte Vorhersagen aller Quellen für den nächsten Ausfall (wetter/ablage.py)
+  public/wetter/archiv.json          Vorhersagen des letzten Monats für den Vergleich mit den Messwerten (wetter/archiv.py)
 
 Datenquellen (frei, CC BY 4.0, auch kommerziell nutzbar):
   GeoSphere Austria – Messstation Wien Innere Stadt (aktuell) und Modell mit 1 km
@@ -21,7 +21,7 @@ Lauf (veröffentlichter Stand bleibt).
 Aufrufe:
   erstelle_wetter.py                  Daten laden, alle Seiten schreiben
   erstelle_wetter.py --daten VERZ     Rohdaten aus messung.json, vorhersage.json, dwd.kml, metno.json, nowcast.json,
-                                      ablage.json statt aus dem Netz (Tests, Vorschau); --jetzt ZEIT dazu
+                                      ablage.json, archiv.json statt aus dem Netz (Tests, Vorschau); --jetzt ZEIT dazu
   erstelle_wetter.py --platzhalter    nur fehlende Seiten durch einen Platzhalter ersetzen
                                       (erster Lauf ohne Daten, siehe snapshots.yml)
   erstelle_wetter.py --liste          Namen der Seiten ausgeben (eine pro Zeile, für snapshots.yml)
@@ -40,7 +40,7 @@ from pathlib import Path
 
 from datetime import datetime
 
-from wetter import ablage, auswahl, layout, modell, sammeln
+from wetter import ablage, archiv, auswahl, layout, modell, sammeln
 from wetter.quellen.abruf import AbrufFehler
 from wetter.seiten import SEITEN
 
@@ -65,13 +65,14 @@ def index_html() -> str:
     )
 
 
-def seiten_schreiben(wetter: modell.Wetter, abzulegen: ablage.Ablage, ziel: Path = AUSGABE) -> None:
+def seiten_schreiben(wetter: modell.Wetter, abzulegen: ablage.Ablage, archiviert: dict, ziel: Path = AUSGABE) -> None:
     # Erst alle Seiten erzeugen, dann schreiben: Scheitert eine, bleibt nichts halb fertig zurück
     fertig = {name: modul.html(wetter) for name, modul in SEITEN.items()}
     for name, inhalt in fertig.items():
         _schreiben(ziel / name / "index.html", inhalt)
     _schreiben(ziel / "index.html", index_html())
-    _schreiben(ziel / ablage.DATEI, json.dumps(ablage.packen(abzulegen), ensure_ascii=False, separators=(",", ":")))
+    for datei, daten in ((ablage.DATEI, ablage.packen(abzulegen)), (archiv.DATEI, archiviert)):
+        _schreiben(ziel / datei, json.dumps(daten, ensure_ascii=False, separators=(",", ":")))
 
 
 def platzhalter_schreiben(ziel: Path = AUSGABE) -> list[str]:
@@ -94,16 +95,21 @@ def _datei(verzeichnis: str, name: str):
     return json.loads(pfad.read_bytes()) if pfad.suffix == ".json" else pfad.read_bytes()
 
 
-def wetter_laden(verzeichnis: str | None = None, jetzt: datetime | None = None) -> tuple[modell.Wetter, ablage.Ablage]:
-    """Quellen → Ablage → Anzeige: was die Seiten zeigen, und die neue Ablage."""
+def wetter_laden(verzeichnis: str | None = None, jetzt: datetime | None = None
+                 ) -> tuple[modell.Wetter, ablage.Ablage, dict]:
+    """Quellen → Ablage → Anzeige: was die Seiten zeigen, dazu die neue Ablage und das neue Archiv."""
     jetzt = jetzt or datetime.now(modell.WIEN)
     if verzeichnis:
         alt = ablage.vorige(lambda: _datei(verzeichnis, "ablage.json"))
+        frueher = archiv.voriges(lambda: _datei(verzeichnis, "archiv.json"))
         neu, ausfaelle = sammeln.sammeln(lambda quelle: _datei(verzeichnis, quelle.DATEI), alt, jetzt)
     else:
-        alt = ablage.vorige(lambda: ablage.lade(os.environ.get("BASE_URL", "")))
+        basis = os.environ.get("BASE_URL", "")
+        alt = ablage.vorige(lambda: ablage.lade(basis))
+        frueher = archiv.voriges(lambda: archiv.lade(basis))
         neu, ausfaelle = sammeln.sammeln(lambda quelle: quelle.lade(), alt, jetzt)
-    return auswahl.zeigen(neu, ausfaelle, jetzt), neu
+    wetter = auswahl.zeigen(neu, ausfaelle, jetzt)
+    return wetter, neu, archiv.ergaenzen(frueher, neu.staende, wetter, jetzt)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -127,8 +133,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"::warning::Wetter: noch keine Seite veröffentlicht – Platzhalter für {', '.join(neu)}.")
             return 0
         jetzt = modell.zeitpunkt(a.jetzt, "--jetzt") if a.jetzt else None
-        wetter, abzulegen = wetter_laden(a.daten, jetzt)
-        seiten_schreiben(wetter, abzulegen, ziel)
+        wetter, abzulegen, archiviert = wetter_laden(a.daten, jetzt)
+        seiten_schreiben(wetter, abzulegen, archiviert, ziel)
     except AbrufFehler as e:
         print(f"Fehler: {e}", file=sys.stderr)
         return 2

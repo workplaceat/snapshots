@@ -30,8 +30,10 @@ DWD = "Deutscher Wetterdienst"
 METNO = "MET Norway"
 QUELLEN = (GEOSPHERE, DWD, METNO)  # in der Reihenfolge, in der sie gelten (auswahl.py)
 NOWCAST = "GeoSphere-Nowcast"  # nur drei Stunden, ohne Wettersymbol: allein keine Vorhersage für die Seiten
-ABGELEGT = QUELLEN + (NOWCAST,)  # was jeder Lauf holt und aufhebt (ablage.py, archiv.py)
+ABGELEGT = QUELLEN + (NOWCAST,)  # was jeder Lauf holt und ablegt (ablage.py)
 STATION = "Messstation"
+ANGEZEIGT = "Angezeigt"  # was die Seiten daraus machen (abgleich.py)
+ARCHIVIERT = ABGELEGT + (ANGEZEIGT,)  # was archiv.py für den Vergleich aufhebt
 
 # Plausible Grenzen (°C); außerhalb davon ist eine Antwort fehlerhaft
 MIN_TEMP = -45.0

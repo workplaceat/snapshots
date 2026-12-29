@@ -1,5 +1,6 @@
 """
 Vergleich: Wie gut haben die Quellen getroffen? Archivierte Vorhersagen (archiv.py) gegen die Messwerte der Station.
+„Angezeigt“ ist, was die Seiten nach dem Abgleich (abgleich.py) daraus gemacht haben.
 
 Verglichen wird je Vorlaufzeit (Stunden zwischen Abruf und vorhergesagter Stunde): Eine Vorhersage für die nächste
 Stunde ist immer besser als eine für übermorgen. Damit keine Quelle leichtere Stunden erwischt, zählen nur Stunden, für
@@ -48,7 +49,7 @@ def vergleichen(archiv: dict, messwerte: dict[datetime, float], groesse: str = "
     """messwerte: gemessener Wert je voller Stunde. Ergebnis: je Vorlaufbereich und Quelle."""
     ergebnis = {}
     for bereich in BEREICHE:
-        namen = [n for n in modell.ABGELEGT
+        namen = [n for n in modell.ARCHIVIERT
                  if archiv.get(n) and (n != modell.NOWCAST or bereich == NOWCAST_BEREICH)]
         je_quelle = {n: _abweichungen(archiv[n], messwerte, groesse, bereich) for n in namen}
         gemeinsam = set.intersection(*(set(a) for a in je_quelle.values())) if je_quelle else set()

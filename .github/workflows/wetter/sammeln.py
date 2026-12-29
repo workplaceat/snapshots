@@ -13,7 +13,7 @@ from datetime import datetime
 from types import ModuleType
 from typing import Any, Callable, Optional
 
-from . import archiv, modell
+from . import modell
 from .ablage import Ablage
 from .modell import DatenFehler, Messung, Stand
 from .quellen import VORHERSAGEN, station
@@ -58,4 +58,4 @@ def sammeln(rohdaten: Rohdaten, alt: Ablage, jetzt: datetime) -> tuple[Ablage, A
                  [*((n, f) for n, (_, f) in ergebnisse.items()), (modell.STATION, messfehler)] if fehler}
     for name, fehler in ausfaelle.items():
         print(f"Wetter: {name} nicht verwendbar ({type(fehler).__name__}).", file=sys.stderr)
-    return Ablage({**alt.staende, **frisch}, archiv.ergaenzen(alt.archiv, frisch, jetzt), messung or alt.messung), ausfaelle
+    return Ablage({**alt.staende, **frisch}, messung or alt.messung), ausfaelle

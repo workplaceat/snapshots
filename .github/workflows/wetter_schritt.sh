@@ -19,7 +19,7 @@ set -uo pipefail
 
 SKRIPT=.github/workflows/erstelle_wetter.py
 ALT="public/wetter/.alt.html"
-ABLAGE="public/wetter/vorhersage.json"
+ABLAGEN="vorhersage.json archiv.json"
 
 wetter_erstellen() {
   python "${SKRIPT}"
@@ -44,13 +44,15 @@ seite_uebernehmen() {
   [ "${code}" = "404" ]
 }
 
-# Die abgelegten Vorhersagen im Deploy behalten, sonst fehlten sie beim nächsten Lauf. Anders als eine Seite sind
-# sie entbehrlich: Lassen sie sich nicht vollständig holen, geht es ohne sie weiter.
-ablage_uebernehmen() {
-  local code
-  code="$(curl -sL --connect-timeout 10 --max-time 30 --retry 1 --retry-delay 2 --retry-all-errors \
-            -w '%{http_code}' "${BASE_URL}/wetter/vorhersage.json" -o "${ABLAGE}")" || code="abgebrochen"
-  [ "${code}" = "200" ] || rm -f "${ABLAGE}"
+# Die abgelegten Vorhersagen und das Archiv im Deploy behalten, sonst fehlten sie beim nächsten Lauf. Anders als eine
+# Seite sind sie entbehrlich: Lassen sie sich nicht vollständig holen, geht es ohne sie weiter.
+ablagen_uebernehmen() {
+  local datei code
+  for datei in ${ABLAGEN}; do
+    code="$(curl -sL --connect-timeout 10 --max-time 30 --retry 1 --retry-delay 2 --retry-all-errors \
+              -w '%{http_code}' "${BASE_URL}/wetter/${datei}" -o "public/wetter/${datei}")" || code="abgebrochen"
+    [ "${code}" = "200" ] || rm -f "public/wetter/${datei}"
+  done
 }
 
 veroeffentlichten_stand_uebernehmen() {
@@ -63,7 +65,7 @@ veroeffentlichten_stand_uebernehmen() {
       exit 1
     fi
   done
-  ablage_uebernehmen
+  ablagen_uebernehmen
   python "${SKRIPT}" --platzhalter
 }
 

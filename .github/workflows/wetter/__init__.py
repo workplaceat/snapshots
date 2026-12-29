@@ -7,7 +7,7 @@ Aufbau:
 - ablage.py       Ablage: der letzte gute Stand jeder Quelle (wetter/vorhersage.json)
 - auswahl.py      Ablage → Anzeige: welche Quelle auf die Seiten kommt
 - abgleich.py     Messwert, Nowcast und Vorhersage so abstimmen, dass sie ohne Sprung ineinander übergehen
-- archiv.py       Was die Quellen in den letzten zwei Wochen vorhergesagt haben (Teil der Ablage)
+- archiv.py       Was im letzten Monat vorhergesagt und gezeigt wurde (wetter/archiv.json)
 - vergleich.py    Archiv gegen Messwerte (nur für vergleiche_wetter.py)
 - modell.py       Datenobjekte, Prüfen der Werte und Zusammenführen von Messung, Stunden und Tagen
 - wettercodes.py  GeoSphere-Symbolcodes 1–32 → deutscher Text, Symbol-Art und Stärke
