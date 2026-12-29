@@ -14,12 +14,13 @@ from __future__ import annotations
 
 import base64
 import html
+import json
 import os
 import re
 import sys
 import tempfile
 import unittest
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -29,8 +30,10 @@ from test_erstelle_kalender import JETZT, _Antwort, ics, kalender  # noqa: E402
 
 import kalender.dienste as dienste  # noqa: E402 – über den Einstieg auffindbar
 import kalender.dienstseite as dienstseite  # noqa: E402
+import kalender.plan as plan  # noqa: E402
 
 MONTAG = date(2026, 11, 30)
+PLAN = "public/kuechendienst/plan.json"
 
 
 def dateien_erzeugen(content: bytes, jetzt: datetime = JETZT) -> dict[str, str]:
@@ -345,17 +348,102 @@ class NurKuechendienste(unittest.TestCase):
 
     def test_nur_der_kuechendienst_wird_veroeffentlicht(self):
         dateien = dateien_erzeugen(ics(self.KUECHENDIENST, *self.ANDERE))
-        # Es entsteht nur diese eine Datei, der frühere Kalender (public/calendar/) nicht mehr
-        self.assertEqual(list(dateien), ["public/kuechendienst/index.html"])
+        # Es entstehen nur diese beiden Dateien, der frühere Kalender (public/calendar/) nicht mehr
+        self.assertEqual(sorted(dateien), ["public/kuechendienst/index.html", PLAN])
         seite = dateien["public/kuechendienst/index.html"]
         self.assertEqual(karten(seite), [("Küche Nord", "Team A", "Montag")])
-        for wort in self.VERBOTEN:
-            self.assertNotIn(wort.casefold(), seite.casefold())
+        for datei, inhalt in dateien.items():
+            for wort in self.VERBOTEN:
+                self.assertNotIn(wort.casefold(), inhalt.casefold(), datei)
+        # Der Plan ist öffentlich abrufbar: nur Abrufzeit, Küche, Wer und Tage, in den Wochen danach nichts
+        abgelegt = json.loads(dateien[PLAN])
+        self.assertEqual(list(abgelegt), ["abgerufen", "wochen"])
+        self.assertEqual(list(abgelegt["wochen"].values()),
+                         [[{"kueche": "Küche Nord", "wer": "Team A", "tage": ["2026-11-30"]}], [], [], [], []])
 
     def test_andere_termine_aendern_die_seite_nicht(self):
-        # Schärfer als eine Wortliste: Mit und ohne die anderen Termine ist die Seite Byte für Byte gleich
+        # Schärfer als eine Wortliste: Mit und ohne die anderen Termine sind Seite und Plan Byte für Byte gleich
         self.assertEqual(dateien_erzeugen(ics(self.KUECHENDIENST, *self.ANDERE)), dateien_erzeugen(ics(self.KUECHENDIENST)))
         self.assertEqual(dateien_erzeugen(ics(*self.ANDERE)), dateien_erzeugen(ics()))
+
+
+class AusPlan(unittest.TestCase):
+    """Fällt die ICS-Quelle aus, entsteht die Seite aus dem Plan des letzten guten Laufs (Wunsch des Nutzers, 29.12.2026)."""
+
+    # Die Teams zweier Küchen wechseln wöchentlich; in der dritten Woche übernimmt am Donnerstag ein anderes Team
+    TERMINE = tuple(f"""
+        UID:{nummer}@test
+        DTSTART;VALUE=DATE:{beginn}
+        DTEND;VALUE=DATE:{ende}
+        SUMMARY:{titel}
+    """ for nummer, (beginn, ende, titel) in enumerate((
+        ("20261130", "20261205", "Küchendienst Nord- Team A"),
+        ("20261130", "20261205", "Küchendienst Süd- E-Commerce"),
+        ("20261207", "20261212", "Küchendienst Nord- Team B"),
+        ("20261214", "20261217", "Küchendienst Nord- Team C <&>"),
+        ("20261217", "20261219", "Küchendienst Nord- Team D"),
+        ("20270104", "20270109", "Küchendienst Nord- zu spät für den Plan"),
+    )))
+
+    def setUp(self):
+        self.dateien = dateien_erzeugen(ics(*self.TERMINE))
+
+    def aus_plan(self, jetzt: datetime, inhalt: str | None = None) -> str:
+        """Erstellt die Seite aus dem Plan, ohne dass die ICS-Quelle auch nur gefragt wird."""
+        with tempfile.TemporaryDirectory() as tmp:
+            alt = os.getcwd()
+            os.chdir(tmp)
+            try:
+                Path(PLAN).parent.mkdir(parents=True)
+                Path(PLAN).write_text(self.dateien[PLAN] if inhalt is None else inhalt, encoding="utf-8")
+                with mock.patch.object(kalender.requests, "get", side_effect=AssertionError("kein Abruf")), \
+                     mock.patch("sys.stdout"):
+                    sys.modules["kalender.ablauf"].seite_aus_plan(jetzt=jetzt)
+                return Path(kalender.OUTPUT_HTML_FILE).read_text(encoding="utf-8")
+            finally:
+                os.chdir(alt)
+
+    def test_in_derselben_woche_gleicht_die_seite_der_veroeffentlichten(self):
+        # Byte für Byte, samt „Zuletzt aktualisiert“ mit der Zeit des letzten guten Abrufs
+        for tage in (0, 2, 4):   # Mittwoch, Freitag, Sonntag
+            self.assertEqual(self.aus_plan(JETZT + timedelta(days=tage)), self.dateien["public/kuechendienst/index.html"])
+
+    def test_nach_dem_wochenwechsel_stehen_die_neuen_teams_da(self):
+        seite = self.aus_plan(JETZT + timedelta(weeks=1))
+        self.assertEqual(karten(seite), [("Nord", "Team B", "")])
+        self.assertIn("Kalenderwoche 50", seite)
+        self.assertIn("Zuletzt aktualisiert am 02.12.2026 um 12:00 Uhr", seite)
+        self.assertEqual(karten(self.aus_plan(JETZT + timedelta(weeks=2))), [
+            ("Nord", "Team C <&>", "Montag bis Mittwoch"), ("Nord", "Team D", "Donnerstag bis Freitag")])
+
+    def test_plan_gleicht_dem_abruf_in_jeder_woche(self):
+        # Gegenprobe mit der Quelle selbst, auch für die Woche ohne Eintrag
+        for woche in range(plan.WOCHEN):
+            jetzt = JETZT + timedelta(weeks=woche)
+            direkt = seite_erzeugen(ics(*self.TERMINE), jetzt)
+            self.assertEqual(self.aus_plan(jetzt), direkt.replace(f"am {jetzt:%d.%m.%Y} um", "am 02.12.2026 um"))
+
+    def test_plan_reicht_nur_fuenf_wochen(self):
+        self.assertNotIn("zu spät", self.dateien[PLAN])
+        with self.assertRaises(plan.PlanFehler):
+            self.aus_plan(JETZT + timedelta(weeks=plan.WOCHEN))
+
+    def test_vor_dem_plan_gilt_er_nicht(self):
+        with self.assertRaises(plan.PlanFehler):
+            self.aus_plan(JETZT - timedelta(weeks=1))
+
+    def test_unbrauchbarer_plan(self):
+        gut = json.loads(self.dateien[PLAN])
+        dienst = gut["wochen"]["2026-11-30"][0]
+        def mit(**anders):
+            return json.dumps({**gut, "wochen": {"2026-11-30": [{**dienst, **anders}]}})
+        for name, inhalt in {
+            "leer": "", "HTML": "<html></html>", "Liste": "[]", "ohne Wochen": json.dumps({"abgerufen": gut["abgerufen"]}),
+            "ohne Zone": json.dumps({**gut, "abgerufen": "2026-12-02T12:00:00"}), "Wer keine Zeichenkette": mit(wer=7),
+            "ohne Tage": mit(tage=[]), "andere Woche": mit(tage=["2026-12-07"]), "Samstag": mit(tage=["2026-12-05"]),
+        }.items():
+            with self.subTest(plan=name), self.assertRaises(plan.PlanFehler):
+                self.aus_plan(JETZT, inhalt)
 
 
 class Ueberschrift(unittest.TestCase):

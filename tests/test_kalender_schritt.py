@@ -6,8 +6,8 @@ Tests für den Workflow-Schritt „5. Küchendienst-Seite erstellen“ in snapsh
 Das Skript läuft so, wie der Workflow es aufruft, in einem eigenen Arbeitsverzeichnis. Ein lokaler
 HTTP-Server spielt die veröffentlichte Seite (BASE_URL) und die ICS-Quelle. Geprüft wird zweierlei:
 
-- das Fehlerverhalten, wenn sich die Seite nicht neu erstellen lässt (ohne ICS_URL): veröffentlichten Stand
-  übernehmen (nur mit class="kuechendienst"), beim echten Erstlauf (404) ein Platzhalter, sonst Abbruch des Laufs;
+- das Fehlerverhalten, wenn sich die Seite nicht neu erstellen lässt (ohne ICS_URL): aus dem veröffentlichten Plan
+  der nächsten Wochen (kuechendienst/plan.json), sonst veröffentlichten Stand übernehmen (nur mit class="kuechendienst"), beim echten Erstlauf (404) ein Platzhalter, sonst Abbruch des Laufs;
 - was nach außen gelangt: Die ICS-Adresse und fremde Termine stehen weder im Log noch in den veröffentlichten
   Dateien, auch wenn das Kalender-Skript sie einmal ausgäbe.
 
@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import functools
 import http.server
+import json
 import os
 import shutil
 import subprocess
@@ -49,7 +50,8 @@ def schritt_aus_workflow() -> tuple[list[str], dict[str, str]]:
 
 class _Handler(http.server.SimpleHTTPRequestHandler):
     fehler = False
-    halb = 0      # so oft bricht die Übertragung noch mittendrin ab
+    halb = 0      # so oft bricht die Übertragung der Seite noch mittendrin ab
+    plan_halb = False   # die des Plans immer
     abrufe: list[str] = []
 
     def do_GET(self):  # noqa: N802
@@ -57,9 +59,10 @@ class _Handler(http.server.SimpleHTTPRequestHandler):
         if self.fehler:
             self.send_error(500)
             return
-        if _Handler.halb > 0:
-            # Status 200 und die volle Länge im Kopf, dann nur die halbe Seite
-            _Handler.halb -= 1
+        plan = self.path.endswith("plan.json")
+        if _Handler.plan_halb if plan else _Handler.halb > 0:
+            # Status 200 und die volle Länge im Kopf, dann nur die halbe Datei
+            _Handler.halb -= not plan
             inhalt = Path(self.translate_path(self.path)).read_bytes()
             self.send_response(200)
             self.send_header("Content-Type", "text/html")
@@ -84,7 +87,7 @@ class KalenderSchrittTest(unittest.TestCase):
         shutil.copytree(REPO / "assets", self.arbeit / "assets")
         self.web = tmp / "web"
         (self.web / "base").mkdir(parents=True)
-        _Handler.fehler, _Handler.halb, _Handler.abrufe = False, 0, []
+        _Handler.fehler, _Handler.halb, _Handler.plan_halb, _Handler.abrufe = False, 0, False, []
         handler = functools.partial(_Handler, directory=str(self.web))
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -156,7 +159,7 @@ class KalenderSchrittTest(unittest.TestCase):
         self.assertIn("::warning::Küchendienst-Seite konnte nicht neu erstellt werden", r.stdout)
         # Nur diese Seite: Den früheren Kalender holt der Schritt auch im Fehlerfall nicht zurück
         self.assertEqual(self.dateien(), ["kuechendienst/index.html"])
-        self.assertEqual(_Handler.abrufe, ["/base/kuechendienst/index.html"])
+        self.assertEqual(_Handler.abrufe, ["/base/kuechendienst/plan.json", "/base/kuechendienst/index.html"])
 
     def test_abgebrochene_uebertragung_wird_wiederholt(self):
         # Früher kein zweiter Versuch: Der Lauf brach ab, obwohl die Seite beim nächsten Abruf ganz kam
@@ -165,7 +168,7 @@ class KalenderSchrittTest(unittest.TestCase):
         r = self.ausfuehren()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.seite().read_text(encoding="utf-8"), GUELTIG)
-        self.assertEqual(len(_Handler.abrufe), 2)
+        self.assertEqual(_Handler.abrufe.count("/base/kuechendienst/index.html"), 2)
 
     def test_dauerhaft_abgebrochene_uebertragung_bricht_ab(self):
         self.veroeffentlichen(GUELTIG)
@@ -174,7 +177,7 @@ class KalenderSchrittTest(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("::error::Küchendienst-Seite weder neu erstellt", r.stdout)
         self.assertEqual(self.dateien(), [])
-        self.assertEqual(len(_Handler.abrufe), 3)
+        self.assertEqual(_Handler.abrufe.count("/base/kuechendienst/index.html"), 3)
 
     def test_erstlauf_bekommt_platzhalter(self):
         # Noch nie veröffentlicht (404): Platzhalter statt Abbruch
@@ -211,6 +214,55 @@ class KalenderSchrittTest(unittest.TestCase):
         self.assertNotIn("::warning::", r.stdout)
         self.assertEqual(_Handler.abrufe, [])
 
+    # ---- der Plan der nächsten Wochen (kuechendienst/plan.json) ----
+
+    def plan_veroeffentlichen(self, wochen_alt: int) -> str:
+        """Ein Plan, der vor wochen_alt Wochen entstand: jede Woche ein anderes Team."""
+        montag = date.today() - timedelta(days=date.today().weekday(), weeks=wochen_alt)
+        # Eine Woche mehr als im Betrieb, damit der Test auch um Mitternacht von Sonntag auf Montag stimmt
+        wochen = {(montag + timedelta(weeks=w)).isoformat(): [
+            {"kueche": "Falco", "wer": f"Team {w}", "tage": [(montag + timedelta(weeks=w, days=t)).isoformat() for t in range(5)]}
+        ] for w in range(6)}
+        inhalt = json.dumps({"abgerufen": f"{montag}T08:15:00+01:00", "wochen": wochen})
+        pfad = self.web / "base" / "kuechendienst" / "plan.json"
+        pfad.parent.mkdir(parents=True, exist_ok=True)
+        pfad.write_text(inhalt, encoding="utf-8")
+        return inhalt
+
+    def plan(self) -> Path:
+        return self.arbeit / "public" / "kuechendienst" / "plan.json"
+
+    def test_plan_ersetzt_die_seite_der_vorwoche(self):
+        self.veroeffentlichen(GUELTIG)
+        inhalt = self.plan_veroeffentlichen(wochen_alt=1)
+        r = self.ausfuehren()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertRegex(r.stdout, r"Küchendienst-Seite aus dem Plan vom \d\d\.\d\d\.\d{4}, 08:15 Uhr erstellt\.")
+        self.assertIn("::warning::Küchendienst-Seite: Quelle nicht verfügbar", r.stdout)
+        self.assertNotIn("vorheriger Stand", r.stdout)
+        self.assertRegex(self.seite().read_text(encoding="utf-8"), "Team [12]<")
+        # Der Plan geht unverändert wieder in den Deploy, sonst fehlte er beim nächsten Lauf
+        self.assertEqual(self.plan().read_text(encoding="utf-8"), inhalt)
+
+    def test_zu_alter_plan_aendert_nichts(self):
+        self.veroeffentlichen(GUELTIG)
+        inhalt = self.plan_veroeffentlichen(wochen_alt=9)
+        r = self.ausfuehren()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("Küchendienst-Seite konnte nicht erstellt werden (PlanFehler)", r.stdout)
+        self.assertIn("vorheriger Stand wird beibehalten", r.stdout)
+        self.assertEqual(self.seite().read_text(encoding="utf-8"), GUELTIG)
+        self.assertEqual(self.plan().read_text(encoding="utf-8"), inhalt)
+
+    def test_halber_plan_zaehlt_nicht(self):
+        self.veroeffentlichen(GUELTIG)
+        self.plan_veroeffentlichen(wochen_alt=0)
+        _Handler.plan_halb = True
+        r = self.ausfuehren()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.seite().read_text(encoding="utf-8"), GUELTIG)
+        self.assertEqual(self.dateien(), ["kuechendienst/index.html"])
+
     # ---- Was nach außen gelangt ----
 
     def test_adresse_und_fremde_termine_bleiben_geheim(self):
@@ -230,11 +282,12 @@ class KalenderSchrittTest(unittest.TestCase):
             "Fertig! Küchendienst-Seite wurde in 'public/kuechendienst/index.html' erstellt.",
         ])
         self.assertEqual(r.stderr, "")
-        self.assertEqual(self.dateien(), ["kuechendienst/index.html"])
-        seite = self.seite().read_text(encoding="utf-8")
-        self.assertIn("Team A", seite)
-        self.assertNotIn("geheim", seite.lower())
-        self.assertNotIn("127.0.0.1", seite)
+        self.assertEqual(self.dateien(), ["kuechendienst/index.html", "kuechendienst/plan.json"])
+        for datei in self.dateien():
+            inhalt = (self.arbeit / "public" / datei).read_text(encoding="utf-8")
+            self.assertIn("Team A", inhalt)
+            self.assertNotIn("geheim", inhalt.lower())
+            self.assertNotIn("127.0.0.1", inhalt)
 
     def test_unbrauchbare_antwort_steht_nicht_im_log(self):
         # z. B. eine Fehler- oder Anmeldeseite statt der ICS-Datei

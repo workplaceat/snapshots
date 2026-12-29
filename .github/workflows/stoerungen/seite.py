@@ -170,8 +170,11 @@ def _dokument(inhalt: str, titel: str, nummer: str = "", stand: datetime | None 
     )
 
 
-def meldungsseite(meldung: Meldung, nummer: int, gesamt: int, stand: datetime) -> str:
-    """Eine Meldung. nummer/gesamt: „Meldung 3 von 10“, stand: wann der Feed erstellt wurde."""
+def meldungsseite(meldung: Meldung, nummer: int, gesamt: int, stand: datetime, nur_geplant: bool = False) -> str:
+    """
+    Eine Meldung. nummer/gesamt: „Meldung 3 von 10“, stand: wann der Feed erstellt wurde, nur_geplant: Der Feed ist
+    ausgefallen und aktuelle Störungen fehlen; das steht dann in der Fußleiste.
+    """
     kennzeichen = linien.kennzeichen(meldung.linien, meldung.titel, meldung.quelle)
     satz = masse.satz(meldung.titel, meldung.text, bool(meldung.zeit), bool(kennzeichen))
     inhalt = [
@@ -183,7 +186,7 @@ def meldungsseite(meldung: Meldung, nummer: int, gesamt: int, stand: datetime) -
         f'<div class="herkunft">{html.escape(herkunft.angabe(meldung.quelle))}</div>',
         "</div>",
     ]
-    return _dokument("".join(inhalt), f"{NAME} – Meldung {nummer}", f"Meldung {nummer} von {gesamt}", stand,
+    return _dokument("".join(inhalt), f"{NAME} – Meldung {nummer}", f"Meldung {nummer} von {gesamt}{' (nur Geplantes)' if nur_geplant else ''}", stand,
                      herkunft.lizenz_link(meldung.quelle))
 
 
@@ -193,7 +196,7 @@ def leerseite(stand: datetime) -> str:
 
 
 def platzhalter() -> str:
-    """Für den allerersten Lauf, falls der Feed da nicht zu haben war."""
+    """Falls der Feed nicht zu haben ist und es auch nichts Geplantes gibt, ebenso für den allerersten Lauf."""
     return _dokument('<div class="hinweis">Störungsmeldungen derzeit nicht verfügbar</div>', NAME)
 
 

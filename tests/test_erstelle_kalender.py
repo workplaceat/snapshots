@@ -123,7 +123,7 @@ def erzeuge(content: bytes, jetzt: datetime = JETZT) -> tuple[dict[str, list[tup
         seite, code, _, log = fuehre_aus(content, jetzt)
     if code != 0 or seite is None:
         raise AssertionError(f"Skript endete mit Code {code}: {log}")
-    (woche,), _ = uebergabe.call_args
+    (woche,), _ = uebergabe.call_args_list[0]   # danach folgen die Wochen für den Plan (test_kuechendienst.py)
     return {TAGE[tag.weekday()]: [(f"{t['start_time']:%H:%M}", t["summary"]) for t in termine]
             for tag, termine in woche.items()}, log
 
@@ -848,7 +848,7 @@ if __name__ == "__main__":
 # ------------------------------------------------------------------------------------
 
 class Aufbau(unittest.TestCase):
-    """Ein Modul je Aufgabe; Abhängigkeiten nur in eine Richtung (ablauf → quelle/sammler/dienstseite → dienste/filter/zeit)."""
+    """Ein Modul je Aufgabe; Abhängigkeiten nur in eine Richtung (ablauf → quelle/sammler/plan/dienstseite → dienste/filter/zeit)."""
 
     PAKET = SKRIPT.parent / "kalender"
 
@@ -858,9 +858,10 @@ class Aufbau(unittest.TestCase):
         "zeit": set(),
         "quelle": set(),
         "dienste": set(),
+        "plan": {"dienste"},
         "dienstseite": {"dienste"},
         "sammler": {"filter", "zeit"},
-        "ablauf": {"quelle", "sammler", "dienste", "dienstseite"},
+        "ablauf": {"quelle", "sammler", "dienste", "plan", "dienstseite"},
     }
 
     def test_jedes_modul_ist_erfasst(self):

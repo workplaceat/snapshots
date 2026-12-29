@@ -35,6 +35,10 @@ class Meldung:
     text: str                 # kann leer sein
     zeit: str                 # „Bis 15.03.2027“, „Heute“, „Seit 09:32“ (ohne Klammern), kann leer sein
     quelle: str               # „Wiener Linien“, „ÖBB“ …, leer, wenn der Feed keine nennt
+    # Zeitpunkte in Wiener Zeit, None, wenn der Feed keinen nennt; nicht angezeigt, nur für geplant.py
+    gemeldet: datetime | None = None
+    beginn: datetime | None = None
+    ende: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -64,7 +68,7 @@ def text_zerlegen(beschreibung: str) -> tuple[str, str]:
     return treffer.group(1), treffer.group(2).strip()
 
 
-def meldung(titel: str | None, beschreibung: str | None, quelle: str | None) -> Meldung:
+def meldung(titel: str | None, beschreibung: str | None, quelle: str | None, **zeitpunkte: datetime | None) -> Meldung:
     linien, ueberschrift = titel_zerlegen(glaetten(titel))
     text, zeit = text_zerlegen(glaetten(beschreibung))
-    return Meldung(linien=linien, titel=ueberschrift, text=text, zeit=zeit, quelle=glaetten(quelle))
+    return Meldung(linien=linien, titel=ueberschrift, text=text, zeit=zeit, quelle=glaetten(quelle), **zeitpunkte)

@@ -5,6 +5,7 @@ Tests für den Workflow-Schritt „5c. Störungsseiten erstellen“ in snapshots
 
 Das Skript läuft so, wie der Workflow es aufruft. Ein lokaler HTTP-Server spielt sowohl den RSS-Feed als auch die
 veröffentlichten Seiten (BASE_URL). Geprüft wird der ganze Weg vom Feed bis zu den Dateien und das Fehlerverhalten:
+nur noch die geplanten Meldungen zeigen (stoerungen/geplant.json), sonst
 veröffentlichten Stand übernehmen (nur vollständig angekommen), Platzhalter nur beim Erstlauf (404), sonst Abbruch.
 Benötigt bash und curl.
 """
@@ -24,7 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # die Hilfsmodule liegen neben den Tests
 from hilfen import WORKFLOW, WORKFLOWS  # noqa: E402
-from stoerungsfeed import feed_xml, zehn  # noqa: E402
+from stoerungsfeed import AKTUELLE, GEPLANTE, feed_xml, zehn  # noqa: E402
 
 # Die beiden Adressen des Feeds und die Pfade, unter denen der lokale Server sie spielt
 ADRESSEN = {
@@ -165,6 +166,51 @@ class StoerungenSchrittTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.abrufe("/repo/feed.xml"), 2)
         self.assertIn("Meldung 10 von 10", self.seite(10))
+
+    # ---- der Feed fehlt, die geplanten Meldungen sind abgelegt ----
+
+    def ablage_veroeffentlichen(self) -> Path:
+        """Ein guter Lauf, dessen Ergebnis veröffentlicht wird; danach ist der Feed nicht mehr da."""
+        self.feed(feed_xml(*AKTUELLE, *GEPLANTE[:2]))   # deren Ende liegt nach 2026 oder ist offen
+        self.assertEqual(self.ausfuehren().returncode, 0)
+        shutil.copytree(self.arbeit / "public" / "stoerungen", self.web / "stoerungen", dirs_exist_ok=True)
+        shutil.rmtree(self.arbeit / "public")
+        for pfad in ADRESSEN.values():
+            (self.web / pfad.lstrip("/")).unlink()
+        _Handler.abrufe = []
+        return self.web / "stoerungen" / "geplant.json"
+
+    def test_ausfall_zeigt_nur_geplantes(self):
+        ablage = self.ablage_veroeffentlichen()
+        self.assertIn("Polizeieinsatz", (self.web / "stoerungen" / "1" / "index.html").read_text(encoding="utf-8"))
+        # Ein Ende weit in der Zukunft, damit der Test nicht vom Datum abhängt
+        ablage.write_text(ablage.read_text(encoding="utf-8").replace("2027-03-15", "2099-03-15"), encoding="utf-8")
+        r = self.ausfuehren()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        for nummer in NUMMERN:
+            self.assertRegex(self.seite(nummer), r"Meldung [12] von 2 \(nur Geplantes\)")
+            self.assertNotRegex(self.seite(nummer), "Polizeieinsatz|Gleisschaden")
+        self.assertIn("::warning::Störungs-Feed nicht verfügbar", r.stdout)
+        self.assertNotIn("vorheriger Stand", r.stdout)
+        # Sie geht unverändert wieder in den Deploy, sonst fehlte sie beim nächsten Lauf
+        self.assertEqual((self.arbeit / "public" / "stoerungen" / "geplant.json").read_bytes(), ablage.read_bytes())
+
+    def test_ohne_brauchbare_ablage_gilt_der_vorherige_stand(self):
+        ablage = self.ablage_veroeffentlichen()
+        self.veroeffentlichen()
+        for name in ("serverfehler", "halb", "unbrauchbar"):
+            with self.subTest(name):
+                shutil.rmtree(self.arbeit / "public", ignore_errors=True)
+                _Handler.fehler = {"geplant.json"} if name == "serverfehler" else set()
+                _Handler.halb = {"geplant.json": 99} if name == "halb" else {}
+                if name == "unbrauchbar":
+                    ablage.write_text("<html></html>", encoding="utf-8")
+                r = self.ausfuehren()
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertEqual(self.seite(1), GUELTIG.format(nummer=1))
+                self.assertIn("vorheriger Stand wird beibehalten", r.stdout)
+                if name != "unbrauchbar":   # weder eine Fehlerseite noch eine halbe Datei kommt in den Deploy
+                    self.assertFalse((self.arbeit / "public" / "stoerungen" / "geplant.json").exists())
 
     # ---- der Feed fehlt oder ist unbrauchbar ----
 

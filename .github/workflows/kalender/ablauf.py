@@ -3,10 +3,11 @@
 Ablauf: von der ICS-Adresse bis zur fertigen Seite – und das Fehlerverhalten.
 
 lade_ics() → parse_ics() → WochenSammler(...).sammeln() → kuechendienste() → render_dienstseite(). Scheitert
-mehr als die Hälfte der Termine, endet das Skript mit Code 3, damit der Workflow die veröffentlichte Seite behält.
+mehr als die Hälfte der Termine, endet das Skript mit Code 3. Neben der Seite entsteht der Plan der nächsten Wochen.
 
-Aufruf mit --platzhalter: nur einen Platzhalter schreiben, falls die Seite fehlt (erster Lauf, siehe
-kalender_schritt.sh).
+Weitere Aufrufe für den Fehlerfall (siehe kalender_schritt.sh):
+  --aus-plan      die Seite aus dem abgelegten Plan (PLAN_DATEI) erstellen, ohne die ICS-Quelle
+  --platzhalter   nur einen Platzhalter schreiben, falls die Seite fehlt (erster Lauf)
 """
 
 from __future__ import annotations
@@ -14,16 +15,20 @@ from __future__ import annotations
 import os
 import sys
 import warnings
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from .dienste import kuechendienste
 from .dienstseite import platzhalter, render_dienstseite
+from .plan import WOCHEN, auspacken, packen
 from .quelle import lade_ics, parse_ics
 from .sammler import WochenSammler
 
 OUTPUT_HTML_FILE = "public/kuechendienst/index.html"
+PLAN_DATEI = "public/kuechendienst/plan.json"
 
+WIEN = ZoneInfo("Europe/Vienna")
 
 # Können mehr als dieser Anteil der Termine nicht verarbeitet werden, bricht das Skript ab.
 # Der Workflow behält dann die zuletzt veröffentlichte Seite, statt eine leere oder
@@ -46,6 +51,12 @@ def pruefe_fehler(fehlerhafte: int, gesamt: int) -> None:
         sys.exit(3)
 
 
+def _woche(jetzt: datetime | None) -> tuple[datetime, datetime]:
+    """(jetzt in Wiener Zeit, Montag 00:00 der angezeigten Woche)"""
+    now_local = jetzt.astimezone(WIEN) if jetzt else datetime.now(WIEN)
+    return now_local, now_local.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=now_local.weekday())
+
+
 def erstelle_dienstseite(jetzt: datetime | None = None) -> None:
     """jetzt: nur für Tests, sonst die aktuelle Zeit in Europe/Vienna."""
     ics_url = os.getenv("ICS_URL")
@@ -56,20 +67,34 @@ def erstelle_dienstseite(jetzt: datetime | None = None) -> None:
     print("Lade Kalender von der bereitgestellten URL...")
     cal = parse_ics(lade_ics(ics_url))
 
-    tz_vienna = ZoneInfo("Europe/Vienna")
-    now_local = jetzt.astimezone(tz_vienna) if jetzt else datetime.now(tz_vienna)
-
-    # Woche in lokaler Zeit, beginnend Montag 00:00
-    woche_start = now_local.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=now_local.weekday())
-    monday_local = woche_start.date()
-
+    now_local, woche_start = _woche(jetzt)
     vevents = list(cal.walk("VEVENT"))
-    sammler = WochenSammler(vevents, woche_start, tz_vienna)
-    week_events = sammler.sammeln()
+    sammler = WochenSammler(vevents, woche_start, WIEN, wochen=WOCHEN)
+    termine = sammler.sammeln()
     pruefe_fehler(len(sammler.fehlerhafte), len(vevents))
 
-    _schreiben(OUTPUT_HTML_FILE, render_dienstseite(kuechendienste(week_events), monday_local, now_local))
+    diese_woche = woche_start.date()
+    plan = {montag: kuechendienste({tag: termine[tag] for tag in _werktage(montag)})
+            for montag in (diese_woche + timedelta(weeks=i) for i in range(WOCHEN))}
+    _schreiben(OUTPUT_HTML_FILE, render_dienstseite(plan[diese_woche], diese_woche, now_local))
+    _schreiben(PLAN_DATEI, packen(plan, now_local))
     print(f"Fertig! Küchendienst-Seite wurde in '{OUTPUT_HTML_FILE}' erstellt.")
+
+
+def _werktage(montag: date) -> list[date]:
+    return [montag + timedelta(days=i) for i in range(5)]
+
+
+def seite_aus_plan(jetzt: datetime | None = None) -> None:
+    """
+    Die Seite dieser Woche aus dem abgelegten Plan. „Zuletzt aktualisiert“ nennt die Zeit, zu der die ICS-Quelle zuletzt
+    geantwortet hat, wie bei einer übernommenen Seite.
+    """
+    _, woche_start = _woche(jetzt)
+    dienste, abgerufen = auspacken(Path(PLAN_DATEI).read_text(encoding="utf-8"), woche_start.date())
+    abgerufen = abgerufen.astimezone(WIEN)
+    _schreiben(OUTPUT_HTML_FILE, render_dienstseite(dienste, woche_start.date(), abgerufen))
+    print(f"Küchendienst-Seite aus dem Plan vom {abgerufen:%d.%m.%Y, %H:%M} Uhr erstellt.")
 
 
 def _schreiben(pfad: str, inhalt: str) -> None:
@@ -97,8 +122,10 @@ def main() -> None:
         with warnings.catch_warnings(action="ignore"):
             if sys.argv[1:] == ["--platzhalter"]:
                 platzhalter_schreiben()
-                return
-            erstelle_dienstseite()
+            elif sys.argv[1:] == ["--aus-plan"]:
+                seite_aus_plan()
+            else:
+                erstelle_dienstseite()
     except Exception as e:
         print(f"Fehler: Küchendienst-Seite konnte nicht erstellt werden ({type(e).__name__})", file=sys.stderr)
         sys.exit(3)
