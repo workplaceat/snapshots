@@ -4,9 +4,9 @@
 Tests für den Workflow-Schritt „5b. Wetterseiten erstellen“ in snapshots.yml (wetter_schritt.sh).
 
 Das Skript läuft so, wie der Workflow es aufruft, in einem Arbeitsverzeichnis, in dem der
-Abruf bei GeoSphere immer scheitert.
+Abruf bei GeoSphere und MET Norway immer scheitert.
 Ein lokaler HTTP-Server spielt die veröffentlichte Seite (BASE_URL). Geprüft wird
-das Fehlerverhalten: veröffentlichten Stand übernehmen (nur vollständig angekommen),
+das Fehlerverhalten: abgelegte Vorhersage verwenden, sonst veröffentlichten Stand übernehmen (nur vollständig angekommen),
 Platzhalter nur beim Erstlauf (404), sonst Abbruch. Benötigt bash und curl.
 """
 
@@ -14,14 +14,15 @@ from __future__ import annotations
 
 import functools
 import http.server
+import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
-import textwrap
 import threading
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -79,7 +80,10 @@ class WetterSchrittTest(unittest.TestCase):
                         ignore=shutil.ignore_patterns("__pycache__", "*.yml"))
         with open(ziel / "wetter" / "quellen" / "geosphere.py", "a", encoding="utf-8") as f:
             f.write("\n\nfrom .abruf import AbrufFehler\n\n"
-                    "def lade_vorhersage(*args, **kwargs):\n    raise AbrufFehler('Test: kein Netz')\n")
+                    "def lade_vorhersage(*args, **kwargs):\n    raise AbrufFehler('Test: kein Netz')\n\n"
+                    "lade_messung = lade_vorhersage\n")
+        with open(ziel / "wetter" / "quellen" / "metno.py", "a", encoding="utf-8") as f:
+            f.write("\n\nfrom .geosphere import lade_vorhersage as lade\n")
         # "Veröffentlichte Seite"
         self.web = tmp / "web"
         (self.web / "base").mkdir(parents=True)
@@ -148,6 +152,58 @@ class WetterSchrittTest(unittest.TestCase):
         r = self.ausfuehren()
         self.assertEqual(r.returncode, 1)
         self.assertIn("::error::", r.stdout)
+
+    # ---- die abgelegte Vorhersage (wetter/vorhersage.json) ----
+
+    def vorhersage_veroeffentlichen(self, beginn: datetime) -> str:
+        """Legt eine Vorhersage ab, die zur vollen Stunde `beginn` anfängt und 75 Stunden reicht."""
+        d = json.loads((REPO / "tests" / "daten" / "wien-2026-12-03" / "vorhersage.json").read_text(encoding="utf-8"))
+        beginn = beginn.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
+        d["timestamps"] = [(beginn + timedelta(hours=i)).isoformat() for i in range(75)]
+        for reihe in d["features"][0]["properties"]["parameters"].values():
+            reihe["data"] = (reihe["data"] * 2)[:75]
+        inhalt = json.dumps({"abgerufen": beginn.isoformat(), "vorhersage": d})
+        pfad = self.web / "base" / "wetter" / "vorhersage.json"
+        pfad.parent.mkdir(parents=True, exist_ok=True)
+        pfad.write_text(inhalt, encoding="utf-8")
+        return inhalt
+
+    def abgelegt(self) -> Path:
+        return self.arbeit / "public" / "wetter" / "vorhersage.json"
+
+    def test_abgelegte_vorhersage_haelt_die_seiten_aktuell(self):
+        for name in SEITEN:
+            self.veroeffentlichen(name, GUELTIG.format(name=name))
+        inhalt = self.vorhersage_veroeffentlichen(datetime.now(timezone.utc) - timedelta(hours=1))
+        r = self.ausfuehren()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("::warning::Wetter: GeoSphere-Vorhersage nicht verfügbar", r.stdout)
+        self.assertNotIn("vorheriger Stand wird beibehalten", r.stdout)
+        for name in SEITEN:
+            self.assertIn("Vorhersage vom", self.seite(name))
+        self.assertEqual(json.loads(self.abgelegt().read_text(encoding="utf-8")), json.loads(inhalt))
+
+    def test_ablage_bleibt_neben_dem_vorherigen_stand_erhalten(self):
+        # Zu alt für neue Seiten: Es gilt der vorherige Stand, die Datei bleibt trotzdem im Deploy
+        for name in SEITEN:
+            self.veroeffentlichen(name, GUELTIG.format(name=name))
+        inhalt = self.vorhersage_veroeffentlichen(datetime.now(timezone.utc) - timedelta(days=5))
+        r = self.ausfuehren()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.seite("jetzt"), GUELTIG.format(name="jetzt"))
+        self.assertEqual(self.abgelegt().read_text(encoding="utf-8"), inhalt)
+
+    def test_nicht_abrufbare_ablage_haelt_den_lauf_nicht_auf(self):
+        for name in SEITEN:
+            self.veroeffentlichen(name, GUELTIG.format(name=name))
+        self.vorhersage_veroeffentlichen(datetime.now(timezone.utc))
+        for fehler, halb in (({"vorhersage.json"}, {}), (set(), {"vorhersage.json": 99})):
+            with self.subTest(fehler=fehler, halb=halb):
+                _Handler.fehler, _Handler.halb = fehler, halb
+                r = self.ausfuehren()
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertEqual(self.seite("jetzt"), GUELTIG.format(name="jetzt"))
+                self.assertFalse(self.abgelegt().exists())
 
     # ---- die veröffentlichte Seite kommt nur zum Teil an ----
 

@@ -12,7 +12,8 @@ import re
 import unicodedata
 
 # Nur Termine, deren Titel mit einem dieser Wörter beginnt, werden angezeigt (Groß-/Kleinschreibung egal).
-# „Besprechung Küchendienst“ oder „Küchendienstplan“ sind andere Termine.
+# „Besprechung Küchendienst“, „Küchendienstplan“ oder „Küchendienst-Besprechung“ sind andere Termine: Nach dem Wort darf
+# nur ein Leerzeichen folgen, davor höchstens ein Satzzeichen („Küchendienst: …“, „Küchendienst- …“), oder nichts mehr.
 ANZUZEIGENDE_BEGRIFFE = ("Küchendienst",)
 
 # Termine mit dieser Klassifizierung werden nie angezeigt.
@@ -23,7 +24,7 @@ def _normalisieren(text: str) -> str:
     return unicodedata.normalize("NFC", text).casefold()
 
 
-_TITELANFANG_RE = re.compile("|".join(rf"{re.escape(_normalisieren(b))}\b" for b in ANZUZEIGENDE_BEGRIFFE))
+_TITELANFANG_RE = re.compile("|".join(rf"{re.escape(_normalisieren(b))}(?=[:;,–—-]?(?:\s|$))" for b in ANZUZEIGENDE_BEGRIFFE))
 
 
 def ist_ausgeblendete_klasse(component) -> bool:

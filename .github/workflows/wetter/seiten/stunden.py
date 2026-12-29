@@ -53,4 +53,4 @@ def html(w: Wetter) -> str:
         spalten.append(_spalte(s, heute, s.zeit.date() != vorheriges))
         vorheriges = s.zeit.date()
     inhalt = f'<div class="stunden">{"".join(spalten)}</div>'
-    return layout.seite(TITEL, w.stand, inhalt, CSS)
+    return layout.seite(TITEL, w.stand, inhalt, CSS, w.vorhersage_von)
