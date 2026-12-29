@@ -4,7 +4,8 @@ Datenobjekte der Wetterseiten und das Zusammenführen der Quellen.
 Alle Zeiten sind zeitzonenbewusst in Wiener Ortszeit (Europe/Vienna).
 
 - Aktuell: Messwerte der Station (GeoSphere), Wettersymbol aus der Vorhersage
-- Stunden: Vorhersagemodell der GeoSphere (etwa 2,5 Tage), bei einem Ausfall eine Ersatzquelle (auswahl.py)
+- Stunden: Vorhersagemodell der GeoSphere (etwa 2,5 Tage), bei einem Ausfall eine Ersatzquelle (auswahl.py);
+  die nächsten Stunden abgestimmt mit Messwert und Nowcast (abgleich.py)
 - Tage: aus diesen Stunden, solange sie den Tag abdecken, danach MET Norway
 
 Fehlt Wesentliches oder sind Werte unplausibel, wird DatenFehler ausgelöst: Dann
@@ -43,6 +44,9 @@ MIN_TAGE = 3
 # Messwerte, die älter sind, gelten als ausgefallen (dann Werte aus der Vorhersage)
 MAX_ALTER_MESSUNG = timedelta(hours=2)
 
+# Ein Nowcast, der vor längerer Zeit abgerufen wurde, zählt nicht mehr (er reicht nur drei Stunden)
+MAX_ALTER_NOWCAST = timedelta(hours=1)
+
 # Ein Tag wird aus den Vorhersagestunden gebildet, wenn sie ihn bis mindestens zu
 # dieser Uhrzeit abdecken (der Abend fehlt beim letzten Vorhersagetag oft)
 STUNDEN_TAG_BIS = time(18, 0)
@@ -68,7 +72,7 @@ class Messung:
 class Stunde:
     zeit: datetime
     temperatur: float
-    code: Optional[int]  # None nur beim Nowcast, den die Seiten nicht zeigen
+    code: Optional[int]  # None nur beim Nowcast; auf den Seiten gilt das Symbol der Vorhersage (abgleich.py)
     ist_tag: bool
     niederschlag: Optional[float]  # mm in der Stunde bis `zeit`
     wind: Optional[float] = None   # km/h

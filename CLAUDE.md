@@ -563,7 +563,8 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
   ihr, was gezeigt wird → `modell.zusammenfuehren()` → `seiten/<seite>.py`; dazu `wettercodes`, `sonne`, `symbole`,
   `format`, `layout`, `farben`, `ort`. Welches Modul welches verwenden darf, prüft `Aufbau` in `tests/test_wetter.py`.
   Neue Quelle = neues Modul in `quellen/` + Name in `modell.py` + Eintrag in `VORHERSAGEN` (`quellen/__init__.py`): Damit
-  steht sie in Ablage und Archiv; gezeigt wird sie erst, wenn `auswahl.py` sie nimmt.
+  steht sie in Ablage und Archiv; gezeigt wird sie erst, wenn `auswahl.py` sie nimmt. `abgleich.py` stimmt Messwert, Nowcast
+  und Vorhersage aufeinander ab.
   Einstieg `.github/workflows/erstelle_wetter.py`, Workflow-Schritt **5b** (eigener Schritt, ohne Secrets).
   Neue Seite = neues Modul in `seiten/` + Eintrag in `SEITEN`; der Workflow liest die Liste über
   `erstelle_wetter.py --liste`.
@@ -613,15 +614,31 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
   jedem Deploy dabei sein, sonst ist sie weg; `wetter_schritt.sh` nimmt sie mit, wenn es den veröffentlichten Stand
   übernimmt. Mindestens 12 Stunden müssen noch vor ihr liegen (`MIN_STUNDEN`).
 - **Nowcast der GeoSphere** (`quellen/nowcast.py`, vom Nutzer am 29.12.2026 gewünscht): die nächsten drei Stunden, alle 15
-  Minuten neu aus Messwerten und Modell, also die aktuellste Quelle. Steht in Ablage und Archiv, wird aber noch nicht
-  gezeigt; er hat kein Wettersymbol und ist nie Ersatz für eine Vorhersage. Fehlt er, gibt es nur eine Zeile im Log. Er
-  antwortete am 29.12.2026 auch, während die Vorhersage der GeoSphere hing.
+  Minuten neu aus Messwerten und Modell, also die aktuellste Quelle. Er hat kein Wettersymbol und ist nie Ersatz für eine
+  Vorhersage, sondern ergänzt sie (nächster Punkt); aus der Ablage zählt er noch eine Stunde (`MAX_ALTER_NOWCAST`). Fehlt er,
+  gibt es nur eine Zeile im Log. Er antwortete am 29.12.2026 auch, während die Vorhersage der GeoSphere hing.
+- **Abgleich** (`abgleich.py`, Wunsch des Nutzers, 29.12.2026: „finde den Sweetspot, damit die Quellen möglichst exakt
+  harmonieren“): Messwert, Nowcast und Vorhersage gehen ohne Sprung ineinander über; Ablage und Archiv behalten die Rohwerte.
+  - Temperatur: Der Nowcast verschiebt die Vorhersage um ein Viertel des Unterschieds (`NOWCAST_ANTEIL`), dann beginnt der
+    Verlauf beim Messwert. Beides klingt ab, je Stunde auf 75 % (`ABKLINGEN`); nach einem halben Tag gilt die Vorhersage
+    allein. Anlass: Um 22 Uhr waren 9,6 °C gemessen, die GeoSphere sagte 7,4 °C, der DWD 9,7 °C.
+  - Gemessen an 40 Stationen unter 600 m (DWD-Läufe vom 27. bis 29.12.2026, gut 2000 Vergleiche je Vorlaufstunde): Von einer
+    Abweichung sind nach einer Stunde im Mittel noch 85 % da, nach zwei 68 %, nach drei 54 % (im Osten 73, 54 und 41 %). Mit dem
+    Abgleich sinkt der mittlere Fehler nach einer Stunde von 1,15 auf 0,64 °C, nach drei von 1,19 auf 1,03 °C.
+  - Warum der Nowcast bei der Temperatur nur wenig zählt: Er kennt zwar den Messwert, fällt aber binnen einer Viertelstunde zum
+    Modell zurück. An denselben Stationen am 29.12.2026 abends (nur eine Stunde, 30 Minuten voraus): mittlerer Fehler 0,39 °C
+    ohne ihn, 0,40 mit einem Viertel, 0,45 mit der Hälfte, 0,63 mit vollem Gewicht; Vorhersage des DWD ohne Abgleich 1,09.
+  - Niederschlag: die Menge vom Nowcast. Widerspricht ihr das Symbol der Vorhersage, wird es angepasst
+    (`wettercodes.zur_menge()`): Wolken, wenn es trocken bleibt, sonst Regen, Schneeregen oder Schnee nach Temperatur. Ein
+    vorhergesagtes Gewitter bleibt, weil der Nowcast nur verschiebt, was schon da ist.
+  - Anpassen nur mit Messwerten: Die zwei Zahlen sind an drei Wintertagen bestimmt. Im Archiv sammelt sich, was es dafür
+    braucht (nächste Punkte).
 - **Weitere Wetterdienste** lohnen sich nicht (Frage des Nutzers, 29.12.2026): MOSMIX verbindet schon ICON und das ECMWF,
   MET Norway zeigt für Wien das ECMWF. Dessen offene Daten gibt es nur in Schritten von drei Stunden und als GRIB2.
 - **Archiv für den Vergleich** (`archiv.py`, in derselben Datei): was jede Quelle in den letzten 14 Tagen vorhergesagt hat, alle
   drei Stunden ein Eintrag mit 48 Stunden (Nowcast: drei), je Größe getrennt (Temperatur, Niederschlag, Symbolcode, Wind).
-  Nachträglich gibt es das nirgends. Zweck (Nutzer, 29.12.2026): je Größe die Quelle zeigen, die in Wien besser trifft. Umgestellt ist
-  noch nichts; entschieden wird mit Zahlen aus `python .github/workflows/vergleiche_wetter.py` (Fehler je Quelle und
+  Nachträglich gibt es das nirgends. Zweck (Nutzer, 29.12.2026): je Größe die Quelle zeigen, die in Wien besser trifft. Welche
+  Vorhersage gilt, ist noch nicht umgestellt; entschieden wird mit Zahlen aus `python .github/workflows/vergleiche_wetter.py` (Fehler je Quelle und
   Vorlaufzeit, gegen die Messwerte der Station Innere Stadt). Dabei beachten: Symbol und Niederschlag gehören aus
   derselben Quelle, sonst steht eine Sonne neben 2 mm Regen. Feuchte und Wind zeigen die Seiten nur als Messwert.
   Kleine Unterschiede sagen nichts: Die GeoSphere sagt für den Hauptbahnhof vorher, gemessen wird 1,6 km weiter (am

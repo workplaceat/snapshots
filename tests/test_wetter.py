@@ -37,7 +37,8 @@ sys.path.insert(0, str(WORKFLOWS))
 import erstelle_wetter  # noqa: E402
 import vergleiche_wetter  # noqa: E402
 from wetter import format as fmt  # noqa: E402
-from wetter import ablage, archiv, farben, layout, modell, sammeln, sonne, symbole, vergleich, wettercodes  # noqa: E402
+from wetter import (  # noqa: E402
+    abgleich, ablage, archiv, farben, layout, modell, sammeln, sonne, symbole, vergleich, wettercodes)
 from wetter.quellen import VORHERSAGEN, abruf, dwd, geosphere, metno, nowcast, station  # noqa: E402
 from wetter.seiten import SEITEN  # noqa: E402
 
@@ -111,6 +112,16 @@ class WettercodeTest(unittest.TestCase):
     def test_unbekannter_code(self):
         self.assertEqual(wettercodes.text(99), "–")
         self.assertIn(wettercodes.symbol(99), symbole.ARTEN)
+
+    def test_code_zur_menge_einer_anderen_quelle(self):
+        for code, menge, temperatur, erwartet in (
+                (3, 0.0, 5.0, 3), (3, 0.09, 5.0, 3), (9, 0.1, 5.0, 9), (17, 5.0, 20.0, 17), (26, 2.0, 20.0, 26),  # einig
+                (9, 0.0, 5.0, 4), (14, 0.09, -3.0, 4), (19, 0.0, 20.0, 4),  # doch trocken: Wolken
+                (3, 0.1, 5.0, 8), (1, 1.0, 1.5, 9), (6, 4.0, 5.0, 10),  # doch nass
+                (5, 0.1, 1.4, 11), (5, 1.0, 0.5, 12), (5, 4.0, 1.0, 13),
+                (5, 0.1, 0.4, 14), (5, 1.0, -5.0, 15), (5, 4.0, -5.0, 16)):
+            with self.subTest(code=code, menge=menge, temperatur=temperatur):
+                self.assertEqual(wettercodes.zur_menge(code, menge, temperatur), erwartet)
 
     def test_met_symbole(self):
         self.assertEqual(metno.symbolcode("clearsky_day"), 1)
@@ -691,12 +702,27 @@ class ErsatzTest(unittest.TestCase):
         self.assertAlmostEqual(stunden[1].boeen, 9.21 * 3.6)
         self.assertIsNone(stunden[1].code)
 
-    def test_nowcast_nur_in_ablage_und_archiv(self):
+    def mit_regen(self, menge: float) -> dict:
+        d = self.nowcast()
+        d["features"][0]["properties"]["parameters"]["rr"]["data"] = [menge / 4] * len(d["timestamps"])
+        return d
+
+    def test_nowcast_auf_den_seiten(self):
         self.erzeugen()
-        mit = {name: self.seite(name) for name in SEITEN}
+        trocken = {name: self.seite(name) for name in SEITEN}
         neu = self.neue_ablage()
+        # Ablage und Archiv behalten die Werte, wie sie kamen
         self.assertEqual(neu.staende[modell.NOWCAST].stunden[0].temperatur, 8.52)
         self.assertEqual(neu.archiv[modell.NOWCAST]["2026-12-29T21:25+01:00"]["temperatur"], [8.5, 7.5, 7.1])
+        self.assertNotIn("1,2 mm", trocken["stunden"])
+        (self.daten / "nowcast.json").write_text(json.dumps(self.mit_regen(1.2)), encoding="utf-8")
+        self.erzeugen()
+        # 23 und 24 Uhr; für 22 Uhr kennt der Nowcast nicht mehr die ganze Menge
+        self.assertEqual(self.seite("stunden").count("1,2 mm"), 2)
+        self.assertEqual(self.seite("uebersicht").count("1,2 mm"), 4)  # dazu heute (23 Uhr) und morgen (0 Uhr)
+        self.assertEqual(self.neue_ablage().staende[modell.DWD], neu.staende[modell.DWD])
+
+    def test_ohne_nowcast_keine_warnung(self):
         for fall in ("fehlt", "veraltet"):
             with self.subTest(nowcast=fall):
                 (self.daten / "nowcast.json").unlink(missing_ok=True)
@@ -708,7 +734,17 @@ class ErsatzTest(unittest.TestCase):
                 self.assertIn("Wetter: GeoSphere-Nowcast nicht verwendbar", meldungen)
                 self.assertEqual(meldungen.count("::warning::"), 1)  # nur die zum Ausfall der Vorhersage
                 self.assertNotIn(modell.NOWCAST, self.neue_ablage().staende)
-                self.assertEqual({name: self.seite(name) for name in SEITEN}, mit)
+
+    def test_nowcast_aus_der_ablage_nur_eine_stunde_lang(self):
+        (self.daten / "nowcast.json").write_text(json.dumps(self.mit_regen(1.2)), encoding="utf-8")
+        self.erzeugen()
+        (self.daten / "nowcast.json").unlink()
+        a = json.loads((self.ziel / "vorhersage.json").read_text(encoding="utf-8"))
+        for abgerufen, zaehlt in (("2026-12-29T20:25+01:00", True), ("2026-12-29T20:24+01:00", False)):
+            a["quellen"][modell.NOWCAST]["abgerufen"] = abgerufen
+            (self.daten / "ablage.json").write_text(json.dumps(a), encoding="utf-8")
+            self.erzeugen()
+            self.assertEqual("1,2 mm" in self.seite("stunden"), zaehlt, abgerufen)
 
     def test_nowcast_ist_nie_der_ersatz(self):
         # Auch nicht, wenn er lang genug wäre: Ohne Wettersymbol lässt sich keine Seite zeichnen
@@ -759,6 +795,90 @@ class ErsatzTest(unittest.TestCase):
         self.assertIsNone(stunden[0].boeen)
 
 
+class AbgleichTest(unittest.TestCase):
+    """Messwert, Nowcast und Vorhersage gehen ohne Sprung ineinander über (abgleich.py)."""
+
+    UM_ACHT = datetime(2026, 12, 29, 20, 0, tzinfo=WIEN)
+
+    def stunden(self, *temperaturen: float, code=3, menge=0.0, ab=0) -> tuple[modell.Stunde, ...]:
+        return tuple(modell.Stunde(self.UM_ACHT + timedelta(hours=ab + i), t, code, False, menge)
+                     for i, t in enumerate(temperaturen))
+
+    def messung(self, temperatur: float, minute=0) -> modell.Messung:
+        return modell.Messung(self.UM_ACHT + timedelta(minutes=minute), temperatur, None, None, None)
+
+    def temperaturen(self, *args) -> list[float]:
+        return [round(s.temperatur, 3) for s in abgleich.abstimmen(*args)]
+
+    def test_ohne_beide_bleibt_die_vorhersage(self):
+        s = self.stunden(5, 4, 3)
+        self.assertEqual(abgleich.abstimmen(s, (), None, self.UM_ACHT), s)
+
+    def test_die_abweichung_der_messung_klingt_ab(self):
+        s, r = self.stunden(*[5.0] * 30), abgleich.ABKLINGEN
+        t = [s.temperatur for s in abgleich.abstimmen(s, (), self.messung(7.0), self.UM_ACHT)]
+        self.assertEqual(t[0], 5.0)  # die Stunde der Messung selbst zeigt keine Seite
+        for i in (1, 2, 3, 10):
+            self.assertAlmostEqual(t[i], 5 + 2 * r ** i)
+        self.assertLess(t[12] - 5, 0.15)
+
+    def test_messung_zwischen_zwei_stunden(self):
+        # Um 20:30 wären 4 °C zu erwarten; bis 21 Uhr vergeht nur eine halbe Stunde
+        s = self.stunden(5, 3, 3)
+        self.assertEqual(self.temperaturen(s, (), self.messung(4.0, 30), self.UM_ACHT), [5, 3, 3])
+        r = abgleich.ABKLINGEN
+        self.assertEqual(self.temperaturen(s, (), self.messung(3.0, 30), self.UM_ACHT),
+                         [5, round(3 - r ** 0.5, 3), round(3 - r ** 1.5, 3)])
+
+    def test_vorhersage_beginnt_erst_nach_der_messung(self):
+        t = self.temperaturen(self.stunden(5, 5, ab=1), (), self.messung(7.0, 30), self.UM_ACHT)
+        self.assertEqual(t[0], round(5 + 2 * abgleich.ABKLINGEN ** 0.5, 3))
+        # Weiter weg sagt die Vorhersage nichts über den Zeitpunkt der Messung
+        self.assertEqual(self.temperaturen(self.stunden(5, 5, ab=2), (), self.messung(7.0, 30), self.UM_ACHT), [5, 5])
+
+    def test_der_nowcast_zaehlt_immer_weniger(self):
+        a, r = abgleich.NOWCAST_ANTEIL, abgleich.ABKLINGEN
+        t = self.temperaturen(self.stunden(5, 5, 5, 5, 5, 5), self.stunden(9, 9, 8, ab=1), None, self.UM_ACHT)
+        # Nach seinem Ende (23 Uhr) wirkt sein letzter Unterschied weiter, aber immer schwächer
+        self.assertEqual(t, [5, *(round(5 + d * a * r ** h, 3) for h, d in enumerate((4, 4, 3, 3, 3), start=1))])
+        # Vor dem Abruf zählt er nicht mehr als jetzt (etwa die laufende Stunde, wenn die Messung fehlt)
+        self.assertEqual(self.temperaturen(self.stunden(5), self.stunden(9), None, self.UM_ACHT + timedelta(minutes=50)),
+                         [5 + 4 * a])
+
+    def test_kein_sprung(self):
+        # Die GeoSphere 2 °C zu kalt (so am 29.12.2026), der Nowcast dazwischen: Der Verlauf beginnt beim Messwert
+        s = abgleich.abstimmen(self.stunden(*[7.5] * 24), self.stunden(8.5, 8.0, 7.5, ab=1), self.messung(9.6), self.UM_ACHT)
+        verlauf = [9.6] + [x.temperatur for x in s[1:]]
+        schritte = [a - b for a, b in zip(verlauf, verlauf[1:])]
+        self.assertGreater(min(schritte), 0)  # es wird durchgehend kühler
+        self.assertLess(max(schritte), 0.8)
+        self.assertAlmostEqual(verlauf[-1], 7.5, places=2)
+
+    def test_niederschlag_und_symbol_passen_zusammen(self):
+        nass, trocken = {"code": 9, "menge": 2.0}, {"code": 3, "menge": 0.0}
+        for vorhersage, menge, erwartet in ((trocken, 1.5, (1.5, 9)), (nass, 0.0, (0.0, 4)), (nass, 0.5, (0.5, 9)),
+                                            (trocken, 0.05, (0.05, 3)), (nass, None, (2.0, 9)), (trocken, None, (0.0, 3))):
+            with self.subTest(vorhersage=vorhersage, nowcast=menge):
+                s = abgleich.abstimmen(self.stunden(5, 5, **vorhersage), self.stunden(5, code=None, menge=menge), None,
+                                       self.UM_ACHT)
+                self.assertEqual((s[0].niederschlag, s[0].code), erwartet)
+                self.assertEqual((s[1].niederschlag, s[1].code), (vorhersage["menge"], vorhersage["code"]))
+
+    def test_ein_gewitter_bleibt(self):
+        # Der Nowcast verschiebt, was schon da ist; neue Gewitter sieht er nicht kommen
+        gewitter = self.stunden(20, code=27, menge=3.0)
+        for menge, erwartet in ((0.0, 3.0), (6.0, 6.0)):
+            s = abgleich.abstimmen(gewitter, self.stunden(20, code=None, menge=menge), None, self.UM_ACHT)
+            self.assertEqual((s[0].niederschlag, s[0].code), (erwartet, 27))
+
+    def test_zeitumstellung(self):
+        # 2 Uhr gibt es in dieser Nacht zweimal
+        zwei = [datetime(2026, 10, 25, 2, 0, tzinfo=WIEN, fold=f) for f in (0, 1)]
+        s = tuple(modell.Stunde(z, 5.0, 3, False, 0.0) for z in zwei)
+        n = (modell.Stunde(zwei[1], 5.0, None, False, 1.0),)
+        self.assertEqual([x.niederschlag for x in abgleich.abstimmen(s, n, None, zwei[0])], [0.0, 1.0])
+
+
 class Aufbau(unittest.TestCase):
     """Quellen → Ablage → Anzeige: ein Modul je Aufgabe, Abhängigkeiten nur in eine Richtung (wetter/__init__.py)."""
 
@@ -784,7 +904,8 @@ class Aufbau(unittest.TestCase):
         "vergleich": {"modell"},
         "sammeln": {"modell", "ablage", "archiv", "quellen/__init__", "quellen/abruf", "quellen/station"},
         # Ablage → Anzeige: kennt keine Quelle, nur deren Namen (modell)
-        "auswahl": {"modell", "ablage"},
+        "auswahl": {"modell", "ablage", "abgleich"},
+        "abgleich": {"modell", "wettercodes"},
         "symbole": {"farben"},
         "layout": {"modell", "farben", "format"},
         "seiten/teile": {"modell", "format", "layout", "symbole", "wettercodes"},

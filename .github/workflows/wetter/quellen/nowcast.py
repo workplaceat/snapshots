@@ -2,7 +2,8 @@
 Nowcast der GeoSphere Austria: nowcast-v1-15min-1km (INCA, 1 km), die nächsten drei Stunden in Schritten von 15 Minuten,
 alle 15 Minuten neu aus Messwerten und Modell.
 
-Die aktuellste Quelle, aber ohne Wettersymbol und zu kurz für die Seiten: kein Ersatz für eine Vorhersage.
+Die aktuellste Quelle, aber ohne Wettersymbol und zu kurz für die Seiten: kein Ersatz für eine Vorhersage, sondern eine
+Ergänzung für die nächsten Stunden (abgleich.py).
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ WERTE = ("t2m", "rr", "ff", "fx")
 
 
 def lade() -> dict:
-    # Weniger Versuche als sonst: Die Seiten hängen nicht davon ab, der nächste Lauf holt ihn neu
+    # Weniger Versuche als sonst: Die Seiten gibt es auch ohne ihn, der nächste Lauf holt ihn neu
     return datahub.lade("GeoSphere-Nowcast", "timeseries/forecast/nowcast-v1-15min-1km", WERTE,
                         {"lat_lon": f"{BREITE},{LAENGE}"}, versuche=2, pause=2.0)
 

@@ -10,8 +10,8 @@ geantwortet hat:
 Die späteren Tage kommen von MET Norway, die aktuellen Werte von der Messstation; beide notfalls vom letzten Abruf. Weicht
 etwas vom Normalfall ab, gibt es eine Warnung am Lauf.
 
-Der Nowcast der GeoSphere wird (noch) nicht gezeigt. Soll je Größe die Quelle gelten, die in Wien am besten trifft
-(vergleiche_wetter.py), gehört das hierher.
+Wie Messwert, Nowcast und Vorhersage ineinander übergehen, steht in abgleich.py. Soll je Größe die Quelle gelten, die in Wien
+am besten trifft (vergleiche_wetter.py), gehört das hierher.
 """
 
 from __future__ import annotations
@@ -19,9 +19,9 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Mapping, Optional
 
-from . import modell
+from . import abgleich, modell
 from .ablage import Ablage
-from .modell import Messung, Tag
+from .modell import Messung, Stunde, Tag
 
 
 def _warnen(text: str) -> None:
@@ -65,10 +65,18 @@ def _messung(ablage: Ablage, ausfaelle: Mapping[str, Exception], jetzt: datetime
     return messung
 
 
+def _nowcast(ablage: Ablage, jetzt: datetime) -> tuple[Stunde, ...]:
+    """Fehlt er, ändert das wenig; deshalb keine Warnung (sammeln.py nennt den Ausfall im Log)."""
+    stand = ablage.staende.get(modell.NOWCAST)
+    return stand.stunden if stand and jetzt - stand.abgerufen <= modell.MAX_ALTER_NOWCAST else ()
+
+
 def zeigen(ablage: Ablage, ausfaelle: Mapping[str, Exception], jetzt: datetime) -> modell.Wetter:
     """Ist gar nichts zu gebrauchen, gilt der Fehler der GeoSphere."""
     quelle = _quelle(ablage, ausfaelle, jetzt)
     stand = ablage.staende[quelle]
+    messung = _messung(ablage, ausfaelle, jetzt)
     return modell.zusammenfuehren(
-        _messung(ablage, ausfaelle, jetzt), stand.stunden, _spaetere_tage(ablage, ausfaelle, jetzt, quelle), jetzt,
+        messung, abgleich.abstimmen(stand.stunden, _nowcast(ablage, jetzt), messung, jetzt),
+        _spaetere_tage(ablage, ausfaelle, jetzt, quelle), jetzt,
         vorhersage_von=stand.abgerufen if quelle in ausfaelle else None, quelle=quelle)

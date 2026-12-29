@@ -6,6 +6,7 @@ Aufbau:
 - sammeln.py      Quellen → Ablage: alle holen, ablegen, was brauchbar ist
 - ablage.py       Ablage: der letzte gute Stand jeder Quelle (wetter/vorhersage.json)
 - auswahl.py      Ablage → Anzeige: welche Quelle auf die Seiten kommt
+- abgleich.py     Messwert, Nowcast und Vorhersage so abstimmen, dass sie ohne Sprung ineinander übergehen
 - archiv.py       Was die Quellen in den letzten zwei Wochen vorhergesagt haben (Teil der Ablage)
 - vergleich.py    Archiv gegen Messwerte (nur für vergleiche_wetter.py)
 - modell.py       Datenobjekte, Prüfen der Werte und Zusammenführen von Messung, Stunden und Tagen
