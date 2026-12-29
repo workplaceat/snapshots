@@ -5,6 +5,9 @@ Ablauf: vom Feed bis zu den fertigen Seiten – und das Fehlerverhalten.
 neuester_feed() → je Seite meldungsseite(). Es entstehen immer gleich viele Seiten (SEITEN), denn in der Playlist von
 EasySignage stehen feste Adressen. Hat der Feed einmal weniger Meldungen, zeigen die übrigen Seiten sie noch einmal von
 vorn; so bleibt keine Seite leer.
+
+Dazu entsteht die Ablage mit den geplanten Meldungen (geplant.py). Fällt der Feed aus, zeigen die Seiten nur noch diese
+(Aufruf mit --aus-ablage, siehe stoerungen_schritt.sh).
 """
 
 from __future__ import annotations
@@ -14,11 +17,14 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import seite
+from . import geplant, seite
 from .meldung import Feed
 from .quelle import FEED_URL, AbrufFehler, DatenFehler, feed_einlesen, neuester_feed
 
 AUSGABE = Path("public/stoerungen")
+
+# Die Ablage, neben den Seiten
+ABLAGE = "geplant.json"
 
 # So viele Meldungen enthält der Feed (dort MAX_ITEMS)
 SEITEN = 10
@@ -33,23 +39,35 @@ def _schreiben(pfad: Path, inhalt: str) -> None:
     pfad.write_text(inhalt, encoding="utf-8")
 
 
-def seiten(feed: Feed) -> dict[int, str]:
-    """Nummer der Seite → HTML."""
+def seiten(feed: Feed, nur_geplant: bool = False) -> dict[int, str]:
+    """Nummer der Seite → HTML. nur_geplant: Der Feed ist ausgefallen, die Meldungen stammen aus der Ablage."""
     gezeigt = feed.meldungen[:SEITEN]
     if not gezeigt:
-        return {nummer: seite.leerseite(feed.stand) for nummer in range(1, SEITEN + 1)}
+        # Ohne den Feed ist nicht bekannt, ob es Störungen gibt: Dann heißt es nicht „keine gemeldet“
+        leer = seite.platzhalter() if nur_geplant else seite.leerseite(feed.stand)
+        return {nummer: leer for nummer in range(1, SEITEN + 1)}
     fertig = {}
     for nummer in range(1, SEITEN + 1):
         platz = (nummer - 1) % len(gezeigt)
-        fertig[nummer] = seite.meldungsseite(gezeigt[platz], platz + 1, len(gezeigt), feed.stand)
+        fertig[nummer] = seite.meldungsseite(gezeigt[platz], platz + 1, len(gezeigt), feed.stand, nur_geplant)
     return fertig
 
 
-def seiten_schreiben(feed: Feed, ziel: Path = AUSGABE) -> None:
+def seiten_schreiben(feed: Feed, ziel: Path = AUSGABE, nur_geplant: bool = False) -> None:
     # Erst alle Seiten erzeugen, dann schreiben: Scheitert eine, bleibt nichts halb fertig zurück
-    for nummer, inhalt in seiten(feed).items():
+    fertig, ablage = seiten(feed, nur_geplant), geplant.packen(feed)
+    for nummer, inhalt in fertig.items():
         _schreiben(ziel / str(nummer) / "index.html", inhalt)
     _schreiben(ziel / "index.html", seite.uebersicht(SEITEN, FEED_URL))
+    if not nur_geplant:   # sonst bleibt die Ablage, wie sie ist
+        _schreiben(ziel / ABLAGE, ablage)
+
+
+def aus_ablage_schreiben(ziel: Path, jetzt: datetime) -> Feed:
+    """Alle Seiten nur mit den geplanten Meldungen, die jetzt noch gelten."""
+    feed = geplant.auspacken((ziel / ABLAGE).read_text(encoding="utf-8"), jetzt)
+    seiten_schreiben(feed, ziel, nur_geplant=True)
+    return feed
 
 
 def platzhalter_schreiben(ziel: Path = AUSGABE) -> list[int]:
@@ -75,6 +93,7 @@ def main(argv: list[str] | None = None) -> int:
     """
     args = argparse.ArgumentParser(description="Erstellt die Störungsseiten aus dem RSS-Feed.")
     args.add_argument("--datei", type=Path, metavar="XML", help="Feed aus einer Datei statt aus dem Netz (Tests, Vorschau)")
+    args.add_argument("--aus-ablage", action="store_true", help=f"Seiten aus {ABLAGE} im Zielordner, ohne den Feed")
     args.add_argument("--platzhalter", action="store_true", help="nur fehlende Seiten durch Platzhalter ersetzen")
     args.add_argument("--liste", action="store_true", help="Nummern der Seiten ausgeben (für stoerungen_schritt.sh)")
     args.add_argument("--ziel", type=Path, default=AUSGABE)
@@ -88,6 +107,11 @@ def main(argv: list[str] | None = None) -> int:
             neu = platzhalter_schreiben(a.ziel)
             if neu:
                 print(f"::warning::Störungen: noch keine Seite veröffentlicht – Platzhalter für {len(neu)} Seiten.")
+            return 0
+        if a.aus_ablage:
+            feed = aus_ablage_schreiben(a.ziel, datetime.now(timezone.utc))
+            print(f"Störungsseiten aus {len(feed.meldungen)} geplanten Meldungen erstellt "
+                  f"(Stand des Feeds {feed.stand:%d.%m.%Y %H:%M}).")
             return 0
         feed = feed_einlesen(a.datei.read_bytes()) if a.datei else neuester_feed()
         seiten_schreiben(feed, a.ziel)

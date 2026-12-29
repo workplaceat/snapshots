@@ -5,18 +5,35 @@
 # Umgebung: BASE_URL (veröffentlichte Seiten). Keine Secrets: Der RSS-Feed ist öffentlich.
 #
 # 1. Störungsseiten neu erstellen (erstelle_stoerungen.py).
-# 2. Sonst je Seite den veröffentlichten Stand übernehmen (nur echte Störungsseiten mit class="stoerung").
+# 2. Sonst nur die geplanten Meldungen zeigen, die jeder gute Lauf als stoerungen/geplant.json mitveröffentlicht
+#    (stoerungen/geplant.py). Aktuelle Störungen entfallen: Ohne den Feed ist nicht bekannt, ob sie noch gelten.
+# 3. Sonst je Seite den veröffentlichten Stand übernehmen (nur echte Störungsseiten mit class="stoerung").
 #    Die Seiten zeigen „Stand …“, ein älterer Stand ist auf dem TV also erkennbar.
-# 3. Noch nie veröffentlichte Seiten (HTTP 404, erster Lauf) bekommen einen Platzhalter.
-# 4. Ist unklar, ob eine Seite veröffentlicht ist (Netz, 5xx, fremder Inhalt), bricht der Lauf ab, statt sie
+# 4. Noch nie veröffentlichte Seiten (HTTP 404, erster Lauf) bekommen einen Platzhalter.
+# 5. Ist unklar, ob eine Seite veröffentlicht ist (Netz, 5xx, fremder Inhalt), bricht der Lauf ab, statt sie
 #    durch einen 404 oder Platzhalter zu ersetzen (wie bei Küchendienst und Wetter).
 set -uo pipefail
 
 SKRIPT=.github/workflows/erstelle_stoerungen.py
 ALT="public/stoerungen/.alt.html"
+ABLAGE="public/stoerungen/geplant.json"
 
 stoerungen_erstellen() {
   python "${SKRIPT}"
+}
+
+# Rückgabe 1: keine Ablage veröffentlicht oder abrufbar, oder sie ist unbrauchbar
+aus_ablage_erstellen() {
+  local code
+  mkdir -p public/stoerungen
+  code="$(curl -sL --connect-timeout 10 --max-time 30 --retry 1 --retry-delay 2 --retry-all-errors \
+            -w '%{http_code}' "${BASE_URL}/stoerungen/geplant.json" -o "${ABLAGE}")" || code="abgebrochen"
+  if [ "${code}" != "200" ]; then
+    rm -f "${ABLAGE}"
+    return 1
+  fi
+  python "${SKRIPT}" --aus-ablage || return 1
+  echo "::warning::Störungs-Feed nicht verfügbar – Seiten zeigen nur geplante Meldungen."
 }
 
 # Übernimmt die veröffentlichte Seite $1. Rückgabe 0: übernommen oder noch nie veröffentlicht (404),
@@ -50,4 +67,4 @@ veroeffentlichten_stand_uebernehmen() {
   python "${SKRIPT}" --platzhalter
 }
 
-stoerungen_erstellen || veroeffentlichten_stand_uebernehmen
+stoerungen_erstellen || aus_ablage_erstellen || veroeffentlichten_stand_uebernehmen

@@ -16,12 +16,13 @@ from __future__ import annotations
 import sys
 import time
 import xml.etree.ElementTree as ET
+from datetime import datetime
 from email.utils import parsedate_to_datetime
 from zoneinfo import ZoneInfo
 
 import requests
 
-from .meldung import Feed, glaetten, meldung
+from .meldung import Feed, Meldung, glaetten, meldung
 
 FEED_URL = "https://origamihase.github.io/wien-oepnv/feed.xml"   # die offizielle Adresse
 ADRESSEN = {
@@ -58,6 +59,24 @@ def lade_feed(adresse: str, versuche: int = 2, pause: float = 5.0) -> bytes:
     raise AbrufFehler(f"nicht abrufbar, {grund}")
 
 
+def _zeitpunkt(text: str | None) -> datetime | None:
+    """Ein Zeitpunkt einer Meldung in Wiener Zeit; None, wenn er fehlt oder nicht lesbar ist (die Meldung gilt trotzdem)."""
+    try:
+        zeitpunkt = parsedate_to_datetime(glaetten(text))
+    except ValueError:
+        return None
+    return zeitpunkt.astimezone(WIEN) if zeitpunkt.tzinfo else None
+
+
+def _meldung(item: ET.Element) -> Meldung:
+    return meldung(
+        item.findtext("title"), item.findtext("description"), item.findtext("source"),
+        gemeldet=_zeitpunkt(item.findtext("{*}first_seen")),
+        beginn=_zeitpunkt(item.findtext("{*}starts_at")),
+        ende=_zeitpunkt(item.findtext("{*}ends_at")),
+    )
+
+
 def feed_einlesen(daten: bytes) -> Feed:
     """
     Liest den Feed ein. Ein Feed ohne Meldungen ist gültig (gerade keine Störungen); eine Meldung ohne Titel und
@@ -80,7 +99,7 @@ def feed_einlesen(daten: bytes) -> Feed:
         raise DatenFehler("lastBuildDate fehlt oder ist ungültig") from None
     if stand.tzinfo is None:
         raise DatenFehler("lastBuildDate ohne Zeitzone")
-    alle = (meldung(i.findtext("title"), i.findtext("description"), i.findtext("source")) for i in kanal.findall("item"))
+    alle = map(_meldung, kanal.findall("item"))
     return Feed(stand=stand.astimezone(WIEN), meldungen=tuple(m for m in alle if m.titel or m.text))
 
 

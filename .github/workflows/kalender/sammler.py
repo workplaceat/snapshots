@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Sammler: die Termine einer Woche (Mo–Fr, Wiener Zeit) aus den VEVENTs einer ICS-Datei.
+Sammler: die Termine einer oder mehrerer Wochen (Mo–Fr, Wiener Zeit) aus den VEVENTs einer ICS-Datei.
 
 Einzeltermine, Serien (RRULE, RDATE, EXDATE), Absagen (STATUS:CANCELLED) und geänderte Einzeltermine
 (RECURRENCE-ID). Ein fehlerhafter Termin wird übersprungen und nur über seine laufende Nummer gemeldet,
@@ -85,7 +85,7 @@ def ausnahmen(component, tz_local: ZoneInfo) -> tuple[set[datetime], set[date]]:
 
 class WochenSammler:
     """
-    Sammelt die Termine einer Woche (Mo–Fr, lokale Zeit) aus den VEVENTs einer ICS-Datei.
+    Sammelt die Termine von `wochen` Wochen ab woche_start (je Mo–Fr, lokale Zeit) aus den VEVENTs einer ICS-Datei.
 
     Reihenfolge: zuerst Einzeltermine, Serien und Absagen, danach die geänderten
     Einzeltermine (RECURRENCE-ID). Fehlermeldungen nennen nur die laufende Nummer des
@@ -93,13 +93,13 @@ class WochenSammler:
     Ein fehlerhafter Termin wird übersprungen; die Nummern stehen danach in self.fehlerhafte.
     """
 
-    def __init__(self, vevents: list, woche_start: datetime, tz_local: ZoneInfo):
+    def __init__(self, vevents: list, woche_start: datetime, tz_local: ZoneInfo, wochen: int = 1):
         self.vevents = vevents
         self.tz = tz_local
         self.woche_start = woche_start
-        # Mo 00:00 – Fr 23:59:59
-        self.woche_ende = woche_start + timedelta(days=4, hours=23, minutes=59, seconds=59)
-        self.wochentage = {woche_start.date() + timedelta(days=i) for i in range(5)}
+        # Mo 00:00 – Fr 23:59:59 (der letzten Woche)
+        self.woche_ende = woche_start + timedelta(weeks=wochen - 1, days=4, hours=23, minutes=59, seconds=59)
+        self.wochentage = {woche_start.date() + timedelta(weeks=w, days=i) for w in range(wochen) for i in range(5)}
         self.week_events: Dict[date, List[Dict[str, Any]]] = {d: [] for d in self.wochentage}
 
         # De-Duping über (UID oder summary|location, Startzeit lokal)

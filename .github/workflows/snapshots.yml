@@ -156,7 +156,7 @@ jobs:
 
       - name: 5. Küchendienst-Seite erstellen
         # Aus dem Kalender (ICS-Quelle), veröffentlicht werden daraus nur die Küchendienste. Neu erstellen, sonst
-        # veröffentlichten Stand übernehmen, sonst Abbruch (siehe kalender_schritt.sh)
+        # aus dem Plan der nächsten Wochen, sonst veröffentlichten Stand übernehmen, sonst Abbruch (siehe kalender_schritt.sh)
         env:
           ICS_URL: ${{ secrets.ICS_CALENDAR_URL }}
         run: bash .github/workflows/kalender_schritt.sh

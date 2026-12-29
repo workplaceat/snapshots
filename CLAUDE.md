@@ -43,8 +43,8 @@ statt `gap`, kein `min()`/`clamp()`, kein `aspect-ratio`; Grid ohne Not meiden.
 - `.github/workflows/safe_fetch.sh` – aktualisiert eine Snapshot-Seite (`public/<ID>/image.png` und
   `index.html`): selbst gerendertes Bild, sonst bleibt das veröffentlichte Bild
 - `.github/workflows/erstelle_kalender.py` – Einstieg ICS → HTML (`public/kuechendienst/index.html`); die Arbeit
-  steckt im Paket `.github/workflows/kalender/` (`filter`, `zeit`, `quelle`, `sammler`, `dienste`, `dienstseite`,
-  `ablauf`). „Kalender“ meint in diesen Namen die ICS-Quelle; eine Kalenderseite gibt es nicht mehr. Daneben
+  steckt im Paket `.github/workflows/kalender/` (`filter`, `zeit`, `quelle`, `sammler`, `dienste`, `plan`,
+  `dienstseite`, `ablauf`). „Kalender“ meint in diesen Namen die ICS-Quelle; eine Kalenderseite gibt es nicht mehr. Daneben
   `kalender/meldungen.txt`: die festen Meldungen, die davon ins öffentliche Log dürfen (siehe „Sperre vor dem Log“)
 - `.github/workflows/repo-keepalive.yml` – wöchentlich; leerer Commit, wenn `main` ≥ 45 Tage still ist
   (GitHub deaktiviert geplante Workflows nach 60 Tagen ohne Aktivität)
@@ -101,6 +101,12 @@ Schrittnummern in `tests/test_workflow.py` anpassen; die Tests prüfen dann jede
   (etwa „Office Küchendienst …“), fehlt er auf der Seite: lieber das als ein fremder Termin. Von
   einem Küchendienst stehen nur Küche, Team und bei einem Wechsel in der Woche die Tage auf der Seite, nie Uhrzeit,
   Ort, Beschreibung oder Teilnehmer (Tests: `NurKuechendienste` in `tests/test_kuechendienst.py`).
+- **Bei einem Ausfall der Quelle das zeigen, was dann noch stimmt** (29.12.2026, je Seite vom Nutzer festgelegt):
+  Küchendienst aus dem Plan der nächsten Wochen („lang im Voraus geplant“), bei den Störungen nur noch Geplantes
+  („aktuelle Meldungen … wegfallen“), Wetter aus der abgelegten Vorhersage. Die Snapshots behalten ihr letztes Bild („da
+  wir nicht in die Zukunft blicken können“). Fehlt auch die Ablage, bleibt die veröffentlichte Seite stehen, nie ein 404.
+  Die Ablagen (`kuechendienst/plan.json`, `stoerungen/geplant.json`, `wetter/vorhersage.json`) sind öffentlich und
+  müssen in jedem Deploy dabei sein, sonst sind sie weg. Die ICS-Datei selbst wird nie abgelegt.
 - **Kein öffentlicher Kalender mehr** (22.12.2026: „Kalender wird nicht mehr gebraucht, da Küchendienst diesen sehr
   gut ersetzt.“). Die Wochenübersicht Mo–Fr (`public/calendar/`) ist samt Code und Logo-Datei entfernt.
 - **Keine Anzeige des Bildalters** auf den Snapshot-Seiten. Die Zeile „Zuletzt aktualisiert am …“ auf der
@@ -170,11 +176,11 @@ Schrittnummern in `tests/test_workflow.py` anpassen; die Tests prüfen dann jede
 - Actions sind per Commit-SHA gepinnt (Kommentar `# v4` usw. dahinter); Dependabot schlägt Updates vor.
 - Aufbau Kalender-Skript (Paket `kalender/`, ein Modul je Aufgabe wie bei Snapshots und Wetter):
   `quelle.lade_ics()` → `quelle.parse_ics()` → `sammler.WochenSammler(...).sammeln()` →
-  `dienste.kuechendienste()` → `dienstseite.render_dienstseite()`, zusammengesetzt in `ablauf.py`. Abhängigkeiten
-  nur `ablauf` → `quelle`/`sammler`/`dienstseite` → `dienste`/`filter`/`zeit` (Test `Aufbau` in
+  `dienste.kuechendienste()` → `dienstseite.render_dienstseite()` und `plan.packen()`, zusammengesetzt in `ablauf.py`.
+  Abhängigkeiten nur `ablauf` → `quelle`/`sammler`/`plan`/`dienstseite` → `dienste`/`filter`/`zeit` (Test `Aufbau` in
   `tests/test_erstelle_kalender.py`). Der Sammler liefert die Titel als Klartext, für HTML maskiert erst
   `dienstseite`.
-- Fehlerverhalten: Küchendienst-Seite nicht erstellbar → veröffentlichter Stand wird übernommen (nur mit dem
+- Fehlerverhalten: Küchendienst-Seite nicht erstellbar → aus dem Plan, sonst veröffentlichten Stand übernehmen (nur mit dem
   Merkmal `class="kuechendienst"`). Ist auch der nicht abrufbar, bricht der Lauf **bewusst** ab: Ein Deploy ohne
   die Seite würde sie durch einen 404 ersetzen; so bleibt die zuletzt veröffentlichte Seite komplett online (nur
   beim echten Erstlauf gibt es einen Platzhalter). Snapshot nicht selbst renderbar
@@ -509,8 +515,14 @@ dem Riverty-Styleguide. Zuerst war sie eine Alternative zum Kalender, seit 22.12
   Für Chromium 56: kein JavaScript, nur Flexbox mit `margin`, kein `gap`/Grid/`min()`/`clamp()` (prüft
   `test_tv_tauglich`).
 - Styleguide-Schrift (GT Ultra) gibt es auf dem TV nicht; wie bei den Wetterseiten die Systemschrift.
-- Fehlerverhalten (`kalender_schritt.sh`): Lässt sich die Seite nicht erstellen, wird der veröffentlichte Stand
-  übernommen (Merkmal `class="kuechendienst"`); beim echten Erstlauf (404) ein Platzhalter
+- **Plan der nächsten Wochen** (`plan.py`, Wunsch des Nutzers, 29.12.2026): Jeder gute Lauf veröffentlicht die Dienste
+  dieser und der vier folgenden Wochen (`WOCHEN`) als `kuechendienst/plan.json`. Lässt sich die Seite nicht aus der
+  ICS-Quelle erstellen, entsteht sie daraus (`erstelle_kalender.py --aus-plan`, `::warning::`), auch nach einem
+  Wochenwechsel. „Zuletzt aktualisiert“ nennt dann die Zeit des letzten guten Abrufs. In der Datei stehen nur Küche, Wer und
+  Tage, aus demselben Filter wie die Seite (Test `test_nur_der_kuechendienst_wird_veroeffentlicht`); damit sind auch
+  die Dienste der nächsten vier Wochen öffentlich abrufbar.
+- Fehlerverhalten (`kalender_schritt.sh`): Lässt sich die Seite auch aus dem Plan nicht erstellen, wird der
+  veröffentlichte Stand übernommen (Merkmal `class="kuechendienst"`); beim echten Erstlauf (404) ein Platzhalter
   (`erstelle_kalender.py --platzhalter`), sonst Abbruch des Laufs.
 
 ## Bekanntes Problem: unregelmäßige Läufe
@@ -629,8 +641,8 @@ Linkliste `public/stoerungen/index.html`; Workflow-Schritt **5c** (ohne Secrets)
 - **Immer 10 Seiten**, weil in der Playlist feste Adressen stehen. Hat der Feed einmal weniger Meldungen, beginnen die
   übrigen Seiten wieder von vorn; ohne Meldungen steht auf allen „Derzeit sind keine Störungen gemeldet.“.
 - Aufbau: Einstieg `erstelle_stoerungen.py`, Paket `.github/workflows/stoerungen/` mit einem Modul je Aufgabe
-  (`meldung`, `quelle`, `linien`, `herkunft`, `masse`, `seite`, `ablauf`); Abhängigkeiten nur `ablauf` →
-  `quelle`/`seite` → die übrigen (Test `Aufbau` in `tests/test_stoerungen.py`).
+  (`meldung`, `quelle`, `geplant`, `linien`, `herkunft`, `masse`, `seite`, `ablauf`); Abhängigkeiten nur `ablauf` →
+  `quelle`/`geplant`/`seite` → die übrigen (Test `Aufbau` in `tests/test_stoerungen.py`).
 - Aussehen wie die Küchendienst-Seite (grüne Leisten). Links auf Grau die Linien als Kacheln in den in Wien üblichen
   Farben (`linien.py`); nennt die Meldung keine Linie, steht dort „Bahn“ (ÖBB), „S-Bahn“ (Verspätungen der
   Stammstrecke) oder „Baustelle“ (Stadt Wien: Der Titel ist dort nur die Straße). Rechts Überschrift, Text und
@@ -651,7 +663,15 @@ Linkliste `public/stoerungen/index.html`; Workflow-Schritt **5c** (ohne Secrets)
 - Unter jeder Meldung steht die Quelle (`herkunft.py`, nach `NOTICE.md` im Repo des Feeds): Wiener Linien und Stadt Wien
   unter CC BY 4.0 (Quelle, Lizenz und Hinweis auf die Bearbeitung sind Pflicht), © ÖBB. Für die Texte der ÖBB gibt es
   keine offene Lizenz: In Tests und Beispielen stehen deshalb nur erfundene Meldungen (`tests/stoerungsfeed.py`).
-- Fehlerverhalten (`stoerungen_schritt.sh`) wie bei Küchendienst und Wetter: Feed nicht abrufbar oder unbrauchbar → je
+- **Bei einem Ausfall des Feeds nur Geplantes** (`geplant.py`, Wunsch des Nutzers, 29.12.2026; „Baustellen waren hier
+  jedoch nur ein Beispiel“): Jeder gute Lauf veröffentlicht die geplanten Meldungen als `stoerungen/geplant.json`. Ist der
+  Feed an keiner Adresse verwendbar, zeigen die Seiten nur sie, solange ihr Ende nicht vorbei ist, mit „(nur Geplantes)“
+  in der Fußleiste; gibt es keine, steht dort „Störungsmeldungen derzeit nicht verfügbar“. Der Feed kennzeichnet Geplantes
+  nicht, `ist_geplant()` erkennt es an den Zeiten: keine Uhrzeit in der Zeitangabe („Seit 09:32“), und dazu am Vortag
+  angekündigt, Ende mindestens 14 Tage nach dem Beginn oder Beginn um Mitternacht (nicht bei der ÖBB). Was nur „Heute“
+  gilt, entfällt um Mitternacht. Geprüft mit allen 3801 Fassungen vom 14.10. bis 29.12.2026: im Mittel sieben von zehn
+  Meldungen sind geplant, vier akute wären fälschlich dabei gewesen. Im Zweifel fehlt lieber eine Baustelle.
+- Fehlerverhalten (`stoerungen_schritt.sh`) wie bei Küchendienst und Wetter: Feed und Ablage nicht verwendbar → je
   Seite veröffentlichten Stand übernehmen (nur mit Merkmal `class="stoerung"` und vollständig angekommen); HTTP 404
   (Erstlauf) → Platzhalter; sonst Abbruch des Laufs. Meldungen nur mit Fehlertyp, ohne Traceback.
 - Vorschau: `python .github/workflows/erstelle_stoerungen.py --ziel ZIEL`. Das geht auch in Cloud-Sessions: Dort ist zwar
