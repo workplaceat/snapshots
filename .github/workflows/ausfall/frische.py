@@ -12,6 +12,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable, Iterable
 
+from kalender.takt import abruf_faellig
+
 from .bereiche import SNAPSHOTS
 
 # Diese Wetterdienste liefern Vorhersagen (wie modell.QUELLEN im Paket wetter/). Ohne den Nowcast: Er reicht nur drei
@@ -51,7 +53,8 @@ def nicht_frisch(public: Path, bilder: Path, beginn: datetime, jetzt: datetime) 
     feed = _zeiten(public / "stoerungen/geplant.json", lambda d: [d["stand"]])
     frisch = {
         "wetter": any(z >= beginn for z in wetter),
-        "kuechendienst": any(z >= beginn for z in dienste),
+        # Der Kalender wird nur zweimal täglich abgerufen: Nicht frisch ist der Plan erst, wenn ein fälliger Abruf scheiterte
+        "kuechendienst": any(not abruf_faellig(z, beginn) for z in dienste),
         "stoerungen": any(jetzt - z <= FEED_HOECHSTENS for z in feed),
         # safe_fetch.sh übernimmt das gerenderte Bild unverändert oder gar nicht
         **{k: _gleich(bilder / f"{k}.png", public / k / "image.png") for k in SNAPSHOTS},

@@ -1,6 +1,7 @@
 # Alles, was das Kalender-Skript ins öffentliche Log schreiben darf: je Zeile ein Muster (grep -E), das auf die ganze
 # Zeile passen muss. Platzhalter nehmen nur Zahlen und Namen von Fehlertypen auf, nie freien Text (siehe kalender_schritt.sh).
 Lade Kalender von der bereitgestellten URL\.\.\.
+Kalender zuletzt am [0-9]{2}\.[0-9]{2}\.[0-9]{4}, [0-9]{2}:[0-9]{2} Uhr abgerufen, neuer Abruf noch nicht fällig\.
 Fertig! Küchendienst-Seite wurde in 'public/kuechendienst/index\.html' erstellt\.
 Küchendienst-Seite aus dem Plan vom [0-9]{2}\.[0-9]{2}\.[0-9]{4}, [0-9]{2}:[0-9]{2} Uhr erstellt\.
 Küchendienst-Seite: Platzhalter erstellt \(noch nie veröffentlicht\)\.

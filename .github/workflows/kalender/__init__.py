@@ -10,9 +10,10 @@ Ein Modul je Aufgabe (jeweils mit eigener Beschreibung am Dateianfang):
     sammler      Termine dieser und der nächsten Wochen sammeln: Serien, Ausnahmen, Absagen, geänderte Einzeltermine
     dienste      wer diese Woche Küchendienst hat (aus den Terminen der Woche)
     plan         Dienste dieser und der nächsten Wochen ablegen; daraus entsteht die Seite
+    takt         wann der Kalender wieder abgerufen wird (zweimal täglich)
     dienstseite  HTML der Küchendienst-Seite (public/kuechendienst/)
     ablauf       vom Aufruf bis zur Datei, Fehlerverhalten
 
-Abhängigkeiten laufen nur in eine Richtung: ablauf → quelle/sammler/plan/dienstseite → dienste/filter/zeit
+Abhängigkeiten laufen nur in eine Richtung: ablauf → quelle/sammler/plan/takt/dienstseite → dienste/filter/zeit
 (plan und dienstseite benutzen dienste).
 """

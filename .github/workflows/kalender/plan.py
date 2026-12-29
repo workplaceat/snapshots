@@ -18,8 +18,9 @@ from typing import Dict, List, Tuple
 
 from .dienste import Dienst
 
-# Diese Woche und die vier danach: genug für jeden Ausfall, der noch auffällt, und nicht mehr öffentlich als nötig
-WOCHEN = 5
+# Diese Woche und die 52 danach. „Der Küchendienst ist so vorhersehbar, dass man im Prinzip bis zu einem Jahr vorpuffern
+# kann“ (Nutzer, 29.12.2026); bis dahin waren es fünf Wochen.
+WOCHEN = 53
 
 
 class PlanFehler(Exception):

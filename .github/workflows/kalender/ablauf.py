@@ -5,10 +5,11 @@ Ablauf: von der ICS-Adresse bis zur fertigen Seite – und das Fehlerverhalten.
 Quelle → Ablage → Anzeige: lade_ics() → parse_ics() → WochenSammler(...).sammeln() → kuechendienste() → packen(), dann
 auspacken() → render_dienstseite(). Die Ablage ist der Plan dieser und der nächsten Wochen (plan.py). Die Seite entsteht immer
 aus ihm, auch wenn die ICS-Quelle da ist: So prüft jeder Lauf den Weg mit, auf den es bei einem Ausfall ankommt (Wunsch
-des Nutzers, 29.12.2026). Scheitert mehr als die Hälfte der Termine, endet das Skript mit Code 3.
+des Nutzers, 29.12.2026). Abgerufen wird nur zweimal täglich (takt.py), dazwischen gilt der zuletzt veröffentlichte Plan;
+kalender_schritt.sh legt ihn vorher an seinen Platz (PLAN_DATEI). Scheitert mehr als die Hälfte der Termine, endet das Skript mit Code 3.
 
 Weitere Aufrufe für den Fehlerfall (siehe kalender_schritt.sh):
-  --aus-plan      die Seite aus dem zuletzt veröffentlichten Plan (PLAN_DATEI) erstellen, ohne die ICS-Quelle
+  --aus-plan      die Seite aus dem zuletzt veröffentlichten Plan erstellen, auch wenn ein Abruf fällig wäre
   --platzhalter   nur einen Platzhalter schreiben, falls die Seite fehlt (erster Lauf)
 """
 
@@ -19,18 +20,16 @@ import sys
 import warnings
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 from .dienste import kuechendienste
 from .dienstseite import platzhalter, render_dienstseite
-from .plan import WOCHEN, auspacken, packen
+from .plan import WOCHEN, PlanFehler, auspacken, packen
 from .quelle import lade_ics, parse_ics
 from .sammler import WochenSammler
+from .takt import WIEN, abruf_faellig
 
 OUTPUT_HTML_FILE = "public/kuechendienst/index.html"
 PLAN_DATEI = "public/kuechendienst/plan.json"
-
-WIEN = ZoneInfo("Europe/Vienna")
 
 # Können mehr als dieser Anteil der Termine nicht verarbeitet werden, bricht das Skript ab.
 # Der Workflow behält dann die zuletzt veröffentlichte Seite, statt eine leere oder
@@ -59,6 +58,24 @@ def _woche(jetzt: datetime | None) -> tuple[datetime, datetime]:
     return now_local, now_local.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=now_local.weekday())
 
 
+def _gueltiger_plan(now_local: datetime, montag: date) -> str | None:
+    """
+    Der zuletzt veröffentlichte Plan, solange kein neuer Abruf fällig ist. None: abrufen, auch wenn der Plan fehlt, unbrauchbar
+    ist oder jemand den Abruf beim Start des Laufs verlangt hat (Schalter „kalender_neu“ in snapshots.yml).
+    """
+    if os.getenv("KALENDER_NEU") == "true":
+        return None
+    try:
+        plan = Path(PLAN_DATEI).read_text(encoding="utf-8")
+        _, abgerufen = auspacken(plan, montag)
+    except (OSError, ValueError, PlanFehler):
+        return None
+    if abruf_faellig(abgerufen, now_local):
+        return None
+    print(f"Kalender zuletzt am {abgerufen.astimezone(WIEN):%d.%m.%Y, %H:%M} Uhr abgerufen, neuer Abruf noch nicht fällig.")
+    return plan
+
+
 def _plan_aus_quelle(now_local: datetime, woche_start: datetime) -> str:
     """Quelle → Ablage: die ICS-Quelle abrufen; liefert den Inhalt der Plan-Datei."""
     ics_url = os.getenv("ICS_URL")
@@ -82,8 +99,8 @@ def _plan_aus_quelle(now_local: datetime, woche_start: datetime) -> str:
 
 def _anzeigen(plan: str, montag: date) -> datetime:
     """
-    Ablage → Anzeige: schreibt die Seite der Woche ab montag aus dem Inhalt der Plan-Datei. „Zuletzt aktualisiert“ nennt die
-    Zeit, zu der die ICS-Quelle zuletzt geantwortet hat; sie wird auch zurückgegeben.
+    Ablage → Anzeige: schreibt die Seite der Woche ab montag aus dem Inhalt der Plan-Datei. „Zuletzt aktualisiert“ nennt
+    immer die Zeit des letzten Abrufs, nicht die des Laufs (Nutzer, 29.12.2026); sie wird auch zurückgegeben.
     """
     dienste, abgerufen = auspacken(plan, montag)
     abgerufen = abgerufen.astimezone(WIEN)
@@ -94,8 +111,9 @@ def _anzeigen(plan: str, montag: date) -> datetime:
 def erstelle_dienstseite(jetzt: datetime | None = None) -> None:
     """jetzt: nur für Tests, sonst die aktuelle Zeit in Europe/Vienna."""
     now_local, woche_start = _woche(jetzt)
-    plan = _plan_aus_quelle(now_local, woche_start)
-    _anzeigen(plan, woche_start.date())
+    montag = woche_start.date()
+    plan = _gueltiger_plan(now_local, montag) or _plan_aus_quelle(now_local, woche_start)
+    _anzeigen(plan, montag)
     _schreiben(PLAN_DATEI, plan)
     print(f"Fertig! Küchendienst-Seite wurde in '{OUTPUT_HTML_FILE}' erstellt.")
 
@@ -105,7 +123,7 @@ def _werktage(montag: date) -> list[date]:
 
 
 def seite_aus_plan(jetzt: datetime | None = None) -> None:
-    """Die Seite dieser Woche aus dem zuletzt veröffentlichten Plan, ohne die ICS-Quelle."""
+    """Die Quelle ist ausgefallen: die Seite dieser Woche aus dem zuletzt veröffentlichten Plan."""
     _, woche_start = _woche(jetzt)
     abgerufen = _anzeigen(Path(PLAN_DATEI).read_text(encoding="utf-8"), woche_start.date())
     print(f"Küchendienst-Seite aus dem Plan vom {abgerufen:%d.%m.%Y, %H:%M} Uhr erstellt.")

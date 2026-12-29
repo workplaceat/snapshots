@@ -227,7 +227,8 @@ def ueberschrift(dienste: List[Dienst]) -> str:
     return "Folgendes Team hat diese Woche Küchendienst:"
 
 
-def render_dienstseite(dienste: List[Dienst], montag: date, jetzt: datetime) -> str:
+def render_dienstseite(dienste: List[Dienst], montag: date, abgerufen: datetime) -> str:
+    """abgerufen: wann der Kalender zuletzt abgerufen wurde (Wiener Zeit), für „Zuletzt aktualisiert“."""
     kalenderwoche = montag.isocalendar()[1]
     if dienste:
         kueche_breite, basis, klein_px = _masse(len(dienste))
@@ -245,7 +246,7 @@ def render_dienstseite(dienste: List[Dienst], montag: date, jetzt: datetime) -> 
         html.escape(wochen_text(montag)),
         f"Kalenderwoche {kalenderwoche}",
         inhalt,
-        f"Zuletzt aktualisiert am {jetzt:%d.%m.%Y} um {jetzt:%H:%M} Uhr",
+        f"Zuletzt aktualisiert am {abgerufen:%d.%m.%Y} um {abgerufen:%H:%M} Uhr",
         eng=len(dienste) >= 3,
     )
 

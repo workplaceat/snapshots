@@ -44,7 +44,7 @@ statt `gap`, kein `min()`/`clamp()`, kein `aspect-ratio`; Grid ohne Not meiden.
   `index.html`): selbst gerendertes Bild, sonst bleibt das veröffentlichte Bild
 - `.github/workflows/erstelle_kalender.py` – Einstieg ICS → HTML (`public/kuechendienst/index.html`); die Arbeit
   steckt im Paket `.github/workflows/kalender/` (`filter`, `zeit`, `quelle`, `sammler`, `dienste`, `plan`,
-  `dienstseite`, `ablauf`). „Kalender“ meint in diesen Namen die ICS-Quelle; eine Kalenderseite gibt es nicht mehr. Daneben
+  `takt`, `dienstseite`, `ablauf`). „Kalender“ meint in diesen Namen die ICS-Quelle; eine Kalenderseite gibt es nicht mehr. Daneben
   `kalender/meldungen.txt`: die festen Meldungen, die davon ins öffentliche Log dürfen (siehe „Sperre vor dem Log“)
 - `.github/workflows/melde_ausfaelle.py` – Einstieg für die Meldung von Ausfällen als GitHub-Issue, Paket `ausfall/` daneben
 - `.github/workflows/repo-keepalive.yml` – wöchentlich; leerer Commit, wenn `main` ≥ 45 Tage still ist
@@ -107,7 +107,7 @@ Schrittnummern in `tests/test_workflow.py` anpassen; die Tests prüfen dann jede
   Seiten immer aus der Ablage, auch wenn die Quelle da ist. So prüft jeder Lauf den Weg mit, auf den es bei einem Ausfall
   ankommt. Bei den Snapshots ist das veröffentlichte Bild selbst die Ablage.
 - **Bei einem Ausfall der Quelle das zeigen, was dann noch stimmt** (29.12.2026, je Seite vom Nutzer festgelegt):
-  Küchendienst aus dem Plan der nächsten Wochen („lang im Voraus geplant“), bei den Störungen nur noch Geplantes
+  Küchendienst aus dem Plan für ein Jahr („lang im Voraus geplant“), bei den Störungen nur noch Geplantes
   („aktuelle Meldungen … wegfallen“), Wetter von einem anderen Wetterdienst (siehe
   „Wetterseiten“), zuletzt aus der neuesten abgelegten Vorhersage. Die Snapshots behalten ihr letztes Bild („da
   wir nicht in die Zukunft blicken können“). Fehlt auch die Ablage, bleibt die veröffentlichte Seite stehen, nie ein 404.
@@ -117,7 +117,7 @@ Schrittnummern in `tests/test_workflow.py` anpassen; die Tests prüfen dann jede
 - **Kein öffentlicher Kalender mehr** (22.12.2026: „Kalender wird nicht mehr gebraucht, da Küchendienst diesen sehr
   gut ersetzt.“). Die Wochenübersicht Mo–Fr (`public/calendar/`) ist samt Code und Logo-Datei entfernt.
 - **Keine Anzeige des Bildalters** auf den Snapshot-Seiten. Die Zeile „Zuletzt aktualisiert am …“ auf der
-  Küchendienst-Seite dient als Kontrolle, wann der Workflow zuletzt lief.
+  Küchendienst-Seite nennt den letzten Abruf des Kalenders (bis 29.12.2026 den letzten Lauf, siehe „Küchendienst-Seite“).
 - **Die Quellseiten („Input-Seiten“) werden über dieses Projekt nicht veröffentlicht.** Ihre Adressen und ihr
   Rechnername stehen im Klartext nur in den Secrets, nie in Dateien des Repos, in Commit-, PR- oder
   Issue-Texten, in Action-Logs, Artefakten oder Lauf-Zusammenfassungen. Öffentlich sind nur die fertigen
@@ -185,7 +185,7 @@ Schrittnummern in `tests/test_workflow.py` anpassen; die Tests prüfen dann jede
   `quelle.lade_ics()` → `quelle.parse_ics()` → `sammler.WochenSammler(...).sammeln()` →
   `dienste.kuechendienste()` → `plan.packen()` (Ablage), dann `plan.auspacken()` → `dienstseite.render_dienstseite()`,
   zusammengesetzt in `ablauf.py`.
-  Abhängigkeiten nur `ablauf` → `quelle`/`sammler`/`plan`/`dienstseite` → `dienste`/`filter`/`zeit` (Test `Aufbau` in
+  Abhängigkeiten nur `ablauf` → `quelle`/`sammler`/`plan`/`takt`/`dienstseite` → `dienste`/`filter`/`zeit` (Test `Aufbau` in
   `tests/test_erstelle_kalender.py`). Der Sammler liefert die Titel als Klartext, für HTML maskiert erst
   `dienstseite`.
 - Fehlerverhalten: Küchendienst-Seite nicht erstellbar → aus dem Plan, sonst veröffentlichten Stand übernehmen (nur mit dem
@@ -522,12 +522,21 @@ dem Riverty-Styleguide. Zuerst war sie eine Alternative zum Kalender, seit 22.12
   Für Chromium 56: kein JavaScript, nur Flexbox mit `margin`, kein `gap`/Grid/`min()`/`clamp()` (prüft
   `test_tv_tauglich`).
 - Styleguide-Schrift (GT Ultra) gibt es auf dem TV nicht; wie bei den Wetterseiten die Systemschrift.
-- **Plan der nächsten Wochen** (`plan.py`, Wunsch des Nutzers, 29.12.2026): Jeder gute Lauf veröffentlicht die Dienste
-  dieser und der vier folgenden Wochen (`WOCHEN`) als `kuechendienst/plan.json`, und die Seite entsteht
-  immer daraus. Ist die ICS-Quelle nicht verwendbar, gilt der zuletzt veröffentlichte Plan (`erstelle_kalender.py
-  --aus-plan`, `::warning::`), auch nach einem Wochenwechsel. „Zuletzt aktualisiert“ nennt dann die Zeit des letzten guten Abrufs. In der Datei stehen nur Küche, Wer und
-  Tage, aus demselben Filter wie die Seite (Test `test_nur_der_kuechendienst_wird_veroeffentlicht`); damit sind auch
-  die Dienste der nächsten vier Wochen öffentlich abrufbar.
+- **Plan für ein Jahr** (`plan.py`, Wunsch des Nutzers, 29.12.2026): Jeder gute Lauf veröffentlicht die Dienste dieser
+  und der 52 folgenden Wochen (`WOCHEN`; bis zu einem Jahr, weil der Küchendienst „so vorhersehbar“ ist) als
+  `kuechendienst/plan.json`, und die Seite entsteht immer daraus. Ist die ICS-Quelle nicht verwendbar, gilt der zuletzt
+  veröffentlichte Plan (`erstelle_kalender.py --aus-plan`, `::warning::`), auch nach einem Wochenwechsel. In der
+  Datei stehen nur Küche, Wer und Tage, aus demselben Filter wie die Seite (Test
+  `test_nur_der_kuechendienst_wird_veroeffentlicht`); damit sind auch die Dienste des nächsten Jahres öffentlich abrufbar,
+  soweit sie im Kalender stehen.
+- **Abruf nur zweimal täglich** (`takt.py`, Nutzer, 29.12.2026: „Es genügt, wenn das täglich zweimal gemacht wird“): Der
+  erste Lauf ab 7 und der erste ab 13 Uhr rufen den Kalender ab (`ABRUF_AB`; an Werktagen 7:15 und 13:15), alle anderen
+  erstellen die Seite aus dem veröffentlichten Plan. Scheitert ein Abruf, versucht es jeder Lauf wieder, bis er gelingt.
+  „Zuletzt aktualisiert“ nennt immer die Zeit des letzten guten Abrufs, nicht die des Laufs (Nutzer, 29.12.2026: „die
+  tatsächliche Aktualisierung bevorzugen“): Nachmittags steht dort also 13:15. Muss eine Änderung sofort auf die
+  Seite (auch nach einer Änderung an `filter.py` oder `dienste.py`, oder wenn ein Eintrag weg muss): Lauf von Hand starten
+  und `kalender_neu` ankreuzen. Den Plan liefert GitHub Pages bis zu zehn Minuten alt aus; ein Lauf, der so kurz danach
+  startet, könnte noch den vorigen übernehmen.
 - Fehlerverhalten (`kalender_schritt.sh`): Lässt sich die Seite auch aus dem Plan nicht erstellen, wird der
   veröffentlichte Stand übernommen (Merkmal `class="kuechendienst"`); beim echten Erstlauf (404) ein Platzhalter
   (`erstelle_kalender.py --platzhalter`), sonst Abbruch des Laufs.
@@ -759,9 +768,9 @@ Workflow ein Issue an und weist es Michael zu (`ZUSTAENDIG` am Schritt M2); GitH
 
 - **Gemeldet wird**, wenn eine Seite über mindestens 3 Läufe in Folge und so lange keine frischen Daten bekam
   (`bereiche.py`): Wetter 3 Stunden (vom Nutzer bestätigt), gezählt erst, wenn auch DWD und MET Norway nichts liefern;
-  Störungen und Snapshots ebenfalls 3 Stunden, Küchendienst 24 Stunden (der Plan reicht vier Wochen voraus). Die 3 Läufe
+  Störungen und Snapshots ebenfalls 3 Stunden, Küchendienst 24 Stunden (der Plan reicht ein Jahr voraus). Die 3 Läufe
   verhindern, dass die seltenen Läufe nachts und am Wochenende allein eine Meldung auslösen. Der Feed der Störungen gilt ab
-  90 Minuten Alter als nicht frisch. Ein einziger guter Lauf beendet den Ausfall.
+  90 Minuten Alter als nicht frisch, der Küchendienst, wenn ein fälliger Abruf scheiterte (`kalender/takt.py`). Ein einziger guter Lauf beendet den Ausfall.
 - **Eine Meldung je Ausfall:** höchstens ein offenes Issue je Bereich (alle vier Snapshots teilen sich eines). Es schließt
   sich, sobald alle Seiten des Bereichs wieder frisch sind. Von Hand geschlossen kommt zum selben Ausfall kein neues.
 - **Bricht der Lauf ab** oder scheitert der Deploy, meldet das ein eigenes Issue nach denselben Regeln, gezählt an den

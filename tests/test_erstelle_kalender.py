@@ -848,7 +848,7 @@ if __name__ == "__main__":
 # ------------------------------------------------------------------------------------
 
 class Aufbau(unittest.TestCase):
-    """Ein Modul je Aufgabe; Abhängigkeiten nur in eine Richtung (ablauf → quelle/sammler/plan/dienstseite → dienste/filter/zeit)."""
+    """Ein Modul je Aufgabe; Abhängigkeiten nur in eine Richtung (ablauf → quelle/sammler/plan/takt/dienstseite → dienste/filter/zeit)."""
 
     PAKET = SKRIPT.parent / "kalender"
 
@@ -859,9 +859,10 @@ class Aufbau(unittest.TestCase):
         "quelle": set(),
         "dienste": set(),
         "plan": {"dienste"},
+        "takt": set(),
         "dienstseite": {"dienste"},
         "sammler": {"filter", "zeit"},
-        "ablauf": {"quelle", "sammler", "dienste", "plan", "dienstseite"},
+        "ablauf": {"quelle", "sammler", "dienste", "plan", "takt", "dienstseite"},
     }
 
     def test_jedes_modul_ist_erfasst(self):
