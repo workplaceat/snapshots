@@ -6,6 +6,8 @@ Temperatur: Liegt die Messung neben der Vorhersage, gilt der Unterschied weiter 
 Verlauf beim gemessenen Wert, gleich von welcher Quelle die Vorhersage kommt, und endet nach einem Tag bei ihr. Der Nowcast
 zählt hier nicht: Am 29.12.2026 nachgemessen, machte er jede Vorhersage schlechter.
 
+Kommt die Temperatur von einer anderen Quelle als die übrige Vorhersage (auswahl.py), ersetzt mit_temperatur() sie vorher.
+
 Niederschlag: die Menge vom Nowcast, soweit er reicht. Er hat kein Wettersymbol; widerspricht ihm das der Vorhersage, wird
 es angepasst (wettercodes.zur_menge()). Nur ein Gewitter bleibt samt Menge stehen: Neue sieht der Nowcast nicht kommen.
 
@@ -15,15 +17,35 @@ Woher die Zahlen kommen, steht in CLAUDE.md, Abschnitt „Wetterseiten“.
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Optional
 
 from . import wettercodes
-from .modell import Messung, Stunde
+from .modell import Messung, Stunde, Tag
 
 ABKLINGEN = 0.85  # so viel von einem Unterschied zur Vorhersage ist eine Stunde später noch übrig
 
 _STUNDE = timedelta(hours=1)
+_GANZER_TAG = 23  # Stunden; so viele hat der kürzeste Tag (Beginn der Sommerzeit)
+
+
+def mit_temperatur(stunden: tuple[Stunde, ...], tage: tuple[Tag, ...], andere: tuple[Stunde, ...], jetzt: datetime
+                   ) -> Optional[tuple[tuple[Stunde, ...], tuple[Tag, ...]]]:
+    """
+    Stunden und Tage mit der Temperatur einer anderen Quelle. Fehlt ihr eine der kommenden Stunden, None: Mitten im
+    Verlauf die Quelle zu wechseln, gäbe einen Sprung. Tage, die sie nicht ganz abdeckt, bleiben, wie sie sind.
+    """
+    werte = {s.zeit.timestamp(): s.temperatur for s in andere}
+    if any(s.zeit > jetzt and s.zeit.timestamp() not in werte for s in stunden):
+        return None
+    neue = tuple(replace(s, temperatur=t, code=wettercodes.zur_temperatur(s.code, t))
+                 for s in stunden if (t := werte.get(s.zeit.timestamp())) is not None)
+    je_tag: dict[date, list[float]] = {}
+    for s in andere:
+        je_tag.setdefault(s.zeit.date(), []).append(s.temperatur)
+    return neue, tuple(
+        replace(t, max=max(w), min=min(w), code=wettercodes.zur_temperatur(t.code, min(w)))
+        if len(w := je_tag.get(t.datum, [])) >= _GANZER_TAG else t for t in tage)
 
 
 def _temperatur_um(stunden: tuple[Stunde, ...], zeit: datetime) -> Optional[float]:

@@ -6,7 +6,7 @@ Nachträglich gibt es alte Vorhersagen nirgends: Die GeoSphere liefert nur die l
 lassen sich jederzeit nachholen, sie stehen deshalb nicht hier; vergleich.py stellt beides gegenüber.
 
 Aufbau: {Name: {Zeit des Abrufs: {"ab": erste Stunde, "temperatur": […], "niederschlag": […], "code": […], "wind": […]}}}.
-Name ist eine Quelle oder „Angezeigt“; dort stehen auch die Quelle der Vorhersage und die Messung, von der die Seiten
+Name ist eine Quelle oder „Angezeigt“; dort stehen auch die Quellen von Vorhersage und Temperatur und die Messung, von der die Seiten
 ausgingen. Höchstens alle drei Stunden ein Eintrag, dann für alle zugleich, damit sich nachrechnen lässt, was andere Zahlen
 im Abgleich (abgleich.py) gebracht hätten. Stündliche Werte für die nächsten zwei Tage (Nowcast: drei Stunden), für den
 ganzen Monat etwa 1 MB.
@@ -74,7 +74,8 @@ def _eintrag(stand: Stand) -> Optional[dict]:
 def _ausgangslage(wetter: Wetter) -> dict:
     """Woraus die gezeigten Stunden entstanden sind."""
     a = wetter.aktuell
-    return {"vorhersage": wetter.quelle, "messung": [_schluessel(a.zeit), a.temperatur] if a.gemessen else None}
+    return {"vorhersage": wetter.quelle, "temperatur_von": wetter.temperatur_von or wetter.quelle,
+            "messung": [_schluessel(a.zeit), a.temperatur] if a.gemessen else None}
 
 
 def _noch_aufzuheben(eintraege: object, jetzt: datetime) -> dict:

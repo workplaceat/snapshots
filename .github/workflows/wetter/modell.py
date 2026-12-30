@@ -4,8 +4,8 @@ Datenobjekte der Wetterseiten und das Zusammenführen der Quellen.
 Alle Zeiten sind zeitzonenbewusst in Wiener Ortszeit (Europe/Vienna).
 
 - Aktuell: Messwerte der Station (GeoSphere), Wettersymbol aus der Vorhersage
-- Stunden: Vorhersagemodell der GeoSphere (etwa 2,5 Tage), bei einem Ausfall eine Ersatzquelle (auswahl.py);
-  die nächsten Stunden abgestimmt mit Messwert und Nowcast (abgleich.py)
+- Stunden: Vorhersagemodell der GeoSphere (etwa 2,5 Tage), bei einem Ausfall eine Ersatzquelle; die Temperatur vom
+  Deutschen Wetterdienst (auswahl.py). Die nächsten Stunden abgestimmt mit Messwert und Nowcast (abgleich.py)
 - Tage: aus diesen Stunden, solange sie den Tag abdecken, danach MET Norway
 
 Fehlt Wesentliches oder sind Werte unplausibel, wird DatenFehler ausgelöst: Dann
@@ -29,6 +29,7 @@ GEOSPHERE = "GeoSphere Austria"
 DWD = "Deutscher Wetterdienst"
 METNO = "MET Norway"
 QUELLEN = (GEOSPHERE, DWD, METNO)  # in der Reihenfolge, in der sie gelten (auswahl.py)
+TEMPERATUR = DWD  # von ihr kommt die Temperatur, gleich welche Quelle sonst gilt
 NOWCAST = "GeoSphere-Nowcast"  # nur drei Stunden, ohne Wettersymbol: allein keine Vorhersage für die Seiten
 ABGELEGT = QUELLEN + (NOWCAST,)  # was jeder Lauf holt und ablegt (ablage.py)
 STATION = "Messstation"
@@ -48,6 +49,9 @@ MAX_ALTER_MESSUNG = timedelta(hours=2)
 
 # Ein Nowcast, der vor längerer Zeit abgerufen wurde, zählt nicht mehr (er reicht nur drei Stunden)
 MAX_ALTER_NOWCAST = timedelta(hours=1)
+
+# So lange gilt die Temperatur aus der Ablage, wenn ihre Quelle ausfällt; danach die der übrigen Vorhersage
+MAX_ALTER_TEMPERATUR = timedelta(hours=24)
 
 # Ein Tag wird aus den Vorhersagestunden gebildet, wenn sie ihn bis mindestens zu
 # dieser Uhrzeit abdecken (der Abend fehlt beim letzten Vorhersagetag oft)
@@ -129,6 +133,8 @@ class Wetter:
     vorhersage_von: Optional[datetime] = None
     # Woher die Stunden kommen: die GeoSphere oder, wenn sie ausfällt, eine Ersatzquelle (siehe auswahl.py)
     quelle: str = GEOSPHERE
+    # Nur gesetzt, wenn die Temperatur von einer anderen Quelle kommt als die übrige Vorhersage
+    temperatur_von: Optional[str] = None
 
     @property
     def stand(self) -> datetime:

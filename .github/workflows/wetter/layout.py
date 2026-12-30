@@ -24,13 +24,12 @@ REGEN = F.regen
 # veröffentlichten Stand nur, wenn er dieses Merkmal enthält.
 MERKMAL = 'class="wetter"'
 
-QUELLE = "Datenquelle: GeoSphere Austria – data.hub.geosphere.at · MET Norway – api.met.no (CC BY 4.0)"
-
-# Ist die GeoSphere-Vorhersage ausgefallen, steht hier, woher die Vorhersage stattdessen kommt
-_ERSATZQUELLEN = {
+_ADRESSEN = {
+    modell.GEOSPHERE: "GeoSphere Austria – data.hub.geosphere.at",
     modell.DWD: "Deutscher Wetterdienst – opendata.dwd.de",
     modell.METNO: "MET Norway – api.met.no",
 }
+_LIZENZ = "(CC BY 4.0, Daten bearbeitet)"
 
 # Logo-Zeichen (das „r“ aus zwei Balken, wie auf der Küchendienst-Seite) als Inline-SVG
 _LOGO = (
@@ -79,14 +78,22 @@ def tropfen(groesse: int) -> str:
     return _TROPFEN.format(g=groesse)
 
 
+def _quellen(temperatur: str = "") -> str:
+    return f"Datenquelle: {_ADRESSEN[modell.GEOSPHERE]} · {temperatur}{_ADRESSEN[modell.METNO]} {_LIZENZ}"
+
+
+QUELLE = _quellen()
+
+
 def fusszeile(w: modell.Wetter) -> str:
     """Quellenangabe (Pflicht nach CC BY 4.0); bei einem Ausfall der GeoSphere auch, welche Vorhersage gezeigt wird."""
     von = w.vorhersage_von  # nur aus der Ablage
     vom = "" if von is None else f" vom {fmt.datum_kurz(von.date())}, {fmt.uhrzeit(von)} Uhr"
-    if w.quelle in _ERSATZQUELLEN:
-        return (f"Ersatzvorhersage{vom}: {_ERSATZQUELLEN[w.quelle]} · "
-                "Messwerte: GeoSphere Austria – data.hub.geosphere.at (CC BY 4.0, Daten bearbeitet)")
-    return f"Vorhersage{vom} · {QUELLE}" if vom else QUELLE
+    temperatur = f"Temperatur: {_ADRESSEN[w.temperatur_von]} · " if w.temperatur_von else ""
+    if w.quelle != modell.GEOSPHERE:
+        return (f"Ersatzvorhersage{vom}: {_ADRESSEN[w.quelle]} · {temperatur}"
+                f"Messwerte: {_ADRESSEN[modell.GEOSPHERE]} {_LIZENZ}")
+    return (f"Vorhersage{vom} · " if vom else "") + _quellen(temperatur)
 
 
 def seite(titel: str, stand: Optional[datetime], inhalt: str, css: str = "", fuss: str = QUELLE) -> str:

@@ -27,6 +27,7 @@ import tempfile
 import threading
 import unittest
 import zipfile
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest import mock
@@ -122,6 +123,16 @@ class WettercodeTest(unittest.TestCase):
                 (5, 0.1, 0.4, 14), (5, 1.0, -5.0, 15), (5, 4.0, -5.0, 16)):
             with self.subTest(code=code, menge=menge, temperatur=temperatur):
                 self.assertEqual(wettercodes.zur_menge(code, menge, temperatur), erwartet)
+
+    def test_fuer_schnee_zu_warm(self):
+        for code in wettercodes.CODES:
+            with self.subTest(code=code):
+                self.assertEqual(wettercodes.zur_temperatur(code, 2.9), code)
+                warm = wettercodes.zur_temperatur(code, 3.0)
+                self.assertNotIn("chnee", wettercodes.text(warm))
+                self.assertEqual(wettercodes.staerke(warm), wettercodes.staerke(code))
+                self.assertEqual(warm in wettercodes.SCHAUER, code in wettercodes.SCHAUER)
+                self.assertEqual(warm in wettercodes.GEWITTER, code in wettercodes.GEWITTER)
 
     def test_met_symbole(self):
         self.assertEqual(metno.symbolcode("clearsky_day"), 1)
@@ -410,7 +421,8 @@ class AblageTest(unittest.TestCase):
     def test_jeder_gute_lauf_legt_die_vorhersage_ab(self):
         code, out, err = ausfuehren("--daten", str(DATEN), "--jetzt", JETZT.isoformat(), "--ziel", str(self.ziel))
         self.assertEqual(code, 0, err)
-        self.assertNotIn("::warning::", out)
+        self.assertEqual(out.count("::warning::"), 1)  # von diesem Tag fehlen in den Beispieldaten nur die des DWD
+        self.assertIn("Temperatur von GeoSphere Austria", out)
         neu = self.neue_ablage()
         self.assertEqual(neu.staende[modell.GEOSPHERE].abgerufen, JETZT)
         self.assertEqual(len(neu.staende[modell.GEOSPHERE].stunden), 54)
@@ -643,6 +655,67 @@ class ErsatzTest(unittest.TestCase):
         self.assertEqual(set(neu.staende), set(modell.ABGELEGT))
         self.assertEqual([len(self.neues_archiv()[n]) for n in modell.ARCHIVIERT], [1] * 5)
 
+    def mit_geosphere(self) -> None:
+        d = self.geosphere_ab(datetime(2026, 12, 29, 21, 0, tzinfo=WIEN))
+        (self.daten / "vorhersage.json").write_text(json.dumps(d), encoding="utf-8")
+
+    def angezeigt(self) -> dict:
+        return self.neues_archiv()[modell.ANGEZEIGT]["2026-12-29T21:25+01:00"]
+
+    def test_die_temperatur_kommt_vom_deutschen_wetterdienst(self):
+        self.mit_geosphere()
+        (self.daten / "nowcast.json").unlink()
+        self.assertNotIn("::warning::", self.erzeugen())
+        quellen = {n: e["2026-12-29T21:25+01:00"] for n, e in self.neues_archiv().items() if e}
+        dwd_, geo, gezeigt = quellen[modell.DWD], quellen[modell.GEOSPHERE], quellen[modell.ANGEZEIGT]
+        # Nach einem Tag ist der Abgleich mit dem Messwert abgeklungen
+        self.assertEqual(gezeigt["temperatur"][30:], dwd_["temperatur"][30:48])
+        self.assertNotEqual(gezeigt["temperatur"][30:], geo["temperatur"][30:48])
+        self.assertEqual(gezeigt["niederschlag"], geo["niederschlag"])
+        self.assertEqual(gezeigt["code"], geo["code"])
+        self.assertEqual((gezeigt["vorhersage"], gezeigt["temperatur_von"]), (modell.GEOSPHERE, modell.DWD))
+        for name in SEITEN:
+            self.assertIn("Datenquelle: GeoSphere Austria – data.hub.geosphere.at · Temperatur: Deutscher Wetterdienst – "
+                          "opendata.dwd.de · MET Norway", self.seite(name))
+
+    def test_auch_die_spaeteren_tage(self):
+        self.mit_geosphere()
+        met = json.loads((self.daten / "metno.json").read_text(encoding="utf-8"))
+        jeder_tag = {t.datum: t for t in metno.einlesen(met)}
+        self.erzeugen()
+        je_tag: dict[date, list[float]] = {}
+        for s in self.neue_ablage().staende[modell.DWD].stunden:
+            je_tag.setdefault(s.zeit.date(), []).append(s.temperatur)
+        samstag = date(2027, 1, 2)
+        self.assertNotEqual(fmt.grad(jeder_tag[samstag].max), fmt.grad(max(je_tag[samstag])))  # sonst prüfte das nichts
+        karte = self.seite("woche").split('Sa <span class="tag-datum">2.1.')[1].split('class="tag"')[0]
+        self.assertIn(fmt.grad(max(je_tag[samstag])), karte)
+        self.assertIn(fmt.grad(min(je_tag[samstag])), karte)
+
+    def test_temperatur_aus_der_ablage_einen_tag_lang(self):
+        self.mit_geosphere()
+        self.erzeugen()
+        a = json.loads((self.ziel / "vorhersage.json").read_text(encoding="utf-8"))
+        (self.daten / "dwd.kml").unlink()
+        warnung = ("::warning::Wetter: Deutscher Wetterdienst nicht verfügbar (AbrufFehler) – "
+                   "Temperatur von GeoSphere Austria.")
+        for abgerufen, von in (("2026-12-28T21:25+01:00", modell.DWD), ("2026-12-28T21:24+01:00", modell.GEOSPHERE)):
+            with self.subTest(abgerufen=abgerufen):
+                a["quellen"][modell.DWD]["abgerufen"] = abgerufen
+                (self.daten / "ablage.json").write_text(json.dumps(a), encoding="utf-8")
+                self.assertEqual(warnung in self.erzeugen(), von == modell.GEOSPHERE)
+                self.assertEqual(self.angezeigt()["temperatur_von"], von)
+                self.assertEqual("Temperatur: Deutscher" in self.seite("jetzt"), von == modell.DWD)
+
+    def test_temperatur_mit_luecke_gilt_nicht(self):
+        self.mit_geosphere()
+        self.erzeugen()
+        a = json.loads((self.ziel / "vorhersage.json").read_text(encoding="utf-8"))
+        del a["quellen"][modell.DWD]["stunden"][20]
+        (self.daten / "ablage.json").write_text(json.dumps(a), encoding="utf-8")
+        (self.daten / "dwd.kml").unlink()
+        self.assertIn("– Temperatur von GeoSphere Austria.", self.erzeugen())
+
     def test_dann_der_deutsche_wetterdienst(self):
         beginn = self.ablegen()
         meldungen = self.erzeugen()
@@ -871,6 +944,30 @@ class AbgleichTest(unittest.TestCase):
                 s = abgleich.abstimmen(self.stunden(5, 5, **vorhersage), self.stunden(5, code=None, menge=menge), None)
                 self.assertEqual((s[0].niederschlag, s[0].code), erwartet)
                 self.assertEqual((s[1].niederschlag, s[1].code), (vorhersage["menge"], vorhersage["code"]))
+
+    def test_temperatur_einer_anderen_quelle(self):
+        s, andere = self.stunden(1, 1, 1, code=15, menge=1.0), self.stunden(9, 2.9, 3, 4, code=1)
+        tag = modell.Tag(self.UM_ACHT.date(), 15, 1.0, -1.0, 2.0, modell.METNO)
+        neu, tage = abgleich.mit_temperatur(s, (tag,), andere, self.UM_ACHT)
+        # Schnee nur, wo es dafür kalt genug ist; Menge und Zeit bleiben
+        self.assertEqual([(x.temperatur, x.code, x.niederschlag) for x in neu], [(9, 9, 1.0), (2.9, 15, 1.0), (3, 9, 1.0)])
+        self.assertEqual(tage, (tag,))  # von diesem Tag kennt die andere Quelle nur vier Stunden
+        # Fehlt eine kommende Stunde, gilt sie gar nicht; eine vergangene fällt weg
+        self.assertIsNone(abgleich.mit_temperatur(s, (), andere[:2], self.UM_ACHT))
+        neu, _ = abgleich.mit_temperatur(s, (), andere[1:], self.UM_ACHT)
+        self.assertEqual([x.temperatur for x in neu], [2.9, 3])
+
+    def test_tage_einer_anderen_quelle(self):
+        # Auch der kürzeste Tag (Beginn der Sommerzeit, 23 Stunden) zählt als ganzer. Schnee bleibt, wenn es kalt genug wird
+        for datum, stunden, ab, code in ((date(2027, 3, 28), 23, 4.0, 8), (date(2027, 3, 27), 24, 2.0, 14)):
+            beginn = datetime.combine(datum, datetime.min.time(), WIEN).timestamp()
+            andere = tuple(modell.Stunde(datetime.fromtimestamp(beginn + 3600 * i, WIEN), ab + i, 1, True, 0.0)
+                           for i in range(stunden))
+            tag = modell.Tag(datum, 14, 1.0, -1.0, 2.0, modell.METNO)
+            _, (neu,) = abgleich.mit_temperatur((), (tag,), andere, self.UM_ACHT)
+            self.assertEqual(neu, replace(tag, max=ab + stunden - 1, min=ab, code=code))
+            _, (neu,) = abgleich.mit_temperatur((), (tag,), andere[2:], self.UM_ACHT)
+            self.assertEqual(neu, tag)
 
     def test_ein_gewitter_bleibt(self):
         # Der Nowcast verschiebt, was schon da ist; neue Gewitter sieht er nicht kommen

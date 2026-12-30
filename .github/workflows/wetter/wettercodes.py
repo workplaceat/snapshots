@@ -119,6 +119,20 @@ def zur_menge(code: int, menge: float, temperatur: float) -> int:
     return arten[(menge >= NORMAL_AB) + (menge >= STARK_AB)]
 
 
+# Ab dieser Temperatur (°C) fällt kein Schnee mehr, der am Boden ankommt
+KEIN_SCHNEE_AB = 3.0
+_ALS_REGEN = {
+    11: 8, 12: 9, 13: 10, 14: 8, 15: 9, 16: 10,            # Schneeregen, Schnee
+    20: 17, 21: 18, 22: 19, 23: 17, 24: 18, 25: 19,        # Schauer davon
+    29: 27, 30: 28, 31: 27, 32: 28,                        # Gewitter damit
+}
+
+
+def zur_temperatur(code: int, temperatur: float) -> int:
+    """Der Code, der zur Temperatur einer anderen Quelle passt: Ist es für Schnee zu warm, gleich starker Regen."""
+    return _ALS_REGEN.get(code, code) if temperatur >= KEIN_SCHNEE_AB else code
+
+
 def lage(code: int) -> Wetterlage:
     return CODES.get(code, UNBEKANNT)
 
