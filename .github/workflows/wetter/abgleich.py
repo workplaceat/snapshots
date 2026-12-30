@@ -10,8 +10,9 @@ Kommt die Temperatur von einer anderen Quelle als die übrige Vorhersage (auswah
 Erst wenn sie feststeht, entscheidet abstimmen(), ob es für Schnee zu warm ist (wettercodes.zur_temperatur()). An den
 späteren Tagen zählt dafür die Temperatur zu der Zeit, für die MET Norway den Schnee nennt (_tag_mit_temperatur()).
 
-Niederschlag und Bewölkung: GeoSphere und MET Norway zusammen (mit_zweiter_meinung()). Regen steht nur da, wenn beide ihn
-sehen (oder die GeoSphere deutlich), die Sonne ebenso; sonst gelten Wolken. Allein sagt jede der beiden zu oft Regen voraus.
+Niederschlag und Bewölkung: GeoSphere, Deutscher Wetterdienst und MET Norway stimmen ab (nach_mehrheit()). Regen steht nur
+da, wenn zwei von ihnen ihn sehen (oder die GeoSphere deutlich), gezeigt wird das Mittel aller Mengen. Bei den Wolken zählt
+die mittlere Meinung. Allein sagt jede der drei zu oft Regen voraus.
 
 Danach zählt beim Niederschlag die Menge vom Nowcast, soweit er reicht. Er hat kein Wettersymbol; widerspricht ihm das der
 Vorhersage, wird es angepasst (wettercodes.zur_menge()). Nur ein Gewitter bleibt samt Menge stehen: Neue sieht der Nowcast
@@ -24,12 +25,13 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import date, datetime, timedelta
-from typing import Optional
+from typing import Iterable, Optional
 
 from . import modell, wettercodes
 from .modell import Block, Messung, Stunde, Tag
 
 ABKLINGEN = 0.85  # so viel von einem Unterschied zur Vorhersage ist eine Stunde später noch übrig
+EINIG_AB = 0.15  # mm in der Stunde: So viel muss es im Mittel aller Quellen sein, damit Regen dasteht
 
 _STUNDE = timedelta(hours=1)
 _GANZER_TAG = 23  # Stunden; so viele hat der kürzeste Tag (Beginn der Sommerzeit)
@@ -71,21 +73,26 @@ def _ist_nass(s: Stunde) -> bool:
     return wettercodes.staerke(s.code) > 0 if s.niederschlag is None else wettercodes.ist_nass(s.niederschlag)
 
 
-def _einig(s: Stunde, andere: Stunde) -> Stunde:
-    """Ein Gewitter der GeoSphere bleibt: Das Modell hinter MET Norway ist dafür zu grob."""
-    if s.niederschlag is None or s.code in wettercodes.GEWITTER:
+def _abstimmung(s: Stunde, andere: list[Stunde]) -> Stunde:
+    """Ein Gewitter der GeoSphere bleibt: Die anderen Modelle sind dafür zu grob."""
+    if not andere or s.niederschlag is None or s.code in wettercodes.GEWITTER:
         return s
-    if s.niederschlag >= wettercodes.NORMAL_AB or (_ist_nass(s) and _ist_nass(andere)):
-        menge = s.niederschlag if andere.niederschlag is None else (s.niederschlag + andere.niederschlag) / 2
-        return replace(s, niederschlag=menge, code=wettercodes.zur_menge(s.code, menge, s.temperatur))
-    trocken = wettercodes.zur_menge(s.code, 0.0, s.temperatur)
-    return replace(s, niederschlag=0.0, code=wettercodes.trueber(trocken, andere.code))  # type: ignore[arg-type]
+    stimmen = [s, *andere]
+    mengen = [x.niederschlag for x in stimmen if x.niederschlag is not None]
+    menge = sum(mengen) / len(mengen)
+    nasse = [x for x in stimmen if _ist_nass(x)]
+    if s.niederschlag >= wettercodes.NORMAL_AB or (len(nasse) >= 2 and menge >= EINIG_AB):
+        return replace(s, niederschlag=menge, code=wettercodes.zur_menge(nasse[0].code, menge, s.temperatur))
+    return replace(s, niederschlag=0.0, code=wettercodes.mittlere_bewoelkung([x.code for x in stimmen]))
 
 
-def mit_zweiter_meinung(stunden: tuple[Stunde, ...], andere: tuple[Stunde, ...]) -> tuple[Stunde, ...]:
-    """Niederschlag und Symbol aus zwei Vorhersagen. Stunden, die der anderen fehlen, bleiben, wie sie sind."""
-    nach_zeit = {s.zeit.timestamp(): s for s in andere}
-    return tuple(_einig(s, a) if (a := nach_zeit.get(s.zeit.timestamp())) else s for s in stunden)
+def nach_mehrheit(stunden: tuple[Stunde, ...], andere: Iterable[tuple[Stunde, ...]]) -> tuple[Stunde, ...]:
+    """
+    Niederschlag und Symbol aus mehreren Vorhersagen, die Temperatur bleibt. Je Stunde stimmen die ab, die sie kennen; sind
+    es nur zwei, müssen beide Regen sehen, und es gelten die dichteren Wolken.
+    """
+    nach_zeit = [{s.zeit.timestamp(): s for s in a} for a in andere]
+    return tuple(_abstimmung(s, [a[z] for a in nach_zeit if (z := s.zeit.timestamp()) in a]) for s in stunden)
 
 
 def _temperatur_um(stunden: tuple[Stunde, ...], zeit: datetime) -> Optional[float]:

@@ -96,7 +96,7 @@ STARK_AB = 4.0
 SCHNEE_BIS = 0.5
 REGEN_AB = 1.5
 
-_STARK_BEWOELKT = 4
+_STARK_BEWOELKT, _BEDECKT = 4, 5  # danach kommen Nebel und Hochnebel
 _REGEN = (8, 9, 10)
 _SCHNEEREGEN = (11, 12, 13)
 _SCHNEE = (14, 15, 16)
@@ -119,12 +119,14 @@ def zur_menge(code: int, menge: float, temperatur: float) -> int:
     return arten[(menge >= NORMAL_AB) + (menge >= STARK_AB)]
 
 
-def trueber(code: int, anderer: int) -> int:
+def mittlere_bewoelkung(codes: list[int]) -> int:
     """
-    Das trübere von zwei Symbolen, code ohne Niederschlag. Mehr als „Stark bewölkt“ macht das andere daraus nicht: Regen
-    oder Nebel, den nur eine Quelle sieht, wird nicht übernommen.
+    Die mittlere von mehreren Meinungen, bei zweien die trübere. Wer Niederschlag sieht, zählt als „Stark bewölkt“; Nebel
+    gilt nur, wenn ihn mindestens zwei sehen.
     """
-    return max(code, min(anderer, _STARK_BEWOELKT))
+    wolken = sorted(_STARK_BEWOELKT if staerke(c) else c for c in codes)
+    mitte = wolken[len(wolken) // 2]
+    return mitte if mitte <= _BEDECKT or wolken[-2] > _BEDECKT else _STARK_BEWOELKT
 
 
 # Ab dieser Temperatur (°C) fällt kein Schnee mehr, der am Boden ankommt

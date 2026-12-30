@@ -5,7 +5,7 @@ Liefert die Tage, die das GeoSphere-Modell nicht mehr abdeckt (bis etwa 9 Tage).
 Verwendet werden die 6-Stunden-Blöcke ab 00/06/12/18 UTC mit Symbol, Höchst-/Tiefstwert
 und Niederschlag (einlesen()).
 
-Dazu stündliche Werte für die ersten rund 2,5 Tage (stunden_einlesen()): die zweite Meinung zu Regen und Bewölkung und
+Dazu stündliche Werte für die ersten rund 2,5 Tage (stunden_einlesen()): eine der drei Stimmen bei Regen und Bewölkung und
 die zweite Reserve, wenn weder die GeoSphere noch der Deutsche Wetterdienst antwortet (siehe auswahl.py). Außerhalb
 Nordeuropas stammen sie vom globalen Modell des ECMWF (rund 9 km), Böen gibt es dort nicht.
 

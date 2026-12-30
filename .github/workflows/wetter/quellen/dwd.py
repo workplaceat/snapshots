@@ -1,6 +1,6 @@
 """
-Deutscher Wetterdienst, Open Data (https://opendata.dwd.de), Lizenz CC BY 4.0: erste Reserve, wenn die
-GeoSphere-Vorhersage ausfällt (siehe auswahl.py).
+Deutscher Wetterdienst, Open Data (https://opendata.dwd.de), Lizenz CC BY 4.0: die Temperatur, eine der drei Stimmen bei
+Regen und Bewölkung und die erste Reserve, wenn die GeoSphere-Vorhersage ausfällt (siehe auswahl.py).
 
 Verwendet wird MOSMIX_L, die Stationsvorhersage des DWD: stündlich, zehn Tage voraus, alle sechs Stunden neu. Sie
 verbindet die Modelle ICON (DWD) und IFS (ECMWF) und ist an den Messwerten der Station geeicht. Unsere
