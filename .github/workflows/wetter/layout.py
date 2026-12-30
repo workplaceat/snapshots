@@ -78,22 +78,18 @@ def tropfen(groesse: int) -> str:
     return _TROPFEN.format(g=groesse)
 
 
-def _quellen(temperatur: str = "") -> str:
-    return f"Datenquelle: {_ADRESSEN[modell.GEOSPHERE]} · {temperatur}{_ADRESSEN[modell.METNO]} {_LIZENZ}"
+def _quellen(namen: tuple[str, ...]) -> str:
+    return f"Datenquelle: {' · '.join(_ADRESSEN[name] for name in namen)} {_LIZENZ}"
 
 
-QUELLE = _quellen()
+QUELLE = _quellen(modell.QUELLEN)
 
 
 def fusszeile(w: modell.Wetter) -> str:
-    """Quellenangabe (Pflicht nach CC BY 4.0); bei einem Ausfall der GeoSphere auch, welche Vorhersage gezeigt wird."""
-    von = w.vorhersage_von  # nur aus der Ablage
-    vom = "" if von is None else f" vom {fmt.datum_kurz(von.date())}, {fmt.uhrzeit(von)} Uhr"
-    temperatur = f"{_ADRESSEN[w.temperatur_von]} · " if w.temperatur_von else ""
-    if w.quelle != modell.GEOSPHERE:
-        return (f"Ersatzvorhersage{vom}: {_ADRESSEN[w.quelle]} · {temperatur}"
-                f"Messwerte: {_ADRESSEN[modell.GEOSPHERE]} {_LIZENZ}")
-    return (f"Vorhersage{vom} · " if vom else "") + _quellen(temperatur)
+    """Quellenangabe (Pflicht nach CC BY 4.0). Antwortet gar keine Quelle, auch, von wann die Vorhersage ist."""
+    von = w.vorhersage_von
+    vom = "" if von is None else f"Vorhersage vom {fmt.datum_kurz(von.date())}, {fmt.uhrzeit(von)} Uhr · "
+    return vom + _quellen(w.quellen)
 
 
 def seite(titel: str, stand: Optional[datetime], inhalt: str, css: str = "", fuss: str = QUELLE) -> str:

@@ -12,18 +12,19 @@ Ausgabe:
 Datenquellen (frei, CC BY 4.0, auch kommerziell nutzbar):
   GeoSphere Austria – Messstation Wien Innere Stadt (aktuell) und Modell mit 1 km
   Auflösung (Stunden, die nächsten etwa 2,5 Tage)
-  Deutscher Wetterdienst – die Temperatur
+  Deutscher Wetterdienst – die Temperatur, dazu die gemeldete Bewölkung in Wien
   MET Norway – die weiteren Tage der 7-Tage-Vorschau
   Über Regen und Bewölkung der nächsten Tage stimmen alle drei ab.
 Fallen Messstation oder MET Norway aus, entstehen die Seiten trotzdem (mit Warnung).
 Ohne GeoSphere-Vorhersage springt der Deutsche Wetterdienst ein, dann MET Norway, zuletzt die abgelegte Vorhersage
-(BASE_URL/wetter/vorhersage.json; Reihenfolge in wetter/auswahl.py). Ist nichts davon zu gebrauchen, scheitert der
-Lauf (veröffentlichter Stand bleibt).
+(BASE_URL/wetter/vorhersage.json; Reihenfolge in wetter/auswahl.py). Bis zu einem Tag lang zählt auch der letzte Stand der
+GeoSphere noch mit. Ist nichts davon zu gebrauchen, scheitert der Lauf (veröffentlichter Stand bleibt).
 
 Aufrufe:
   erstelle_wetter.py                  Daten laden, alle Seiten schreiben
-  erstelle_wetter.py --daten VERZ     Rohdaten aus messung.json, vorhersage.json, dwd.kml, metno.json, nowcast.json,
-                                      ablage.json, archiv.json statt aus dem Netz (Tests, Vorschau); --jetzt ZEIT dazu
+  erstelle_wetter.py --daten VERZ     Rohdaten aus messung.json, himmel.csv, vorhersage.json, dwd.kml, metno.json,
+                                      nowcast.json, ablage.json, archiv.json statt aus dem Netz (Tests, Vorschau);
+                                      --jetzt ZEIT dazu
   erstelle_wetter.py --platzhalter    nur fehlende Seiten durch einen Platzhalter ersetzen
                                       (erster Lauf ohne Daten, siehe snapshots.yml)
   erstelle_wetter.py --liste          Namen der Seiten ausgeben (eine pro Zeile, für snapshots.yml)

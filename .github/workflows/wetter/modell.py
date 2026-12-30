@@ -3,10 +3,10 @@ Datenobjekte der Wetterseiten und das Zusammenführen der Quellen.
 
 Alle Zeiten sind zeitzonenbewusst in Wiener Ortszeit (Europe/Vienna).
 
-- Aktuell: Messwerte der Station (GeoSphere), Wettersymbol aus der Vorhersage
+- Aktuell: Messwerte der Station (GeoSphere), auch das Wettersymbol nach dem, was gerade zu sehen ist (himmel.py)
 - Stunden: Vorhersagemodell der GeoSphere (etwa 2,5 Tage), bei einem Ausfall eine Ersatzquelle; die Temperatur vom
   Deutschen Wetterdienst, Regen und Bewölkung nach der Mehrheit der drei Wetterdienste (auswahl.py). Die nächsten Stunden
-  abgestimmt mit Messwert und Nowcast (abgleich.py)
+  abgestimmt mit Messwert und Nowcast (abgleich.py) und mit der beobachteten Bewölkung (himmel.py)
 - Tage: aus diesen Stunden, solange sie den Tag abdecken, danach MET Norway
 
 Fehlt Wesentliches oder sind Werte unplausibel, wird DatenFehler ausgelöst: Dann
@@ -31,10 +31,10 @@ DWD = "Deutscher Wetterdienst"
 METNO = "MET Norway"
 QUELLEN = (GEOSPHERE, DWD, METNO)  # in der Reihenfolge, in der sie gelten (auswahl.py)
 TEMPERATUR = DWD  # von ihr kommt die Temperatur, gleich welche Quelle sonst gilt
-STIMMEN = (DWD, METNO)  # stimmen mit der GeoSphere über Regen und Bewölkung ab (abgleich.py)
 NOWCAST = "GeoSphere-Nowcast"  # nur drei Stunden, ohne Wettersymbol: allein keine Vorhersage für die Seiten
 ABGELEGT = QUELLEN + (NOWCAST,)  # was jeder Lauf holt und ablegt (ablage.py)
 STATION = "Messstation"
+BEOBACHTER = "Wolkenbeobachtung"
 ANGEZEIGT = "Angezeigt"  # was die Seiten daraus machen (abgleich.py)
 ARCHIVIERT = ABGELEGT + (ANGEZEIGT,)  # was archiv.py für den Vergleich aufhebt
 
@@ -48,9 +48,12 @@ MIN_TAGE = 3
 
 # Messwerte, die älter sind, gelten als ausgefallen (dann Werte aus der Vorhersage)
 MAX_ALTER_MESSUNG = timedelta(hours=2)
+# So alt darf die gemeldete Bewölkung sein; je älter, desto weniger zählt sie (himmel.py)
+MAX_ALTER_BEOBACHTUNG = timedelta(hours=6)
 
 # So lange nach dem Abruf ergänzt eine Quelle noch die Vorhersage einer anderen (der Nowcast reicht nur drei Stunden)
 MAX_ALTER_ERGAENZUNG = {
+    GEOSPHERE: timedelta(hours=24),
     DWD: timedelta(hours=24),
     METNO: timedelta(hours=24),
     NOWCAST: timedelta(hours=1),
@@ -75,6 +78,17 @@ class Messung:
     feuchte: Optional[float]
     wind: Optional[float]     # km/h
     boeen: Optional[float]    # km/h
+    # In den zehn Minuten bis `zeit`; None, wenn die Station es nicht nennt
+    niederschlag: Optional[float] = None  # mm
+    regenzeit: Optional[float] = None     # Minuten, in denen der Regenmelder anschlug
+    sonne: Optional[float] = None         # Anteil mit Sonnenschein (0 bis 1)
+
+
+@dataclass(frozen=True)
+class Himmel:
+    """Wie bewölkt es zu einer Zeit war: gesehen, nicht vorhergesagt."""
+    zeit: datetime
+    code: int  # Stufe der Bewölkung (wettercodes.SONNIG bis BEDECKT)
 
 
 @dataclass(frozen=True)
@@ -156,6 +170,8 @@ class Wetter:
     quelle: str = GEOSPHERE
     # Nur gesetzt, wenn die Temperatur von einer anderen Quelle kommt als die übrige Vorhersage
     temperatur_von: Optional[str] = None
+    # Alle Wetterdienste, von denen etwas auf den Seiten steht (Quellenangabe)
+    quellen: tuple[str, ...] = QUELLEN
 
     @property
     def stand(self) -> datetime:
@@ -245,22 +261,25 @@ def code_aus_bloecken(bloecke: Iterable[Block]) -> Optional[int]:
     return tagescode((b.code, 7 <= b.mitte.hour <= 17) for b in bloecke)
 
 
-def _naechste_stunde(stunden: tuple[Stunde, ...], zeit: datetime) -> Optional[Stunde]:
+def naechste_stunde(stunden: tuple[Stunde, ...], zeit: datetime) -> Optional[Stunde]:
+    """Die Stunde, die `zeit` am nächsten liegt, davor oder danach."""
     if not stunden:
         return None
     return min(stunden, key=lambda s: abs((s.zeit - zeit).total_seconds()))
 
 
-def _aktuell(messung: Optional[Messung], stunden: tuple[Stunde, ...], jetzt: datetime) -> Aktuell:
+def _aktuell(messung: Optional[Messung], stunden: tuple[Stunde, ...], jetzt: datetime, symbol: Optional[int]
+             ) -> Aktuell:
     if messung is not None and jetzt - messung.zeit <= MAX_ALTER_MESSUNG:
-        bezug = _naechste_stunde(stunden, messung.zeit)
+        bezug = naechste_stunde(stunden, messung.zeit)
         if bezug is None:
             raise DatenFehler("Keine Vorhersagestunden")
+        code = bezug.code if symbol is None else symbol
         return Aktuell(
             zeit=messung.zeit,
             temperatur=messung.temperatur,
             gefuehlt=gefuehlte_temperatur(messung.temperatur, messung.wind),
-            code=wettercodes.zur_temperatur(bezug.code, messung.temperatur),  # type: ignore[arg-type]
+            code=wettercodes.zur_temperatur(code, messung.temperatur),  # type: ignore[arg-type]
             ist_tag=sonne.ist_tag(messung.zeit),
             wind=messung.wind,
             boeen=messung.boeen,
@@ -268,7 +287,7 @@ def _aktuell(messung: Optional[Messung], stunden: tuple[Stunde, ...], jetzt: dat
             gemessen=True,
         )
     # Station ausgefallen: Werte der Vorhersage für die laufende Stunde
-    bezug = _naechste_stunde(stunden, jetzt)
+    bezug = naechste_stunde(stunden, jetzt)
     if bezug is None or abs(bezug.zeit - jetzt) > timedelta(hours=1):
         raise DatenFehler("Weder Messwerte noch passende Vorhersage für jetzt")
     zeit = jetzt.replace(second=0, microsecond=0)
@@ -327,16 +346,18 @@ def zusammenfuehren(
     jetzt: Optional[datetime] = None,
     vorhersage_von: Optional[datetime] = None,
     quelle: str = GEOSPHERE,
+    symbol: Optional[int] = None,
 ) -> Wetter:
     """
     Baut das Wetter-Objekt aus Messung (darf fehlen), Vorhersagestunden und den Tagen
     von MET Norway (dürfen fehlen; dann nur die von den Stunden abgedeckten Tage).
     quelle: woher die Stunden kommen.
     vorhersage_von: Zeit des Abrufs, wenn die Stunden aus der Ablage kommen.
+    symbol: Code zur Messung (himmel.symbol()); ohne gilt der vorhergesagte.
     """
     jetzt = (jetzt or datetime.now(WIEN)).astimezone(WIEN)
     stunden = tuple(sorted(stunden, key=lambda s: s.zeit))
-    aktuell = _aktuell(messung, stunden, jetzt)
+    aktuell = _aktuell(messung, stunden, jetzt, symbol)
     tage = _tage_aus_stunden(stunden, aktuell, quelle)
     belegt = {t.datum for t in tage}
     letzter = max(belegt) if belegt else aktuell.zeit.date() - timedelta(days=1)

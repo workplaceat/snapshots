@@ -10,6 +10,9 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
+# Die fünf Stufen der Bewölkung; danach kommen Nebel und Hochnebel
+SONNIG, HEITER, TEILWEISE_BEWOELKT, STARK_BEWOELKT, BEDECKT = range(1, 6)
+
 
 class Wetterlage(NamedTuple):
     text_tag: str
@@ -87,36 +90,42 @@ def staerke(code: int) -> int:
     return _STAERKE.get(code, 0)
 
 
-# Ab dieser Menge je Stunde (mm) zeigt auch die GeoSphere ein Niederschlagssymbol, darunter Wolken
+# Ab diesen Mengen je Stunde (mm) zeigt auch die GeoSphere Niederschlag statt Wolken, normalen und starken
 NASS_AB = 0.1
-# Ab diesen Mengen ist er normal und stark
 NORMAL_AB = 1.0
-STARK_AB = 4.0
+STARK_AB = 5.0
 # Temperatur (°C), unter der es eher schneit und ab der es eher regnet; dazwischen Schneeregen
 SCHNEE_BIS = 0.5
 REGEN_AB = 1.5
 
-_STARK_BEWOELKT, _BEDECKT = 4, 5  # danach kommen Nebel und Hochnebel
+# Je Art leicht, normal, stark
 _REGEN = (8, 9, 10)
 _SCHNEEREGEN = (11, 12, 13)
 _SCHNEE = (14, 15, 16)
+_ARTEN = (_REGEN, _SCHNEEREGEN, _SCHNEE, (17, 18, 19), (20, 21, 22), (23, 24, 25))  # zuletzt die Schauer
 
 
 def ist_nass(menge: float) -> bool:
     return menge >= NASS_AB
 
 
+def ohne_niederschlag(code: int) -> int:
+    return STARK_BEWOELKT if staerke(code) else code
+
+
 def zur_menge(code: int, menge: float, temperatur: float) -> int:
     """
-    Der Code, der zur Menge einer anderen Quelle passt. Sind sich beide einig, ob es nass ist, bleibt er; sonst Wolken
-    oder leichter bis starker Niederschlag, je nach Temperatur als Regen, Schneeregen oder Schnee.
+    Der Code, der zur Menge einer anderen Quelle passt: Wolken, wenn es trocken bleibt, sonst leichter bis starker
+    Niederschlag. Dessen Art bleibt; war keiner vorhergesagt, entscheidet die Temperatur über Regen, Schneeregen oder
+    Schnee. Ein Gewitter bleibt, wie es ist.
     """
-    if ist_nass(menge) == (staerke(code) > 0):
-        return code
     if not ist_nass(menge):
-        return _STARK_BEWOELKT
-    arten = _SCHNEE if temperatur < SCHNEE_BIS else _SCHNEEREGEN if temperatur < REGEN_AB else _REGEN
-    return arten[(menge >= NORMAL_AB) + (menge >= STARK_AB)]
+        return ohne_niederschlag(code)
+    if code in GEWITTER:
+        return code
+    nach_temperatur = _SCHNEE if temperatur < SCHNEE_BIS else _SCHNEEREGEN if temperatur < REGEN_AB else _REGEN
+    art = next((a for a in _ARTEN if code in a), nach_temperatur)
+    return art[(menge >= NORMAL_AB) + (menge >= STARK_AB)]
 
 
 def mittlere_bewoelkung(codes: list[int]) -> int:
@@ -124,9 +133,9 @@ def mittlere_bewoelkung(codes: list[int]) -> int:
     Die mittlere von mehreren Meinungen, bei zweien die trübere. Wer Niederschlag sieht, zählt als „Stark bewölkt“; Nebel
     gilt nur, wenn ihn mindestens zwei sehen.
     """
-    wolken = sorted(_STARK_BEWOELKT if staerke(c) else c for c in codes)
+    wolken = sorted(ohne_niederschlag(c) for c in codes)
     mitte = wolken[len(wolken) // 2]
-    return mitte if mitte <= _BEDECKT or wolken[-2] > _BEDECKT else _STARK_BEWOELKT
+    return mitte if mitte <= BEDECKT or wolken[-2] > BEDECKT else STARK_BEWOELKT
 
 
 # Ab dieser Temperatur (°C) fällt kein Schnee mehr, der am Boden ankommt

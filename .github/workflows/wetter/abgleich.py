@@ -11,12 +11,14 @@ Erst wenn sie feststeht, entscheidet abstimmen(), ob es für Schnee zu warm ist 
 späteren Tagen zählt dafür die Temperatur zu der Zeit, für die MET Norway den Schnee nennt (_tag_mit_temperatur()).
 
 Niederschlag und Bewölkung: GeoSphere, Deutscher Wetterdienst und MET Norway stimmen ab (nach_mehrheit()). Regen steht nur
-da, wenn zwei von ihnen ihn sehen (oder die GeoSphere deutlich), gezeigt wird das Mittel aller Mengen. Bei den Wolken zählt
-die mittlere Meinung. Allein sagt jede der drei zu oft Regen voraus.
+da, wenn zwei von ihnen ihn sehen (oder die führende deutlich, sonst also die GeoSphere), gezeigt wird das Mittel aller
+Mengen. Bei den Wolken zählt die mittlere Meinung. Allein sagt jede der drei zu oft Regen voraus.
 
-Danach zählt beim Niederschlag die Menge vom Nowcast, soweit er reicht. Er hat kein Wettersymbol; widerspricht ihm das der
-Vorhersage, wird es angepasst (wettercodes.zur_menge()). Nur ein Gewitter bleibt samt Menge stehen: Neue sieht der Nowcast
-nicht kommen.
+Danach zählt beim Niederschlag die Menge vom Nowcast, soweit er reicht, und in der laufenden Stunde, was die Station schon
+gemessen hat. Das Symbol richtet sich nach der gezeigten Menge (wettercodes.zur_menge()). Nur ein Gewitter bleibt samt
+Menge stehen: Neue sieht der Nowcast nicht kommen.
+
+Wie aus der beobachteten Bewölkung die der nächsten Stunden wird, steht in himmel.py.
 
 Woher die Zahlen kommen, steht in CLAUDE.md, Abschnitt „Wetterseiten“.
 """
@@ -74,7 +76,7 @@ def _ist_nass(s: Stunde) -> bool:
 
 
 def _abstimmung(s: Stunde, andere: list[Stunde]) -> Stunde:
-    """Ein Gewitter der GeoSphere bleibt: Die anderen Modelle sind dafür zu grob."""
+    """s: von der führenden Quelle. Ein Gewitter von ihr bleibt: Für die GeoSphere sind die anderen Modelle zu grob."""
     if not andere or s.niederschlag is None or s.code in wettercodes.GEWITTER:
         return s
     stimmen = [s, *andere]
@@ -123,6 +125,14 @@ def _niederschlag(s: Stunde, nowcast: Optional[Stunde]) -> Stunde:
     return replace(s, niederschlag=menge, code=wettercodes.zur_menge(s.code, menge, s.temperatur))
 
 
+def _schon_gemessen(s: Stunde, messung: Messung) -> Stunde:
+    """Ist in der laufenden Stunde schon etwas gefallen, ist sie nass, gleich was vorhergesagt war."""
+    menge, laeuft = messung.niederschlag or 0.0, s.zeit - _STUNDE < messung.zeit <= s.zeit
+    if not laeuft or menge <= (s.niederschlag or 0.0):
+        return s
+    return replace(s, niederschlag=menge, code=wettercodes.zur_menge(s.code, menge, s.temperatur))
+
+
 def abstimmen(stunden: tuple[Stunde, ...], nowcast: tuple[Stunde, ...],
               messung: Optional[Messung]) -> tuple[Stunde, ...]:
     """Die Stunden für die Seiten. Nowcast und Messung dürfen fehlen; ohne beide bleibt die Vorhersage, wie sie ist."""
@@ -130,4 +140,6 @@ def abstimmen(stunden: tuple[Stunde, ...], nowcast: tuple[Stunde, ...],
     if messung:
         stunden = _temperatur_ab_messwert(stunden, messung)
     stunden = tuple(_niederschlag(s, bald.get(s.zeit.timestamp())) for s in stunden)
+    if messung:
+        stunden = tuple(_schon_gemessen(s, messung) for s in stunden)
     return tuple(replace(s, code=wettercodes.zur_temperatur(s.code, s.temperatur)) for s in stunden)
