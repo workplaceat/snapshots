@@ -30,6 +30,7 @@ DWD = "Deutscher Wetterdienst"
 METNO = "MET Norway"
 QUELLEN = (GEOSPHERE, DWD, METNO)  # in der Reihenfolge, in der sie gelten (auswahl.py)
 TEMPERATUR = DWD  # von ihr kommt die Temperatur, gleich welche Quelle sonst gilt
+ZWEITE_MEINUNG = METNO  # Regen und Sonne der GeoSphere gelten nur, wenn sie zustimmt (abgleich.py)
 NOWCAST = "GeoSphere-Nowcast"  # nur drei Stunden, ohne Wettersymbol: allein keine Vorhersage für die Seiten
 ABGELEGT = QUELLEN + (NOWCAST,)  # was jeder Lauf holt und ablegt (ablage.py)
 STATION = "Messstation"
@@ -47,11 +48,12 @@ MIN_TAGE = 3
 # Messwerte, die älter sind, gelten als ausgefallen (dann Werte aus der Vorhersage)
 MAX_ALTER_MESSUNG = timedelta(hours=2)
 
-# Ein Nowcast, der vor längerer Zeit abgerufen wurde, zählt nicht mehr (er reicht nur drei Stunden)
-MAX_ALTER_NOWCAST = timedelta(hours=1)
-
-# So lange gilt die Temperatur aus der Ablage, wenn ihre Quelle ausfällt; danach die der übrigen Vorhersage
-MAX_ALTER_TEMPERATUR = timedelta(hours=24)
+# So lange nach dem Abruf ergänzt eine Quelle noch die Vorhersage einer anderen (der Nowcast reicht nur drei Stunden)
+MAX_ALTER_ERGAENZUNG = {
+    TEMPERATUR: timedelta(hours=24),
+    ZWEITE_MEINUNG: timedelta(hours=24),
+    NOWCAST: timedelta(hours=1),
+}
 
 # Ein Tag wird aus den Vorhersagestunden gebildet, wenn sie ihn bis mindestens zu
 # dieser Uhrzeit abdecken (der Abend fehlt beim letzten Vorhersagetag oft)

@@ -119,6 +119,14 @@ def zur_menge(code: int, menge: float, temperatur: float) -> int:
     return arten[(menge >= NORMAL_AB) + (menge >= STARK_AB)]
 
 
+def trueber(code: int, anderer: int) -> int:
+    """
+    Das trübere von zwei Symbolen, code ohne Niederschlag. Mehr als „Stark bewölkt“ macht das andere daraus nicht: Regen
+    oder Nebel, den nur eine Quelle sieht, wird nicht übernommen.
+    """
+    return max(code, min(anderer, _STARK_BEWOELKT))
+
+
 # Ab dieser Temperatur (°C) fällt kein Schnee mehr, der am Boden ankommt
 KEIN_SCHNEE_AB = 3.0
 _ALS_REGEN = {

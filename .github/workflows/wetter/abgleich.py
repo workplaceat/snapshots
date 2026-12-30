@@ -9,8 +9,12 @@ zählt hier nicht: Am 29.12.2026 nachgemessen, machte er jede Vorhersage schlech
 Kommt die Temperatur von einer anderen Quelle als die übrige Vorhersage (auswahl.py), ersetzt mit_temperatur() sie vorher.
 Erst wenn sie feststeht, entscheidet abstimmen(), ob es für Schnee zu warm ist (wettercodes.zur_temperatur()).
 
-Niederschlag: die Menge vom Nowcast, soweit er reicht. Er hat kein Wettersymbol; widerspricht ihm das der Vorhersage, wird
-es angepasst (wettercodes.zur_menge()). Nur ein Gewitter bleibt samt Menge stehen: Neue sieht der Nowcast nicht kommen.
+Niederschlag und Bewölkung: GeoSphere und MET Norway zusammen (mit_zweiter_meinung()). Regen steht nur da, wenn beide ihn
+sehen (oder die GeoSphere deutlich), die Sonne ebenso; sonst gelten Wolken. Allein sagt jede der beiden zu oft Regen voraus.
+
+Danach zählt beim Niederschlag die Menge vom Nowcast, soweit er reicht. Er hat kein Wettersymbol; widerspricht ihm das der
+Vorhersage, wird es angepasst (wettercodes.zur_menge()). Nur ein Gewitter bleibt samt Menge stehen: Neue sieht der Nowcast
+nicht kommen.
 
 Woher die Zahlen kommen, steht in CLAUDE.md, Abschnitt „Wetterseiten“.
 """
@@ -46,6 +50,28 @@ def mit_temperatur(stunden: tuple[Stunde, ...], tage: tuple[Tag, ...], andere: t
     return neue, tuple(
         replace(t, max=max(w), min=min(w), code=wettercodes.zur_temperatur(t.code, min(w)))
         if len(w := je_tag.get(t.datum, [])) >= _GANZER_TAG else t for t in tage)
+
+
+def _ist_nass(s: Stunde) -> bool:
+    """Ohne Menge zählt das Symbol: Die erste Stunde von MET Norway hat keine."""
+    return wettercodes.staerke(s.code) > 0 if s.niederschlag is None else wettercodes.ist_nass(s.niederschlag)
+
+
+def _einig(s: Stunde, andere: Stunde) -> Stunde:
+    """Ein Gewitter der GeoSphere bleibt: Das Modell hinter MET Norway ist dafür zu grob."""
+    if s.niederschlag is None or s.code in wettercodes.GEWITTER:
+        return s
+    if s.niederschlag >= wettercodes.NORMAL_AB or (_ist_nass(s) and _ist_nass(andere)):
+        menge = s.niederschlag if andere.niederschlag is None else (s.niederschlag + andere.niederschlag) / 2
+        return replace(s, niederschlag=menge, code=wettercodes.zur_menge(s.code, menge, s.temperatur))
+    trocken = wettercodes.zur_menge(s.code, 0.0, s.temperatur)
+    return replace(s, niederschlag=0.0, code=wettercodes.trueber(trocken, andere.code))  # type: ignore[arg-type]
+
+
+def mit_zweiter_meinung(stunden: tuple[Stunde, ...], andere: tuple[Stunde, ...]) -> tuple[Stunde, ...]:
+    """Niederschlag und Symbol aus zwei Vorhersagen. Stunden, die der anderen fehlen, bleiben, wie sie sind."""
+    nach_zeit = {s.zeit.timestamp(): s for s in andere}
+    return tuple(_einig(s, a) if (a := nach_zeit.get(s.zeit.timestamp())) else s for s in stunden)
 
 
 def _temperatur_um(stunden: tuple[Stunde, ...], zeit: datetime) -> Optional[float]:

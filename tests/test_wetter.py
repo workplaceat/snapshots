@@ -124,6 +124,12 @@ class WettercodeTest(unittest.TestCase):
             with self.subTest(code=code, menge=menge, temperatur=temperatur):
                 self.assertEqual(wettercodes.zur_menge(code, menge, temperatur), erwartet)
 
+    def test_trueberes_symbol(self):
+        for code, anderer, erwartet in ((1, 1, 1), (1, 3, 3), (3, 1, 3), (2, 5, 4), (5, 2, 5), (7, 1, 7), (6, 6, 6),
+                                        (1, 6, 4), (2, 9, 4), (1, 26, 4)):  # Nebel, Regen, Gewitter nur bei der anderen
+            with self.subTest(code=code, anderer=anderer):
+                self.assertEqual(wettercodes.trueber(code, anderer), erwartet)
+
     def test_fuer_schnee_zu_warm(self):
         for code in wettercodes.CODES:
             with self.subTest(code=code):
@@ -700,7 +706,6 @@ class ErsatzTest(unittest.TestCase):
         self.assertEqual(gezeigt["temperatur"][30:], dwd_["temperatur"][30:48])
         self.assertNotEqual(gezeigt["temperatur"][30:], geo["temperatur"][30:48])
         self.assertEqual(gezeigt["niederschlag"], geo["niederschlag"])
-        self.assertEqual(gezeigt["code"], geo["code"])
         self.assertEqual((gezeigt["vorhersage"], gezeigt["temperatur_von"]), (modell.GEOSPHERE, modell.DWD))
         for name in SEITEN:
             self.assertIn("Datenquelle: GeoSphere Austria – data.hub.geosphere.at · Deutscher Wetterdienst – "
@@ -743,6 +748,50 @@ class ErsatzTest(unittest.TestCase):
         (self.daten / "ablage.json").write_text(json.dumps(a), encoding="utf-8")
         (self.daten / "dwd.kml").unlink()
         self.assertIn("– Temperatur von GeoSphere Austria.", self.erzeugen())
+
+    def met_norway_ueberall(self, menge: float, symbol: str) -> None:
+        d = json.loads((self.daten / "metno.json").read_text(encoding="utf-8"))
+        for eintrag in d["properties"]["timeseries"]:
+            if eine := eintrag["data"].get("next_1_hours"):
+                eine["summary"]["symbol_code"] = symbol
+                eine["details"]["precipitation_amount"] = menge
+        (self.daten / "metno.json").write_text(json.dumps(d), encoding="utf-8")
+
+    def test_regen_nur_wenn_met_norway_zustimmt(self):
+        (self.daten / "nowcast.json").unlink()
+        d = self.geosphere_ab(datetime(2026, 12, 29, 21, 0, tzinfo=WIEN))
+        reihen = d["features"][0]["properties"]["parameters"]
+        n = len(d["timestamps"])
+        reihen["tp"]["data"], reihen["sy"]["data"] = [0.4] * n, [8] * n  # leichter Regen in jeder Stunde
+        (self.daten / "vorhersage.json").write_text(json.dumps(d), encoding="utf-8")
+        self.met_norway_ueberall(0.0, "fair_day")
+        self.assertNotIn("::warning::", self.erzeugen())
+        self.assertEqual((set(self.angezeigt()["niederschlag"]), set(self.angezeigt()["code"])), ({0.0}, {4}))
+        self.assertNotIn("Regen", self.seite("jetzt"))
+        a = json.loads((self.ziel / "vorhersage.json").read_text(encoding="utf-8"))
+        self.assertEqual({s[3] for s in a["quellen"][modell.GEOSPHERE]["stunden"]}, {0.4})  # die Ablage behält ihn
+
+        self.met_norway_ueberall(0.8, "rain")
+        self.erzeugen()
+        self.assertEqual((set(self.angezeigt()["niederschlag"]), set(self.angezeigt()["code"])), ({0.6}, {8}))
+        self.assertIn("Leichter Regen", self.seite("jetzt"))
+
+        # Ohne MET Norway zählt seine letzte Vorhersage noch einen Tag, danach die GeoSphere allein
+        (self.daten / "metno.json").unlink()
+        for abgerufen, menge in (("2026-12-28T21:25+01:00", 0.0), ("2026-12-28T21:24+01:00", 0.4)):
+            with self.subTest(abgerufen=abgerufen):
+                a["quellen"][modell.METNO].update(abgerufen=abgerufen, gueltig_bis=None)
+                (self.daten / "ablage.json").write_text(json.dumps(a), encoding="utf-8")
+                self.assertIn("MET Norway nicht verfügbar", self.erzeugen())
+                self.assertEqual(set(self.angezeigt()["niederschlag"]), {menge})
+
+    def test_beim_ersatz_zaehlt_keine_zweite_meinung(self):
+        (self.daten / "nowcast.json").unlink()
+        self.erzeugen()
+        vorher = self.angezeigt()
+        self.met_norway_ueberall(3.0, "heavyrain")
+        self.erzeugen()
+        self.assertEqual(self.angezeigt(), vorher)
 
     def test_dann_der_deutsche_wetterdienst(self):
         beginn = self.ablegen()
@@ -1014,6 +1063,30 @@ class AbgleichTest(unittest.TestCase):
                 self.assertEqual((s[0].niederschlag, s[0].code), erwartet)
                 self.assertEqual((s[1].niederschlag, s[1].code), (vorhersage["menge"], vorhersage["code"]))
 
+    def test_zweite_meinung(self):
+        # (Menge, Code) der GeoSphere, dann von MET Norway → auf den Seiten
+        for geosphere_, met, erwartet in (
+                ((0.4, 8), (0.8, 9), (0.6, 8)),  # beide nass: das Mittel, das Symbol der GeoSphere
+                ((0.1, 14), (0.1, 8), (0.1, 14)),
+                ((0.9, 8), (0.0, 2), (0.0, 4)), ((0.9, 8), (0.05, 5), (0.0, 4)),  # nur die GeoSphere, nicht viel: trocken
+                ((1.0, 9), (0.0, 2), (0.5, 9)), ((5.0, 19), (0.0, 1), (2.5, 19)),  # nur sie, aber deutlich
+                ((0.0, 2), (3.0, 10), (0.0, 4)), ((0.0, 5), (3.0, 10), (0.0, 5)),  # nur MET Norway: Wolken
+                ((0.0, 1), (0.0, 1), (0.0, 1)), ((0.0, 1), (0.0, 3), (0.0, 3)), ((0.0, 5), (0.0, 1), (0.0, 5)),
+                ((0.0, 1), (0.0, 6), (0.0, 4)),
+                ((0.4, 8), (None, 9), (0.4, 8)), ((0.4, 8), (None, 2), (0.0, 4)), ((2.0, 9), (None, 2), (2.0, 9)),
+                ((None, 9), (0.0, 1), (None, 9)),
+                ((0.3, 27), (0.0, 1), (0.3, 27)), ((0.0, 1), (4.0, 28), (0.0, 4))):  # Gewitter
+            with self.subTest(geosphere=geosphere_, met=met):
+                (s,) = abgleich.mit_zweiter_meinung(self.stunden(1, menge=geosphere_[0], code=geosphere_[1]),
+                                                    self.stunden(9, menge=met[0], code=met[1]))
+                self.assertEqual((s.niederschlag and round(s.niederschlag, 3), s.code), erwartet)
+                self.assertEqual(s.temperatur, 1)
+
+    def test_zweite_meinung_nur_fuer_ihre_stunden(self):
+        s = self.stunden(5, 5, 5, code=8, menge=0.4)
+        self.assertEqual([x.code for x in abgleich.mit_zweiter_meinung(s, self.stunden(5, ab=1))], [8, 4, 8])
+        self.assertEqual(abgleich.mit_zweiter_meinung(s, ()), s)
+
     def test_temperatur_einer_anderen_quelle(self):
         s, andere = self.stunden(1, 1, 1, code=15, menge=1.0), self.stunden(9, 2.9, 3, 4, code=1)
         tag = modell.Tag(self.UM_ACHT.date(), 15, 1.0, -1.0, 2.0, modell.METNO)
@@ -1198,6 +1271,12 @@ class VergleichTest(unittest.TestCase):
         self.assertEqual((gezeigt["vorhersage"], gezeigt["messung"]), (modell.DWD, ["2026-12-29T12:20+01:00", 4.5]))
         ohne = self.ergaenzen({}, {}, messung=False)[modell.ANGEZEIGT]["2026-12-29T12:20+01:00"]
         self.assertIsNone(ohne["messung"])
+
+    def test_vom_deutschen_wetterdienst_eine_ganze_woche(self):
+        # Seine alten Vorhersagen gibt es sonst nirgends
+        a = self.ergaenzen({}, {n: self.stand(self.BEGINN, 5.0, stunden=240) for n in modell.QUELLEN})
+        laengen = {n: len(next(iter(a[n].values()))["niederschlag"]) for n in modell.QUELLEN}
+        self.assertEqual(laengen, {modell.GEOSPHERE: 48, modell.DWD: 168, modell.METNO: 48})
 
     def test_unlesbares_faellt_weg(self):
         leer = self.ergaenzen({}, {})
