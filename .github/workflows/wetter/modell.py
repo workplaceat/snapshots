@@ -100,6 +100,9 @@ class Stunde:
     niederschlag: Optional[float]  # mm in der Stunde bis `zeit`
     wind: Optional[float] = None   # km/h
     boeen: Optional[float] = None  # km/h
+    # Anteil der Stunde bis `zeit`, in dem nach der Vorhersage die Sonne scheint (0 bis 1); für die Seiten steckt er im
+    # Code (bewoelkung.py)
+    sonne: Optional[float] = None
 
 
 @dataclass(frozen=True)
@@ -111,6 +114,10 @@ class Block:
     @property
     def mitte(self) -> datetime:
         return self.beginn + timedelta(hours=3)
+
+    @property
+    def ist_tag(self) -> bool:
+        return 7 <= self.mitte.hour <= 17
 
 
 @dataclass(frozen=True)
@@ -258,7 +265,7 @@ def tagescode(werte: Iterable[tuple[int, bool]]) -> Optional[int]:
 
 
 def code_aus_bloecken(bloecke: Iterable[Block]) -> Optional[int]:
-    return tagescode((b.code, 7 <= b.mitte.hour <= 17) for b in bloecke)
+    return tagescode((b.code, b.ist_tag) for b in bloecke)
 
 
 def naechste_stunde(stunden: tuple[Stunde, ...], zeit: datetime) -> Optional[Stunde]:

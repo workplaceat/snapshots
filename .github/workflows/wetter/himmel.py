@@ -19,9 +19,8 @@ from . import modell, sonne, wettercodes
 from .modell import Himmel, Messung, Stunde
 from .wettercodes import BEDECKT, HEITER, STARK_BEWOELKT, TEILWEISE_BEWOELKT
 
-ABKLINGEN = 0.8  # so viel zählt eine Stunde nach der Beobachtung noch, was zu sehen war; der Rest ist Vorhersage
+ABKLINGEN = 0.7  # so viel zählt eine Stunde nach der Beobachtung noch, was zu sehen war; der Rest ist Vorhersage
 
-SONNENHOEHE_AB = 6.0  # Grad: Steht die Sonne tiefer, misst die Station auch bei klarem Himmel oft zu wenig Sonnenschein
 SONNIG_AB = 0.8       # Anteil der zehn Minuten mit Sonnenschein
 TEILWEISE_AB = 0.1
 REGENZEIT_AB = 5.0    # Minuten: So lange muss der Regenmelder anschlagen, wenn noch nichts messbar ist
@@ -46,7 +45,7 @@ def beobachtet(messung: Optional[Messung], gemeldet: Optional[Himmel], stunden: 
     Die jüngste Beobachtung. Der Sonnenschein geht vor, weil er von eben ist und näher am Hauptbahnhof gemessen, kennt aber
     nur drei Stufen. Ob sonnig oder heiter, stark bewölkt oder bedeckt, sagt die letzte Meldung oder die Vorhersage.
     """
-    if messung is None or messung.sonne is None or sonne.hoehe(messung.zeit) < SONNENHOEHE_AB:
+    if messung is None or messung.sonne is None or not sonne.steht_hoch(messung.zeit):
         return gemeldet
     wolken = gemeldet.code if gemeldet else wettercodes.ohne_niederschlag(_vorhergesagt(stunden, messung.zeit))
     if messung.sonne >= SONNIG_AB:

@@ -105,6 +105,14 @@ def _werte(wurzel: ElementTree.Element, element: str, anzahl: int) -> list[Optio
     raise DatenFehler(f"Element fehlt (dwd.{element})")
 
 
+def _sonnenschein(wurzel: ElementTree.Element, anzahl: int) -> list[Optional[float]]:
+    """Je Stunde der Anteil mit Sonne. Fehlt er, zählt die Bewölkung: kein Grund, auf die Vorhersage zu verzichten."""
+    try:
+        return [None if s is None else s / 3600 for s in _werte(wurzel, "SunD1", anzahl)]
+    except DatenFehler:
+        return [None] * anzahl
+
+
 def einlesen(kml: bytes, jetzt: datetime) -> tuple[Stunde, ...]:
     try:
         wurzel = ElementTree.fromstring(kml)
@@ -118,6 +126,7 @@ def einlesen(kml: bytes, jetzt: datetime) -> tuple[Stunde, ...]:
 
     temperatur, ww, bewoelkung, menge, wind, boeen = (
         _werte(wurzel, element, len(zeiten)) for element in ("TTT", "ww", "N", "RR1c", "FF", "FX1"))
+    sonnenschein = _sonnenschein(wurzel, len(zeiten))
     stunden = []
     for i, zeit in enumerate(zeiten):
         kelvin, wetter, regen = temperatur[i], ww[i], menge[i]
@@ -131,5 +140,6 @@ def einlesen(kml: bytes, jetzt: datetime) -> tuple[Stunde, ...]:
             niederschlag=None if regen is None else max(regen, 0.0),
             wind=modell.km_h(wind[i]),
             boeen=modell.km_h(boeen[i]),
+            sonne=sonnenschein[i],
         ))
     return tuple(stunden)

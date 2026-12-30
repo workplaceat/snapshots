@@ -1,7 +1,8 @@
 """
-Sonnenstand am Vorhersagepunkt: Ist zu einem Zeitpunkt Tag oder Nacht?
+Sonnenstand am Vorhersagepunkt: Ist zu einem Zeitpunkt Tag oder Nacht, und steht die Sonne hoch?
 
-Entscheidet, ob ein Symbol Sonne oder Mond zeigt. Tag ist, solange der obere Rand der Sonne
+Entscheidet, ob ein Symbol Sonne oder Mond zeigt, und ab wann der Sonnenschein etwas über die Wolken sagt
+(himmel.py, bewoelkung.py). Tag ist, solange der obere Rand der Sonne
 über dem Horizont steht, mit derselben Grenze wie die üblichen Angaben zu Sonnenauf- und
 -untergang (−0,833°: Sonnenradius und Lichtbrechung). Rechnung nach den Näherungsformeln der
 NOAA (Genauigkeit etwa eine Minute; nachgerechnet gegen das Paket astral), ohne Abruf und ohne weitere Pakete.
@@ -20,6 +21,8 @@ from .ort import BREITE, LAENGE
 
 # Höhe der Sonnenmitte bei Sonnenauf- und -untergang (Grad)
 HORIZONT = -0.833
+# Steht die Sonne tiefer (Grad), misst die Station auch bei klarem Himmel oft zu wenig Sonnenschein
+HOCH_AB = 6.0
 
 
 def hoehe(zeit: datetime) -> float:
@@ -59,3 +62,8 @@ def hoehe(zeit: datetime) -> float:
 def ist_tag(zeit: datetime) -> bool:
     """Steht die Sonne zu diesem Zeitpunkt über dem Horizont?"""
     return hoehe(zeit) > HORIZONT
+
+
+def steht_hoch(zeit: datetime) -> bool:
+    """Sagt Sonnenschein zu diesem Zeitpunkt etwas über die Wolken?"""
+    return hoehe(zeit) >= HOCH_AB

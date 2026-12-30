@@ -583,7 +583,8 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
   `format`, `layout`, `farben`, `ort`. Welches Modul welches verwenden darf, prüft `Aufbau` in `tests/test_wetter.py`.
   Neue Quelle = neues Modul in `quellen/` + Name in `modell.py` + Eintrag in `VORHERSAGEN` (`quellen/__init__.py`): Damit
   steht sie in Ablage und Archiv; gezeigt wird sie erst, wenn `auswahl.py` sie nimmt. `abgleich.py` stimmt Messwert, Nowcast
-  und Vorhersage aufeinander ab, `himmel.py` richtet Symbol und Bewölkung danach, was gerade zu sehen ist.
+  und Vorhersage aufeinander ab, `bewoelkung.py` sagt, wie bewölkt eine trockene Stunde aussieht, `himmel.py` richtet Symbol
+  und Bewölkung danach, was gerade zu sehen ist.
   Einstieg `.github/workflows/erstelle_wetter.py`, Workflow-Schritt **5b** (eigener Schritt, ohne Secrets).
   Neue Seite = neues Modul in `seiten/` + Eintrag in `SEITEN`; der Workflow liest die Liste über
   `erstelle_wetter.py --liste`.
@@ -591,13 +592,21 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
   nicht-kommerziell). Stattdessen frei und auch kommerziell nutzbar (CC BY 4.0, Quellenangabe in der Fußzeile):
   - Vorhersagepunkt für alle Quellen: Wien Hauptbahnhof (`ort.py`, Wunsch des Nutzers). Dort gibt es
     keine Messstation; die nächste ist Innere Stadt (etwa 1,6 km), alle anderen liegen über 7 km entfernt.
+  - Warum nicht die Hohe Warte, die in Wien einen hohen Stellenwert hat (Nutzer, 30.12.2026)? Ein Jahr lang mit der Analyse
+    der GeoSphere für den Hauptbahnhof verglichen (Oktober 2025 bis September 2026): Temperatur der Inneren Stadt im Mittel
+    0,5 °C daneben, mehr als 1 °C in 2 % der Stunden; Hohe Warte 0,9 °C (nachts 1,2) und 31 %. Auch Feuchte, Wind, Regen und
+    Sonnenschein passen in der Inneren Stadt besser, beide zu mischen bringt nichts. Von der Hohen Warte kommen die gemeldete
+    Bewölkung und der Ersatz, wenn die Innere Stadt nichts misst.
+  - Das Messnetz der Stadt Wien (`data.wien.gv.at`, Hinweis des Nutzers, am 30.12.2026 geprüft) hilft nicht: Die Temperatur
+    misst es erst 2,7 km vom Hauptbahnhof entfernt, in ganzen Graden und ohne Uhrzeit.
   - Temperatur: immer vom Deutschen Wetterdienst (siehe „Temperatur vom Deutschen Wetterdienst“).
   - GeoSphere Austria: aktuelle Werte von der Messstation Wien Innere Stadt (11034, Ersatz Hohe Warte 11035),
     Stunden und die ersten Tage aus dem Modell `nwp-v2-1h-1km` (1 km, etwa 61 h ab Modelllauf). Ein Tag kommt
     von GeoSphere, solange die Stunden ihn bis 18 Uhr abdecken (meist heute bis übermorgen).
   - Gemeldete Bewölkung: von der Wetterwarte Hohe Warte, aus den Wetterbeobachtungen des DWD (`quellen/beobachter.py`, 7 KB).
   - MET Norway (`locationforecast/2.0/complete`): 6-Stunden-Blöcke für die restlichen Tage der Woche, Stundenwerte als eine der
-    drei Stimmen bei Regen und Bewölkung (siehe „Über Regen und Sonne entscheidet die Mehrheit“).
+    drei Stimmen bei Regen und Bewölkung (siehe „Über Regen und Sonne entscheidet die Mehrheit“ und „Bei Tag zählt der
+    Sonnenschein“).
     Verlangt einen User-Agent mit Kontakt: nur die Repo-Adresse, keine Personendaten. Und dieselbe Vorhersage darf man erst
     wieder abrufen, wenn die Zeit in der Kopfzeile `Expires` vorbei ist (am 30.12.2026 zwischen 3 und 32 Minuten nach dem Abruf,
     manchmal also mehr als der Abstand zweier Läufe). Sie steht deshalb als `gueltig_bis` in der Ablage, und bis dahin fragt
@@ -627,12 +636,12 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
 - **Temperatur vom Deutschen Wetterdienst** (`modell.TEMPERATUR`, seit 30.12.2026; Idee des Nutzers vom 29.12.: „wir zeigen
   immer den besseren Wert“ je Größe): alle Stunden und Tage, auch die von MET Norway (`abgleich.mit_temperatur()`). Woher
   Symbol und Niederschlag kommen, steht im nächsten Punkt.
-  - Gemessen vom 29.12., 7 Uhr, bis 30.12.2026, 9 Uhr, jeweils mit dem neuesten Lauf, der mindestens 4 Stunden alt war,
-    mittlerer Fehler (in Klammern die mittlere Abweichung): Innere Stadt GeoSphere 1,6 °C (−1,5), DWD 0,4 °C (+0,1), der DWD
-    in allen 26 Stunden näher; vier Wiener Stationen 1,8 und 0,5 °C; 39 Stationen in Österreich 2,0 und 1,2 °C, an 34 davon
-    der DWD besser. Mit 10 Stunden alten Läufen ebenso. MET Norway in der Nacht 2,0 °C (12 Stunden). Das ist nur eine
-    Wetterlage, aber die GeoSphere lag in der Inneren Stadt auch im ganzen November und Dezember 2026 daneben (1,3 °C, meist
-    zu kalt), MET Norway noch mehr (1,8 °C). Für die späteren Tage gibt es noch keine Zahlen.
+  - Über zwei Jahre nachgerechnet (2024 und 2025, Innere Stadt, jede Stunde, 1 bis 24 Stunden voraus): Der DWD lag im Mittel
+    0,67 °C daneben (Winter 0,59, Sommer 0,77), nie einseitig zu warm oder zu kalt, mehr als 2 °C in 4,7 % der Stunden. Die
+    GeoSphere lag dort im November und Dezember 2026 1,3 °C daneben (meist zu kalt), MET Norway 1,8 °C.
+  - Direkt verglichen am 29. und 30.12.2026, mit Läufen, die mindestens 4 Stunden alt waren: Innere Stadt GeoSphere 1,6 °C, DWD
+    0,4 °C, der DWD in allen 26 Stunden näher; 39 Stationen in Österreich 2,0 und 1,2 °C, an 34 davon der DWD besser. Für die
+    späteren Tage gibt es noch keine Zahlen.
   - Eine Mischung lohnt sich nicht: Der DWD zur Hälfte, GeoSphere und MET Norway zu je einem Viertel wären in Wien höchstens
     0,07 °C genauer, und das nur, wenn man deren Fehler laufend herausrechnet. Ohne das lag diese Mischung vom 27. bis 30.12.2026
     in der Inneren Stadt für die Stunden 7 bis 24 um 0,76 °C daneben, der DWD allein um 0,50 °C. Am Abend des 30.12. allein war sie
@@ -652,52 +661,83 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
 - **Über Regen und Sonne entscheidet die Mehrheit** (`abgleich.nach_mehrheit()`, seit 30.12.2026; Wünsche des Nutzers: „Finde
   den Sweetspot bei der Kombination der Quellen“, „Prüfe, ob du den Sweetspot … gefunden hast“). GeoSphere, DWD und MET Norway
   sagen allein alle zu oft Regen voraus. Regen steht nur da, wenn ihn zwei von ihnen sehen (ab 0,1 mm in der
-  Stunde) und das Mittel aller Mengen mindestens 0,15 mm ist (`EINIG_AB`; zwischen 0,10 und 0,20 kaum Unterschied). Gezeigt wird
-  dieses Mittel, die Art (Regen, Schnee) von der GeoSphere, wenn sie welchen sieht. Bei den Wolken gilt die mittlere Meinung, bei
-  zweien die trübere. Zuerst (PR 65, ebenfalls 30.12.2026) stimmten nur GeoSphere und MET Norway ab: Das zeigte zu wenig Regen.
-  - Nachgerechnet mit dem echten Code und allen Läufen vom 1.11. bis 30.12.2026, Blick jeweils um 7 Uhr auf heute und morgen
-    (`GeoSphere allein → zwei Stimmen → Mehrheit`). „Falsch“: Regen angesagt und trocken oder umgekehrt.
+  Stunde) und das Mittel aller Mengen mindestens 0,15 mm ist (`EINIG_AB`; zwischen 0,10 und 0,25 kaum Unterschied), oder wenn die
+  GeoSphere allein mindestens 1 mm ansagt. Gezeigt wird das Mittel, die Art (Regen, Schnee, Gewitter) von der GeoSphere, wenn sie
+  Niederschlag sieht. Bei den Wolken gilt die mittlere Meinung, bei zweien die trübere. Zuerst (PR 65, ebenfalls
+  30.12.2026) stimmten nur GeoSphere und MET Norway ab: Das zeigte zu wenig Regen.
+  - Nachgerechnet mit den echten Vorhersagen des DWD, GeoSphere allein → Mehrheit. „Falsch“: Regen angesagt und trocken oder
+    umgekehrt. Nov/Dez mit allen Läufen von GeoSphere und MET Norway, Blick um 7 Uhr auf heute und morgen; davor mit dem jeweils
+    neuesten Lauf (im Herbst 2025 ICON-D2 an Stelle der GeoSphere).
 
-    | | Wien heute | Wien morgen | Österreich heute | Österreich morgen |
-    | --- | --- | --- | --- | --- |
-    | Fälle (4 und 39 Stationen) | 229 | 223 | 2245 | 2203 |
-    | Tage falsch | 42 → 28 → 28 | 43 → 30 → 27 | 329 → 276 → 242 | 302 → 283 → 264 |
-    | Tage ab 1 mm, die fehlen | 4 → 5 → 4 | 1 → 4 → 1 | 20 → 35 → 21 | 22 → 54 → 40 |
-    | Tagesmenge daneben (mm) | 0,60 → 0,56 → 0,50 | 0,88 → 0,77 → 0,68 | 0,75 → 0,64 → 0,62 | 1,08 → 0,96 → 0,94 |
-    | gezeigte Menge zur gemessenen | 90 → 75 → 90 % | 104 → 88 → 93 % | 100 → 92 → 103 % | 106 → 93 → 102 % |
-    | Sonnenanteil daneben (Prozentpunkte) | 16 → 15 → 13 | 19 → 17 → 17 | 19 → 17 → 16 | 21 → 19 → 18 |
+    | | Okt–Dez 2025 | Apr/Mai 2026 | Juni–Aug | Sep/Okt | Nov/Dez heute | Nov/Dez morgen |
+    | --- | --- | --- | --- | --- | --- | --- |
+    | Wien: Tage falsch (%) | 20 → 14 | 9 → 6 | 17 → 11 | 10 → 7 | 18 → 10 | 18 → 11 |
+    | Österreich: Tage falsch (%) | 14 → 12 | 15 → 8 | 18 → 13 | 11 → 7 | 15 → 11 | 13 → 11 |
+    | Wien: Tagesmenge daneben (mm) | 0,44 → 0,31 | 0,47 → 0,35 | 1,42 → 0,79 | 0,93 → 0,53 | 0,61 → 0,56 | 0,90 → 0,75 |
+    | Österreich: Tagesmenge daneben (mm) | 0,41 → 0,35 | 0,88 → 0,65 | 1,65 → 1,19 | 0,76 → 0,53 | 0,80 → 0,65 | 1,16 → 0,96 |
+    | Wien: gezeigte Menge zur gemessenen (%) | 131 → 107 | 136 → 78 | 161 → 81 | 203 → 125 | 87 → 76 | 106 → 90 |
+    | Österreich: gezeigte zur gemessenen (%) | 110 → 94 | 121 → 81 | 118 → 81 | 118 → 100 | 97 → 92 | 102 → 93 |
 
-  - **Einschränkung:** Alte Vorhersagen des DWD gibt es nur für die letzten drei Tage. Für die zwei Monate steht deshalb sein Modell
-    ICON-EU, das in MOSMIX steckt. Mit der echten Vorhersage (27. bis 30.12.2026) lag die Mehrheit in Wien gleichauf mit zwei
-    Stimmen, in Österreich bei 166 → 163 und 192 → 207 falschen Tagen, der Sonnenanteil war überall besser: zu wenig für ein
-    Urteil. MOSMIX enthält auch das Modell hinter MET Norway, die beiden sind sich also öfter einig als hier angenommen; auch
-    mit einem so gemischten Ersatz passten die Mengen (89 bis 103 %). Ende Jänner mit dem Archiv prüfen, dabei auch
-    die Grenze von 0,15 mm.
-  - **Viel mehr geben diese Quellen nicht her:** Ein lernendes Verfahren mit allen drei Vorhersagen samt Nachbarstunden, an
-    anderen Tagen trainiert, lag in Österreich bei 11,1 und 12,5 falschen Tagen von 100 (diese Regel 10,5 und 12,3), in Wien bei
-    12,0 und 10,3 (12,4 und 12,1). Beim Sonnenanteil ebenso: 15 und 18 Prozentpunkte daneben in Wien, 18 und 20 in Österreich
-    (diese Regel, stundenweise gerechnet: 15 und 17, 19 und 20). Auch die Sonnenscheindauer der drei Modelle statt ihrer
-    Bewölkung trifft nicht besser.
-  - Was die GeoSphere allein ansagen darf: ab 1 mm in der Stunde (gezeigt wird das Mittel) und Gewitter, weil die anderen
-    Modelle dafür zu grob sind. **Für Sommer und Gewitter gibt es noch keine Zahlen**; ab Mai nachrechnen.
+    Wien sind vier Stationen, Österreich bis zu 41; dort ist der Gewinn in jeder Spalte gesichert (Tage zufällig neu gezogen).
+    Dafür fehlen in Österreich etwas mehr Tage ab 1 mm (2 bis 8 → 4 bis 10 % davon). Gegen zwei Stimmen (PR 65) sind es im Nov/Dez
+    in Österreich 1,4 und 2,2 Punkte weniger falsche Tage (gesichert), in Wien je einer. Alte Vorhersagen des DWD gibt es
+    nur bis 24 Stunden voraus, hier ist er also frischer als in Wirklichkeit. Mit seinem Modell ICON-EU, so alt wie um 7 Uhr,
+    kam aber dasselbe heraus (höchstens ein Punkt Unterschied).
+  - Ein Gewitter der GeoSphere stimmt seit 31.12.2026 mit ab wie jeder Regen; bis dahin galt es immer. Juni bis August an allen
+    Stationen: 14,9 → 13,4 % falsche Tage (gesichert), Tagesmenge 1,32 → 1,19 mm daneben, dafür fehlen 8,0 → 9,6 % der Tage ab
+    1 mm; in Wien 12,6 → 10,9 % und 1,01 → 0,79 mm. Im Frühling und Herbst macht es kaum einen Unterschied. Gewitter selbst (fünf
+    Stationen mit Beobachtern, April bis Oktober 2026): an 34 statt 40 von 89 Gewittertagen angesagt, umsonst an 39 statt 56 Tagen.
+  - **Viel mehr geben diese Quellen beim Regen nicht her:** Ein lernendes Verfahren mit allen drei Vorhersagen samt Nachbarstunden,
+    an anderen Tagen trainiert, war nicht besser als diese Regel (November und Dezember 2026, Wien und Österreich).
   - Jede der drei zählt aus der Ablage noch 24 Stunden (`MAX_ALTER_ERGAENZUNG`). Danach oder ohne Stundenwerte stimmen nur
     die übrigen ab (`::warning::`); sind es zwei, müssen beide Regen sehen.
-  - Fällt die GeoSphere aus, führt der DWD, und ihr letzter Lauf aus der Ablage stimmt mit. Falsche Tage in den zwei Monaten,
-    DWD allein → so, mit einem um 6, 12 oder 20 Stunden älteren Lauf (ICON-EU an Stelle von MOSMIX): Wien heute 30 → 21, 26, 25
-    (von 225), morgen 37 → 28, 31, 31 (von 219); Österreich heute 297 → 207, 214, 233 (von 2206), morgen 311 → 276, 279, 278 (von
-    2164). Mit der echten Vorhersage des DWD (drei Tage) in Österreich 166 → 172 und 216 → 211 falsche Tage, aber bessere Mengen.
-    Bis 30.12.2026 galt der DWD dann allein.
+  - Fällt die GeoSphere aus, führt der DWD, und ihr letzter Lauf aus der Ablage stimmt mit. Falsche Tage (%) im November und
+    Dezember 2026, DWD allein → so, mit einem um 6, 12 oder 18 Stunden älteren Lauf: Wien heute 13,9 → 9,1, 10,6, 11,1, morgen
+    15,5 → 10,6, 12,6 (weiter reicht ein älterer nicht); Österreich heute 13,4 → 10,6, 10,9, 10,5, morgen 11,7 → 11,3, 12,0. Die
+    Mengen treffen dann immer besser. Bis 30.12.2026 galt der DWD dann allein.
   - Verworfen: ein Spielraum von ein bis drei Stunden, in denen die anderen den Regen sehen dürfen (hilft nur bei zwei Stimmen),
     und die vorigen Läufe der GeoSphere mitteln (kaum besser). An den späteren Tagen ist nichts zu tun: MET Norway zeigt Regen
     dort erst ab 0,5 mm in sechs Stunden.
-  - Idee für Ende Jänner: MOSMIX nennt auch eine Regenwahrscheinlichkeit (`R101`) und die sichtbare Bewölkung (`Neff`). Beide
-    waren an den drei Tagen etwas besser als Menge und Bewölkung, abgelegt werden sie noch nicht.
+  - Idee für Ende Jänner: MOSMIX nennt auch eine Regenwahrscheinlichkeit (`R101`). Sie war an drei Tagen etwas besser als die
+    Menge, abgelegt wird sie noch nicht.
+- **Bei Tag zählt der Sonnenschein** (`bewoelkung.py`, seit 31.12.2026; Nutzer: „Sorge für das beste Ergebnis“): Eine
+  trockene Stunde bekommt ihr Symbol danach, wie lange die Sonne scheinen soll, nicht nach der Gesamtbewölkung. Bei der zählen auch
+  dünne hohe Wolken voll, durch die die Sonne scheint, und dann stand „Bedeckt“ an einem sonnigen Tag.
+  - Ab 90 % Sonnenschein sonnig, ab 70 überwiegend sonnig, ab 40 teilweise bewölkt, über 10 stark bewölkt, sonst bedeckt
+    (`wettercodes.nach_sonne()`, dieselben Grenzen wie bei der Bewölkung). Erst bekommt jede Quelle ihre Stufe, dann gilt die mittlere.
+    Nachts und unter 6° Sonnenhöhe bleibt es bei der Bewölkung, Nebel bleibt, solange die Sonne kaum durchkommt.
+  - Die GeoSphere (`sund`) und der DWD (`SunD1`) nennen den Sonnenschein, MET Norway nur Wolken in drei Höhen. Daraus wird er
+    geschätzt (`metno._sonnenschein()`): Tiefe und mittelhohe verdecken die Sonne ganz, hohe zu 20 %, wenn sie senkrecht steht, und
+    umso mehr, je tiefer sie steht (`HOHE_WOLKEN`). Ebenso für die späteren Tage, je 6-Stunden-Block aus Anfang und Ende.
+    Fehlt die Angabe, gilt die Bewölkung.
+  - Nachgerechnet mit dem echten Code, Innere Stadt, vorher → nachher. „Falsch“: Das Symbol zeigt Sonne bei unter 10 %
+    gemessenem Sonnenschein oder keine bei über 70 % (beim ganzen Tag unter 15 und über 60 %). DWD mit echten Vorhersagen,
+    GeoSphere und MET Norway wie in der Tabelle oben.
+
+    | Falsche Symbole in % | Nov/Dez 2026 | Nov–Feb | März–Mai | Juni–Aug | Sep/Okt |
+    | --- | --- | --- | --- | --- | --- |
+    | 1 bis 3 Stunden voraus | 4,4 → 4,0 | 4,2 → 3,4 | 3,7 → 3,5 | 5,5 → 4,8 | 6,8 → 5,0 |
+    | 4 bis 6 Stunden voraus | 8,6 → 6,3 | 7,7 → 5,1 | 8,1 → 6,0 | 9,3 → 6,6 | 11,4 → 5,7 |
+    | 7 bis 9 Stunden voraus | 10,5 → 7,5 | 7,5 → 4,9 | 8,7 → 6,1 | 10,0 → 6,6 | 11,3 → 5,0 |
+    | trockener Tag, aus den Stunden (13 Stationen) | | 7,9 → 5,5 | 5,7 → 2,1 | 0,5 → 0,2 | 6,4 → 1,9 |
+    | trockener Tag von MET Norway (alle Stationen) | 25,0 → 24,0 | 14,9 → 14,1 | 7,4 → 3,6 | 2,1 → 0,4 | 12,2 → 6,1 |
+
+    Die erste Spalte mit allen echten Läufen und ihrem Verzug (Tage von MET Norway 3 bis 4 Tage voraus). In den Jahreszeiten
+    daneben ist der Gewinn ab der vierten Stunde überall gesichert; mit den Messwerten der Hohen Warte und von Schwechat kam
+    dasselbe heraus. Am meisten bringt es von März bis Oktober; im Winter ist der Gewinn klein, und über alle Stationen in
+    Österreich waren im November und Dezember 2026 etwa so viele Symbole falsch wie vorher.
+  - Verworfen: die Gesamtbewölkung nur anders einteilen (selbst mit den besten Grenzen je Jahreszeit von März bis Oktober 8 bis
+    10 statt 5 bis 6 % falsche Symbole), beim Tagessymbol der Mittelwert statt des Medians (nicht besser).
 - **Alte Vorhersagen zum Nachrechnen:** Jeder Lauf der Modelle seit 1.11.2026 liegt im offenen Archiv von Open-Meteo
   (`https://openmeteo.s3.amazonaws.com/data_run/<modell>/…/<variable>.om`, CC BY 4.0, Python-Paket `omfiles`):
   `geosphere_claef_austria` ist das Modell der GeoSphere, `ecmwf_ifs` das hinter MET Norway (auf 1 % Bewölkung gleich),
   `dwd_icon_eu_native` und `dwd_icon_d2_native` sind zwei des DWD. Nur für
   Auswertungen, keine Quelle der Seiten. Mengen sind dort auf 0,1 mm gerundet, aus 0,05 wird also „nass“: Bei der GeoSphere
-  zählt deshalb ihr Symbol. Von MOSMIX und vom Nowcast gibt es kein Archiv außer unserem.
+  zählt deshalb ihr Symbol. Aneinandergereihte neueste Läufe gibt es dort unter `data/` auch für frühere Jahre.
+  Alte Vorhersagen des DWD stehen bei Meteostat (Hinweis des Nutzers, 30.12.2026; CC BY 4.0): In
+  `https://data.meteostat.net/hourly/<Jahr>/11034.csv.gz` ist jeder Wert mit Quelle `dwd_mosmix` aus MOSMIX, vom Lauf um 9 Uhr UTC
+  für die nächsten 24 Stunden (Temperatur, Sonnenschein, Bewölkung, Wetter seit 2024, die Menge mit Lücken). Vorsicht bei
+  anderen Stationen: Dort stehen zum Teil Meldungen von Menschen darin. Vom Nowcast gibt es kein Archiv außer unserem.
 - **Ausfall der GeoSphere-Vorhersage** (`auswahl.py`, Wunsch des Nutzers, 29.12.2026: „DWD Open Data (opendata.dwd.de) als Failover“).
   Antwortet sie nicht oder unbrauchbar, führt der Reihe nach (`::warning::`; über Regen und Bewölkung stimmen auch dann alle ab):
   1. Deutscher Wetterdienst (`quellen/dwd.py`): MOSMIX_L, die Stationsvorhersage für Wien Innere Stadt (11034), also
@@ -753,7 +793,7 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
     Darunter misst die Station auch an klaren Tagen oft zu wenig Sonnenschein. An Sommerabenden tut sie das bis etwa 9°, dort steht
     dann manchmal „teilweise bewölkt“ statt „heiter“. Sonst zählt die gemeldete Bewölkung: stündlich, etwa 45 Minuten nach der
     vollen Stunde, nachts mit Lücken. Fehlt sie, gilt die Vorhersage, und im Log steht eine Zeile (keine Warnung).
-  - Danach geht die Bewölkung in die vorhergesagte über: Nach einer Stunde zählt das Gesehene noch 80 % (`ABKLINGEN`), nach zwei 64 %.
+  - Danach geht die Bewölkung in die vorhergesagte über: Nach einer Stunde zählt das Gesehene noch 70 % (`ABKLINGEN`), nach zwei 49 %.
     Regen in den nächsten Stunden bleibt Sache der Vorhersage und des Nowcasts.
   - Nachgerechnet mit dem echten Code, alle halben Stunden, in % der Fälle, vorher → nachher. Verglichen mit dem, was die Station
     danach maß („Jetzt“: die nächste halbe Stunde). „Widerspricht“ heißt: Das Symbol zeigt Sonne bei unter 10 % Sonnenschein oder
@@ -763,16 +803,14 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
     | --- | --- | --- | --- | --- | --- |
     | „Jetzt“: Regen falsch | 4,9 → 3,1 | 3,4 → 2,6 | 5,3 → 3,0 | 4,7 → 2,5 | 4,7 → 3,0 |
     | „Jetzt“: Symbol widerspricht der Sonne | 8,5 → 1,7 | 9,4 → 3,2 | 14,4 → 3,4 | 17,2 → 3,1 | 15,3 → 3,6 |
-    | Stunden 1 bis 6: Symbol widerspricht der Sonne | 6,8 → 5,7 | 7,8 → 5,7 | 13,5 → 6,8 | 16,7 → 8,2 | 15,7 → 9,1 |
-    | Stunden 1 bis 6: Bewölkung mindestens zwei Stufen daneben | 8,9 → 7,1 | 5,1 → 4,7 | 11,3 → 9,6 | 13,0 → 10,6 | 11,7 → 10,2 |
 
-    Die erste Spalte mit denselben Läufen wie bei der Mehrheit oben. Die Jahreszeiten (Oktober 2025 bis September 2026) mit dem
-    jeweils neuesten Lauf von ICON-D2, ICON-EU und ECMWF an Stelle unserer drei Vorhersagen, weil es deren alte Läufe so weit zurück
-    nicht gibt. Gesichert ist jeder Gewinn (Tage zufällig neu gezogen) außer 6,8 → 5,7 und 5,1 → 4,7. Regen in der laufenden Stunde
-    ist um 0,1 bis 0,5 Punkte seltener falsch. In Schwechat kam mit den dortigen Messwerten dasselbe heraus (Nov/Dez 2026). Der
-    Nowcast fehlt überall, weil es davon kein Archiv gibt.
-  - `ABKLINGEN`: Im Winter sind 0,7 bis 0,8 gleich gut und 0,85 schlechter, von Februar bis Oktober ist 0,8 besser als 0,7 (Symbol
-    widerspricht der Sonne: 8,3 → 6,8, 10,2 → 8,2 und 10,2 → 9,1 %).
+    Die erste Spalte mit allen echten Läufen, die Jahreszeiten (Oktober 2025 bis September 2026) mit ICON-D2, ICON-EU und ECMWF an
+    Stelle unserer drei Vorhersagen. Jeder Gewinn ist gesichert; in Schwechat kam mit den dortigen Messwerten dasselbe heraus
+    (Nov/Dez 2026). Auch den nächsten sechs Stunden hilft die Beobachtung: Das Symbol widersprach der Sonne danach in 6 bis 9
+    statt 7 bis 17 % der Fälle. Der Nowcast fehlt überall, weil es davon kein Archiv gibt.
+  - `ABKLINGEN`: bis 31.12.2026 0,8. Seit bei Tag der Sonnenschein zählt, ist die Vorhersage besser, und die Beobachtung darf
+    schneller verblassen: Über ein Jahr sind 0,65 bis 0,75 an allen drei Wiener Stationen gleich gut, 0,8 und mehr schlechter. Mit den
+    echten Läufen vom November und Dezember 2026 machen 0,7 bis 0,8 keinen Unterschied.
   - Verworfen: Mittel des Sonnenscheins über 20, 30 oder 60 Minuten (in jeder Jahreszeit schlechter), eine Regel für gemeldeten
     Nebel (15 Fälle, nach zwei Stunden nur noch ein Viertel davon), Regen an Nachbarstationen und gemessener Regen für die Stunden
     danach (hilft kaum).
@@ -787,8 +825,8 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
   an und merke dir einen Monat, damit wir später nachbessern können“): was jede Quelle in den letzten 31 Tagen vorhergesagt
   hat und was die Seiten nach dem Abgleich zeigten („Angezeigt“, dazu die Messung, von der sie ausgingen). Alle drei Stunden
   ein Eintrag für alle zugleich mit 48 Stunden (Nowcast: drei; DWD: sieben Tage, weil es seine alten Vorhersagen sonst
-  nirgends gibt), je Größe getrennt (Temperatur, Niederschlag, Symbolcode, Wind), zusammen rund 1,5 MB. Die
-  Datei muss wie die Ablage in jedem Deploy dabei sein.
+  nirgends vollständig gibt), je Größe getrennt (Temperatur, Niederschlag, Symbolcode, Wind, Sonnenschein), zusammen rund
+  1,6 MB. Die Datei muss wie die Ablage in jedem Deploy dabei sein.
   Lässt sie sich einmal nicht holen, beginnt sie neu (`::notice::`); deshalb sichert Schritt 5d sie bei jedem Lauf 31 Tage
   lang als Artefakt `wetter-archiv`. Kein Workflow liest das Artefakt; von Hand legt `vergleiche_wetter.py --datei` mehrere
   Stände zusammen. Zweck: je Größe die Quelle zeigen, die in Wien besser trifft, und den Abgleich nachstellen, mit Zahlen aus

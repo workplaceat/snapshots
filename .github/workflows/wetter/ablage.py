@@ -45,7 +45,7 @@ def packen(ablage: Ablage) -> dict:
             name: {
                 "abgerufen": s.abgerufen.isoformat(timespec="seconds"),
                 "stunden": [[x.zeit.isoformat(timespec="minutes"), _rund(x.temperatur), x.code, _rund(x.niederschlag),
-                             _rund(x.wind), _rund(x.boeen)] for x in s.stunden],
+                             _rund(x.wind), _rund(x.boeen), _rund(x.sonne)] for x in s.stunden],
                 "tage": [[t.datum.isoformat(), t.code, t.max, t.min, t.niederschlag,
                           [[b.beginn.isoformat(timespec="minutes"), b.code] for b in t.bloecke]] for t in s.tage],
                 **({"gueltig_bis": s.gueltig_bis.isoformat(timespec="seconds")} if s.gueltig_bis else {}),
@@ -59,7 +59,7 @@ def packen(ablage: Ablage) -> dict:
 
 
 def _stunde(werte: list, quelle: str) -> Stunde:
-    zeit, temperatur, code, menge, wind, boeen = werte
+    zeit, temperatur, code, menge, wind, boeen, *rest = werte  # den Sonnenschein gibt es erst seit 31.12.2026
     beginn = modell.zeitpunkt(zeit, "ablage.zeit")
     symbol = modell.zahl(code, "ablage.code", pflicht=quelle != modell.NOWCAST)
     return Stunde(
@@ -70,6 +70,7 @@ def _stunde(werte: list, quelle: str) -> Stunde:
         niederschlag=modell.zahl(menge, "ablage.niederschlag"),
         wind=modell.zahl(wind, "ablage.wind"),
         boeen=modell.zahl(boeen, "ablage.boeen"),
+        sonne=modell.zahl(rest[0], "ablage.sonne") if rest else None,
     )
 
 

@@ -3,7 +3,8 @@ MET Norway Locationforecast 2.0 (https://api.met.no), Lizenz CC BY 4.0.
 
 Liefert die Tage, die das GeoSphere-Modell nicht mehr abdeckt (bis etwa 9 Tage).
 Verwendet werden die 6-Stunden-Blöcke ab 00/06/12/18 UTC mit Symbol, Höchst-/Tiefstwert
-und Niederschlag (einlesen()).
+und Niederschlag (einlesen()). Bleibt es bei Tag trocken, zählt statt des Symbols, wie viel Sonne die Wolken durchlassen
+(_sonnenschein()).
 
 Dazu stündliche Werte für die ersten rund 2,5 Tage (stunden_einlesen()): eine der drei Stimmen bei Regen und Bewölkung und
 die zweite Reserve, wenn weder die GeoSphere noch der Deutsche Wetterdienst antwortet (siehe auswahl.py). Außerhalb
@@ -17,6 +18,8 @@ Zeit deshalb als `gueltig_bis` mit, und so lange fragt sammeln.py nicht.
 
 from __future__ import annotations
 
+import math
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from typing import Optional
@@ -26,6 +29,7 @@ import requests
 from .. import modell, sonne
 from ..modell import Block, DatenFehler, Stand, Stunde, Tag
 from ..ort import BREITE, HOEHE, LAENGE
+from ..wettercodes import BEDECKT, nach_sonne
 from .abruf import hole, json_objekt
 
 DATEI = "metno.json"
@@ -34,6 +38,10 @@ URL = "https://api.met.no/weatherapi/locationforecast/2.0/complete"
 ABLAUF = "expires"  # unter diesem Namen steht die Kopfzeile `Expires` in den Rohdaten
 # Länger gilt keine Vorhersage: Eine falsche Angabe hielte sonst die Tage der Woche an
 MAX_GUELTIG = timedelta(hours=3)
+
+# So viel von der Sonne verdecken hohe Wolken, wenn sie senkrecht darüber steht. Je tiefer sie steht, desto länger ist der
+# Weg durch die Wolken; ab etwa 12° abwärts verdecken sie die Sonne ganz.
+HOHE_WOLKEN = 0.2
 
 # MET-Symbol (ohne _day/_night) → GeoSphere-Symbolcode (wettercodes.py)
 SYMBOLE = {
@@ -95,6 +103,36 @@ def _reihe(daten: dict) -> list:
     return reihe
 
 
+def _wolken(eintrag: dict) -> dict:
+    return ((eintrag.get("data") or {}).get("instant") or {}).get("details") or {}
+
+
+def _sonnenschein(wolken: dict, zeit: datetime) -> Optional[float]:
+    """
+    Der Anteil der Zeit, in dem die Sonne scheint (0 bis 1), geschätzt aus tiefen, mittelhohen und hohen Wolken: Einen
+    Sonnenschein nennt MET Norway nicht. zeit: für welchen Sonnenstand. None: Die Angaben fehlen oder sind unbrauchbar.
+    """
+    try:
+        tief, mittel, hoch = (modell.zahl(wolken.get(f"cloud_area_fraction_{s}"), "metno.cloud_area_fraction")
+                              for s in ("low", "medium", "high"))
+    except DatenFehler:
+        return None
+    if tief is None or mittel is None or hoch is None:
+        return None
+    verdeckt = HOHE_WOLKEN / max(HOHE_WOLKEN, math.sin(math.radians(sonne.hoehe(zeit))))
+    return (1 - tief / 100) * (1 - mittel / 100) * (1 - verdeckt * hoch / 100)
+
+
+def _nach_sonnenschein(block: Block, wolken: dict[float, dict]) -> Block:
+    """Trockene Blöcke bei Tag: Stufe der Bewölkung nach dem Sonnenschein am Anfang und am Ende. wolken: je Zeitpunkt."""
+    if not block.ist_tag or block.code > BEDECKT:
+        return block
+    beginn = block.beginn.timestamp()
+    anteile = [s for z in (beginn, beginn + 6 * 3600)
+               if (s := _sonnenschein(wolken.get(z, {}), block.mitte)) is not None]
+    return replace(block, code=nach_sonne(sum(anteile) / len(anteile))) if anteile else block
+
+
 def stunden_einlesen(daten: dict) -> tuple[Stunde, ...]:
     """
     Die stündlichen Werte. MET nennt Symbol und Niederschlag für die Stunde ab `time`, die Seiten zeigen sie wie
@@ -113,7 +151,7 @@ def stunden_einlesen(daten: dict) -> tuple[Stunde, ...]:
         zeit = modell.zeitpunkt(eintrag.get("time"), "metno.time")
         code = symbolcode((eine.get("summary") or {}).get("symbol_code", ""))
         menge = modell.zahl((eine.get("details") or {}).get("precipitation_amount"), "metno.precipitation_amount")
-        werte = (d.get("instant") or {}).get("details") or {}
+        werte = _wolken(eintrag)
         code_bis, menge_bis = davor[1:] if davor and davor[0] == zeit else (code, None)
         stunden.append(Stunde(
             zeit=zeit,
@@ -123,6 +161,7 @@ def stunden_einlesen(daten: dict) -> tuple[Stunde, ...]:
             niederschlag=menge_bis,
             wind=modell.km_h(modell.zahl(werte.get("wind_speed"), "metno.wind_speed")),
             boeen=modell.km_h(modell.zahl(werte.get("wind_speed_of_gust"), "metno.wind_speed_of_gust")),
+            sonne=_sonnenschein(werte, zeit - timedelta(minutes=30)) if sonne.ist_tag(zeit) else None,
         ))
         davor = (zeit + timedelta(hours=1), code, menge)
     return tuple(stunden)
@@ -131,10 +170,9 @@ def stunden_einlesen(daten: dict) -> tuple[Stunde, ...]:
 def einlesen(daten: dict) -> tuple[Tag, ...]:
     """Tage (Wiener Datum) aus den 6-Stunden-Blöcken; nur Tage mit mindestens drei Blöcken."""
     bloecke: dict[date, list[tuple[Block, float, float, float]]] = {}
-    for eintrag in _reihe(daten):
-        if not isinstance(eintrag, dict):
-            continue
-        beginn = modell.zeitpunkt(eintrag.get("time"), "metno.time")
+    eintraege = [(modell.zeitpunkt(e.get("time"), "metno.time"), e) for e in _reihe(daten) if isinstance(e, dict)]
+    wolken = {zeit.timestamp(): _wolken(e) for zeit, e in eintraege}
+    for beginn, eintrag in eintraege:
         utc = beginn.astimezone(modell.ZoneInfo("UTC"))
         sechs = (eintrag.get("data") or {}).get("next_6_hours")
         if utc.hour % 6 or utc.minute or not isinstance(sechs, dict):
@@ -144,7 +182,7 @@ def einlesen(daten: dict) -> tuple[Tag, ...]:
         hoch = modell.temperatur(d.get("air_temperature_max"), "metno.air_temperature_max")
         tief = modell.temperatur(d.get("air_temperature_min"), "metno.air_temperature_min")
         menge = modell.zahl(d.get("precipitation_amount"), "metno.precipitation_amount") or 0.0
-        block = Block(beginn, code)  # zählt zum Tag seiner Mitte (Wiener Zeit)
+        block = _nach_sonnenschein(Block(beginn, code), wolken)  # zählt zum Tag seiner Mitte (Wiener Zeit)
         bloecke.setdefault(block.mitte.date(), []).append((block, hoch, tief, menge))  # type: ignore[arg-type]
 
     tage = []
