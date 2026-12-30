@@ -591,6 +591,7 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
   nicht-kommerziell). Stattdessen frei und auch kommerziell nutzbar (CC BY 4.0, Quellenangabe in der Fußzeile):
   - Vorhersagepunkt für alle Quellen: Wien Hauptbahnhof (`ort.py`, Wunsch des Nutzers). Dort gibt es
     keine Messstation; die nächste ist Innere Stadt (etwa 1,6 km), alle anderen liegen über 7 km entfernt.
+  - Temperatur: immer vom Deutschen Wetterdienst (siehe „Temperatur vom Deutschen Wetterdienst“).
   - GeoSphere Austria: aktuelle Werte von der Messstation Wien Innere Stadt (11034, Ersatz Hohe Warte 11035),
     Stunden und die ersten Tage aus dem Modell `nwp-v2-1h-1km` (1 km, etwa 61 h ab Modelllauf). Ein Tag kommt
     von GeoSphere, solange die Stunden ihn bis 18 Uhr abdecken (meist heute bis übermorgen).
@@ -616,6 +617,20 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
 - „Heute“ umfasst nur die Zeit vom Stand bis Mitternacht: Die Vorhersage beginnt jetzt, gefallene Mengen
   liefert keine Quelle. Deshalb heißt die Zeile auf der Seite „Jetzt“ „Niederschlag bis 24 Uhr“; Min/Max von
   „Heute“ gelten ebenso nur für den Rest des Tages.
+- **Temperatur vom Deutschen Wetterdienst** (`modell.TEMPERATUR`, seit 30.12.2026; Idee des Nutzers vom 29.12.: „wir zeigen
+  immer den besseren Wert“ je Größe): alle Stunden und Tage, auch die von MET Norway (`abgleich.mit_temperatur()`). Symbol
+  und Niederschlag bleiben zusammen bei GeoSphere und MET Norway.
+  - Gemessen vom 29.12., 7 Uhr, bis 30.12.2026, 9 Uhr, jeweils mit dem neuesten Lauf, der mindestens 4 Stunden alt war,
+    mittlerer Fehler (in Klammern die mittlere Abweichung): Innere Stadt GeoSphere 1,6 °C (−1,5), DWD 0,4 °C (+0,1), der DWD
+    in allen 26 Stunden näher; vier Wiener Stationen 1,8 und 0,5 °C; 39 Stationen in Österreich 2,0 und 1,2 °C, an 34 davon
+    der DWD besser. Mit 10 Stunden alten Läufen ebenso. MET Norway in der Nacht 2,0 °C (12 Stunden). Das ist erst eine
+    Wetterlage; für die späteren Tage der Woche und für den Niederschlag gibt es noch keine Zahlen.
+  - Vermutlicher Grund: MOSMIX ist eine statistisch nachbearbeitete Vorhersage für genau diese Station, GeoSphere und
+    MET Norway liefern den Wert einer Rasterzelle ihres Modells.
+  - Fällt er aus, gilt seine letzte abgelegte Vorhersage noch 24 Stunden (`MAX_ALTER_TEMPERATUR`), danach die Temperatur der
+    übrigen Vorhersage (`::warning::`); ebenso, wenn ihm eine kommende Stunde fehlt (sonst gäbe es einen Sprung).
+  - Schnee und Schneeregen werden ab 3 °C zu gleich starkem Regen (`wettercodes.zur_temperatur()`): Die GeoSphere kann es für
+    kälter halten, und „Schnee, 4 °C“ passt nicht zusammen. Umgekehrt (Regen bei Frost) wird nichts geändert.
 - **Ausfall der GeoSphere-Vorhersage** (`auswahl.py`, Wunsch des Nutzers, 29.12.2026: „DWD Open Data (opendata.dwd.de) als Failover“).
   Antwortet sie nicht oder unbrauchbar, gilt der Reihe nach (`::warning::`, in der Fußzeile steht die Quelle):
   1. Deutscher Wetterdienst (`quellen/dwd.py`): MOSMIX_L, die Stationsvorhersage für Wien Innere Stadt (11034), also
@@ -648,7 +663,8 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
   - Gemessen an 40 Stationen unter 600 m, mittlerer Fehler nach einer und drei Stunden: DWD (27. bis 29.12.2026) ohne Abgleich
     1,16 und 1,19 °C, mit Abgleich 0,62 und 1,00 °C. GeoSphere (nur 29.12.) ohne 2,05 und 2,05 °C, mit 0,78 und 1,43 °C. Die
     85 % sind ein Mittelweg: Die GeoSphere lag in Wien den ganzen Tag gleichmäßig zu tief (dafür wären 95 % besser), der DWD trifft in
-    Wien fast genau (dafür 60 bis 75 %; mit 85 % ist er dort nach drei Stunden um 0,04 °C schlechter als mit 75 %).
+    Wien fast genau (dafür 60 bis 75 %; mit 85 % ist er dort nach drei Stunden um 0,04 °C schlechter als mit 75 %). Am
+    30.12. mit den Werten der Nacht nachgerechnet: unverändert, auch der Nowcast hilft der Temperatur weiter nicht.
   - Warum der Nowcast bei der Temperatur nicht zählt: Er kennt zwar den Messwert, fällt aber binnen einer Viertelstunde zum
     Modell der GeoSphere zurück und bringt dessen Fehler mit. An denselben Stationen am 29.12.2026 abends, 60 bis 90 Minuten
     voraus (117 Vergleiche, mit 85 %): Vorhersage der GeoSphere ohne ihn 0,75 °C, mit einem Viertel seines Unterschieds 0,94,
@@ -668,8 +684,8 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
   Wind), zusammen rund 1 MB. Nachträglich gibt es das nirgends. Die Datei muss wie die Ablage in jedem Deploy dabei sein.
   Lässt sie sich einmal nicht holen, beginnt sie neu (`::notice::`); deshalb sichert Schritt 5d sie bei jedem Lauf 31 Tage
   lang als Artefakt `wetter-archiv`. Kein Workflow liest das Artefakt; von Hand legt `vergleiche_wetter.py --datei` mehrere
-  Stände zusammen. Zweck: je Größe die Quelle zeigen, die in Wien besser trifft, und den Abgleich nachstellen. Welche
-  Vorhersage gilt, ist noch nicht umgestellt; entschieden wird mit Zahlen aus
+  Stände zusammen. Zweck: je Größe die Quelle zeigen, die in Wien besser trifft, und den Abgleich nachstellen. Umgestellt
+  ist bisher nur die Temperatur; Niederschlag und Symbol mit Zahlen aus
   `python .github/workflows/vergleiche_wetter.py` (Fehler je Quelle und Vorlaufzeit, gegen die Messwerte der Station Innere
   Stadt). Dabei beachten: Symbol und Niederschlag gehören aus
   derselben Quelle, sonst steht eine Sonne neben 2 mm Regen. Feuchte und Wind zeigen die Seiten nur als Messwert.

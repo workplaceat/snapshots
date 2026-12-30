@@ -7,21 +7,26 @@ geantwortet hat:
 3. MET Norway
 4. hat keine geantwortet: von der zuletzt abgerufenen, solange sie weit genug reicht
 
+Die Temperatur kommt immer vom Deutschen Wetterdienst (modell.TEMPERATUR), notfalls vom letzten Abruf: Er sagt für die
+Station vorher, an der auch gemessen wird, und lag dort viel näher als die GeoSphere (CLAUDE.md, „Wetterseiten“). Symbol und
+Niederschlag bleiben zusammen bei der Quelle oben, sonst stünde eine Sonne neben 2 mm Regen.
+
 Die späteren Tage kommen von MET Norway, die aktuellen Werte von der Messstation; beide notfalls vom letzten Abruf. Weicht
 etwas vom Normalfall ab, gibt es eine Warnung am Lauf.
 
-Wie Messwert, Nowcast und Vorhersage ineinander übergehen, steht in abgleich.py. Soll je Größe die Quelle gelten, die in Wien
-am besten trifft (vergleiche_wetter.py), gehört das hierher.
+Wie Messwert, Nowcast und Vorhersage ineinander übergehen, steht in abgleich.py. Welche Quelle in Wien je Größe am besten
+trifft, zeigt vergleiche_wetter.py.
 """
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime
 from typing import Mapping, Optional
 
 from . import abgleich, modell
 from .ablage import Ablage
-from .modell import Messung, Stunde, Tag
+from .modell import Messung, Stand, Stunde, Tag
 
 
 def _warnen(text: str) -> None:
@@ -65,6 +70,11 @@ def _messung(ablage: Ablage, ausfaelle: Mapping[str, Exception], jetzt: datetime
     return messung
 
 
+def _temperatur(ablage: Ablage, jetzt: datetime) -> Optional[Stand]:
+    stand = ablage.staende.get(modell.TEMPERATUR)
+    return stand if stand and jetzt - stand.abgerufen <= modell.MAX_ALTER_TEMPERATUR else None
+
+
 def _nowcast(ablage: Ablage, jetzt: datetime) -> tuple[Stunde, ...]:
     """Fehlt er, gilt der Niederschlag der Vorhersage; deshalb keine Warnung (sammeln.py nennt den Ausfall im Log)."""
     stand = ablage.staende.get(modell.NOWCAST)
@@ -76,7 +86,15 @@ def zeigen(ablage: Ablage, ausfaelle: Mapping[str, Exception], jetzt: datetime) 
     quelle = _quelle(ablage, ausfaelle, jetzt)
     stand = ablage.staende[quelle]
     messung = _messung(ablage, ausfaelle, jetzt)
-    return modell.zusammenfuehren(
-        messung, abgleich.abstimmen(stand.stunden, _nowcast(ablage, jetzt), messung),
-        _spaetere_tage(ablage, ausfaelle, jetzt, quelle), jetzt,
-        vorhersage_von=stand.abgerufen if quelle in ausfaelle else None, quelle=quelle)
+    stunden, tage = stand.stunden, _spaetere_tage(ablage, ausfaelle, jetzt, quelle)
+    temperatur_von = None
+    if quelle != modell.TEMPERATUR:
+        andere = _temperatur(ablage, jetzt)
+        if andere and (ersetzt := abgleich.mit_temperatur(stunden, tage, andere.stunden, jetzt)):
+            (stunden, tage), temperatur_von = ersetzt, modell.TEMPERATUR
+        else:
+            grund = type(ausfaelle[modell.TEMPERATUR]).__name__ if modell.TEMPERATUR in ausfaelle else "Lücken"
+            _warnen(f"{modell.TEMPERATUR} nicht verfügbar ({grund}) – Temperatur von {quelle}.")
+    return replace(modell.zusammenfuehren(
+        messung, abgleich.abstimmen(stunden, _nowcast(ablage, jetzt), messung), tage, jetzt,
+        vorhersage_von=stand.abgerufen if quelle in ausfaelle else None, quelle=quelle), temperatur_von=temperatur_von)
