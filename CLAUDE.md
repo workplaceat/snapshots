@@ -578,12 +578,12 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
 
 - Code modular in `.github/workflows/wetter/`, Aufbau **Quellen → Ablage → Anzeige** (Nutzer, 29.12.2026: „Quellen -> Cache ->
   Anzeige“, „sehr modular und clever“): `sammeln.py` holt alle `quellen/` gleichzeitig (`geosphere`, `dwd`, `metno`,
-  `nowcast`, `station`; gemeinsam `abruf`, `datahub`) und füllt die Ablage (`ablage.py`), `auswahl.py` entscheidet allein aus
-  ihr, was gezeigt wird → `modell.zusammenfuehren()` → `seiten/<seite>.py`; dazu `wettercodes`, `sonne`, `symbole`,
+  `nowcast`, `station`, `beobachter`; gemeinsam `abruf`, `datahub`) und füllt die Ablage (`ablage.py`), `auswahl.py` entscheidet
+  allein aus ihr, was gezeigt wird → `modell.zusammenfuehren()` → `seiten/<seite>.py`; dazu `wettercodes`, `sonne`, `symbole`,
   `format`, `layout`, `farben`, `ort`. Welches Modul welches verwenden darf, prüft `Aufbau` in `tests/test_wetter.py`.
   Neue Quelle = neues Modul in `quellen/` + Name in `modell.py` + Eintrag in `VORHERSAGEN` (`quellen/__init__.py`): Damit
   steht sie in Ablage und Archiv; gezeigt wird sie erst, wenn `auswahl.py` sie nimmt. `abgleich.py` stimmt Messwert, Nowcast
-  und Vorhersage aufeinander ab.
+  und Vorhersage aufeinander ab, `himmel.py` richtet Symbol und Bewölkung danach, was gerade zu sehen ist.
   Einstieg `.github/workflows/erstelle_wetter.py`, Workflow-Schritt **5b** (eigener Schritt, ohne Secrets).
   Neue Seite = neues Modul in `seiten/` + Eintrag in `SEITEN`; der Workflow liest die Liste über
   `erstelle_wetter.py --liste`.
@@ -595,6 +595,7 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
   - GeoSphere Austria: aktuelle Werte von der Messstation Wien Innere Stadt (11034, Ersatz Hohe Warte 11035),
     Stunden und die ersten Tage aus dem Modell `nwp-v2-1h-1km` (1 km, etwa 61 h ab Modelllauf). Ein Tag kommt
     von GeoSphere, solange die Stunden ihn bis 18 Uhr abdecken (meist heute bis übermorgen).
+  - Gemeldete Bewölkung: von der Wetterwarte Hohe Warte, aus den Wetterbeobachtungen des DWD (`quellen/beobachter.py`, 7 KB).
   - MET Norway (`locationforecast/2.0/complete`): 6-Stunden-Blöcke für die restlichen Tage der Woche, Stundenwerte als eine der
     drei Stimmen bei Regen und Bewölkung (siehe „Über Regen und Sonne entscheidet die Mehrheit“).
     Verlangt einen User-Agent mit Kontakt: nur die Repo-Adresse, keine Personendaten. Und dieselbe Vorhersage darf man erst
@@ -605,6 +606,9 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
 - Wettercodes sind die GeoSphere-Symbolcodes `sy` 1–32 (Liste aus der „Hilfestellung“-PDF zum Datensatz);
   MET-Symbole werden darauf abgebildet (`metno.symbolcode()`). Keine Regenwahrscheinlichkeit verfügbar → die
   Seiten zeigen Niederschlagsmengen (mm). „Gefühlt“ = Windchill aus Messwerten (ab 5 km/h, bis 10 °C).
+  Auch die Grenzen sind die der GeoSphere (an ihren Läufen vom 30.12.2026 nachgerechnet): Niederschlag ab 0,1 mm in der Stunde,
+  „normal“ ab 1 mm, „stark“ ab 5 mm; Bewölkung bis 10, 30, 60 und unter 90 %. Die Stärke richtet sich immer nach der gezeigten
+  Menge, die Art (Regen, Schauer, Schnee) nach der Vorhersage (`wettercodes.zur_menge()`).
 - Tagessymbol: Niederschlag/Gewitter des Tages haben Vorrang, sonst der Median der Bewölkung bei Tageslicht
   (`modell.tagescode()`), damit eine bedeckte Nachtstunde nicht jeden Tag „bedeckt“ macht. Unter mehreren
   Niederschlagscodes zählt das stärkste Wetter, nicht der höchste Code (die Codes sind nicht nach Stärke
@@ -647,10 +651,10 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
     Schneeregen bei 3 bis 5 °C auf den Seiten, weil es erst um 23 Uhr unter 3 °C hatte.
 - **Über Regen und Sonne entscheidet die Mehrheit** (`abgleich.nach_mehrheit()`, seit 30.12.2026; Wünsche des Nutzers: „Finde
   den Sweetspot bei der Kombination der Quellen“, „Prüfe, ob du den Sweetspot … gefunden hast“). GeoSphere, DWD und MET Norway
-  (`modell.STIMMEN`) sagen allein alle zu oft Regen voraus. Regen steht nur da, wenn ihn zwei von ihnen sehen (ab 0,1 mm in der
+  sagen allein alle zu oft Regen voraus. Regen steht nur da, wenn ihn zwei von ihnen sehen (ab 0,1 mm in der
   Stunde) und das Mittel aller Mengen mindestens 0,15 mm ist (`EINIG_AB`; zwischen 0,10 und 0,20 kaum Unterschied). Gezeigt wird
-  dieses Mittel, mit dem Symbol der GeoSphere, wenn sie Regen sieht. Bei den Wolken gilt die mittlere Meinung, bei zweien die
-  trübere. Zuerst (PR 65, ebenfalls 30.12.2026) stimmten nur GeoSphere und MET Norway ab: Das zeigte zu wenig Regen.
+  dieses Mittel, die Art (Regen, Schnee) von der GeoSphere, wenn sie welchen sieht. Bei den Wolken gilt die mittlere Meinung, bei
+  zweien die trübere. Zuerst (PR 65, ebenfalls 30.12.2026) stimmten nur GeoSphere und MET Norway ab: Das zeigte zu wenig Regen.
   - Nachgerechnet mit dem echten Code und allen Läufen vom 1.11. bis 30.12.2026, Blick jeweils um 7 Uhr auf heute und morgen
     (`GeoSphere allein → zwei Stimmen → Mehrheit`). „Falsch“: Regen angesagt und trocken oder umgekehrt.
 
@@ -671,12 +675,18 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
     die Grenze von 0,15 mm.
   - **Viel mehr geben diese Quellen nicht her:** Ein lernendes Verfahren mit allen drei Vorhersagen samt Nachbarstunden, an
     anderen Tagen trainiert, lag in Österreich bei 11,1 und 12,5 falschen Tagen von 100 (diese Regel 10,5 und 12,3), in Wien bei
-    12,0 und 10,3 (12,4 und 12,1).
+    12,0 und 10,3 (12,4 und 12,1). Beim Sonnenanteil ebenso: 15 und 18 Prozentpunkte daneben in Wien, 18 und 20 in Österreich
+    (diese Regel, stundenweise gerechnet: 15 und 17, 19 und 20). Auch die Sonnenscheindauer der drei Modelle statt ihrer
+    Bewölkung trifft nicht besser.
   - Was die GeoSphere allein ansagen darf: ab 1 mm in der Stunde (gezeigt wird das Mittel) und Gewitter, weil die anderen
     Modelle dafür zu grob sind. **Für Sommer und Gewitter gibt es noch keine Zahlen**; ab Mai nachrechnen.
-  - DWD und MET Norway zählen aus der Ablage noch 24 Stunden (`MAX_ALTER_ERGAENZUNG`). Danach oder ohne Stundenwerte stimmen nur
+  - Jede der drei zählt aus der Ablage noch 24 Stunden (`MAX_ALTER_ERGAENZUNG`). Danach oder ohne Stundenwerte stimmen nur
     die übrigen ab (`::warning::`); sind es zwei, müssen beide Regen sehen.
-  - Ein Ersatz der GeoSphere gilt allein: Der DWD traf ohne MET Norway mindestens so gut wie mit ihm (drei Tage).
+  - Fällt die GeoSphere aus, führt der DWD, und ihr letzter Lauf aus der Ablage stimmt mit. Falsche Tage in den zwei Monaten,
+    DWD allein → so, mit einem um 6, 12 oder 20 Stunden älteren Lauf (ICON-EU an Stelle von MOSMIX): Wien heute 30 → 21, 26, 25
+    (von 225), morgen 37 → 28, 31, 31 (von 219); Österreich heute 297 → 207, 214, 233 (von 2206), morgen 311 → 276, 279, 278 (von
+    2164). Mit der echten Vorhersage des DWD (drei Tage) in Österreich 166 → 172 und 216 → 211 falsche Tage, aber bessere Mengen.
+    Bis 30.12.2026 galt der DWD dann allein.
   - Verworfen: ein Spielraum von ein bis drei Stunden, in denen die anderen den Regen sehen dürfen (hilft nur bei zwei Stimmen),
     und die vorigen Läufe der GeoSphere mitteln (kaum besser). An den späteren Tagen ist nichts zu tun: MET Norway zeigt Regen
     dort erst ab 0,5 mm in sechs Stunden.
@@ -689,7 +699,7 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
   Auswertungen, keine Quelle der Seiten. Mengen sind dort auf 0,1 mm gerundet, aus 0,05 wird also „nass“: Bei der GeoSphere
   zählt deshalb ihr Symbol. Von MOSMIX und vom Nowcast gibt es kein Archiv außer unserem.
 - **Ausfall der GeoSphere-Vorhersage** (`auswahl.py`, Wunsch des Nutzers, 29.12.2026: „DWD Open Data (opendata.dwd.de) als Failover“).
-  Antwortet sie nicht oder unbrauchbar, gilt der Reihe nach (`::warning::`, in der Fußzeile steht die Quelle):
+  Antwortet sie nicht oder unbrauchbar, führt der Reihe nach (`::warning::`; über Regen und Bewölkung stimmen auch dann alle ab):
   1. Deutscher Wetterdienst (`quellen/dwd.py`): MOSMIX_L, die Stationsvorhersage für Wien Innere Stadt (11034), also
      dieselbe Station wie die Messwerte; stündlich, zehn Tage, alle 6 Stunden neu, ein Abruf mit 17 KB. Auch die Tage
      kommen dann von dort. Älter als 24 Stunden gilt sie nicht.
@@ -704,7 +714,8 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
   was kam, mit Abrufzeit als `wetter/vorhersage.json`; von einer ausgefallenen Quelle bleibt der vorige Stand. Antwortet keine,
   entstehen die Seiten aus der neuesten abgelegten (`::warning::`); Messwert, Stunden und Tage bleiben aktuell, und in der
   Fußzeile steht „Vorhersage vom …“. Fehlt nur MET Norway, kommen die späteren Tage der Woche vom letzten Abruf. Auch die
-  letzte Messung steht darin und gilt bis zu zwei Stunden, wenn die Station nicht antwortet. Anlass: Am
+  letzte Messung steht darin und gilt bis zu zwei Stunden, wenn die Station nicht antwortet, dazu die zuletzt gemeldete
+  Bewölkung (sechs Stunden). Die Fußzeile nennt jeden Wetterdienst, von dem etwas auf der Seite steht. Anlass: Am
   28./29.12.2026 scheiterten 13 von 23 Läufen an der Vorhersage, die Seiten waren bis zu 12 Stunden alt. Die Datei muss in
   jedem Deploy dabei sein, sonst ist sie weg; `wetter_schritt.sh` nimmt sie mit, wenn es den veröffentlichten Stand
   übernimmt. Mindestens 12 Stunden müssen noch vor ihr liegen (`MIN_STUNDEN`).
@@ -729,12 +740,49 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
   - Niederschlag: die Menge vom Nowcast. Widerspricht ihr das Symbol der Vorhersage, wird es angepasst
     (`wettercodes.zur_menge()`): Wolken, wenn es trocken bleibt, sonst Regen, Schneeregen oder Schnee nach Temperatur. Ein
     vorhergesagtes Gewitter bleibt, weil der Nowcast nur verschiebt, was schon da ist. Ob er beim Regen besser trifft, ist
-    noch nicht gemessen.
+    noch nicht gemessen. In der laufenden Stunde zählt mindestens, was die Station in den letzten zehn Minuten gemessen hat.
   - Anpassen nur mit Messwerten: `ABKLINGEN` ist an drei Wintertagen bestimmt. Über November und Dezember 2026 nachgerechnet
     (mit GeoSphere und MET Norway, vom Fehler der Vortage befreit, als Ersatz für alte Vorhersagen des DWD) wären 90 % um
     0,01 °C besser: kein Grund, etwas zu ändern. Im Archiv sammelt sich, was es dafür braucht (nächste Punkte).
+- **„Jetzt“ und die nächsten Stunden nach dem, was zu sehen ist** (`himmel.py`, seit 30.12.2026; Idee des Nutzers: „Es gibt auch
+  öffentliche, aktuelle Daten von Wetterstationen, die wir verwenden könnten“). Davor kam das Symbol für „Jetzt“ aus der Vorhersage.
+  - Ob es regnet, sagt die Station Innere Stadt: ab 0,1 mm in den letzten zehn Minuten, oder wenn ihr Regenmelder mindestens fünf
+    davon anschlägt. Beides und der Sonnenschein kommen mit den übrigen Messwerten, ohne weitere Anfrage.
+  - Wie bewölkt es ist, sagt bei Tageslicht der Sonnenschein dieser zehn Minuten: ab 80 % sonnig oder heiter, ab 10 % teilweise
+    bewölkt, darunter stark bewölkt oder bedeckt (was davon, sagt die Meldung oder die Vorhersage). Das gilt erst ab 6° Sonnenhöhe:
+    Darunter misst die Station auch an klaren Tagen oft zu wenig Sonnenschein. An Sommerabenden tut sie das bis etwa 9°, dort steht
+    dann manchmal „teilweise bewölkt“ statt „heiter“. Sonst zählt die gemeldete Bewölkung: stündlich, etwa 45 Minuten nach der
+    vollen Stunde, nachts mit Lücken. Fehlt sie, gilt die Vorhersage, und im Log steht eine Zeile (keine Warnung).
+  - Danach geht die Bewölkung in die vorhergesagte über: Nach einer Stunde zählt das Gesehene noch 80 % (`ABKLINGEN`), nach zwei 64 %.
+    Regen in den nächsten Stunden bleibt Sache der Vorhersage und des Nowcasts.
+  - Nachgerechnet mit dem echten Code, alle halben Stunden, in % der Fälle, vorher → nachher. Verglichen mit dem, was die Station
+    danach maß („Jetzt“: die nächste halbe Stunde). „Widerspricht“ heißt: Das Symbol zeigt Sonne bei unter 10 % Sonnenschein oder
+    keine bei über 70 %.
+
+    | | Nov/Dez 2026 | Nov–Jän | Feb–Apr | Mai–Juli | Aug–Okt |
+    | --- | --- | --- | --- | --- | --- |
+    | „Jetzt“: Regen falsch | 4,9 → 3,1 | 3,4 → 2,6 | 5,3 → 3,0 | 4,7 → 2,5 | 4,7 → 3,0 |
+    | „Jetzt“: Symbol widerspricht der Sonne | 8,5 → 1,7 | 9,4 → 3,2 | 14,4 → 3,4 | 17,2 → 3,1 | 15,3 → 3,6 |
+    | Stunden 1 bis 6: Symbol widerspricht der Sonne | 6,8 → 5,7 | 7,8 → 5,7 | 13,5 → 6,8 | 16,7 → 8,2 | 15,7 → 9,1 |
+    | Stunden 1 bis 6: Bewölkung mindestens zwei Stufen daneben | 8,9 → 7,1 | 5,1 → 4,7 | 11,3 → 9,6 | 13,0 → 10,6 | 11,7 → 10,2 |
+
+    Die erste Spalte mit denselben Läufen wie bei der Mehrheit oben. Die Jahreszeiten (Oktober 2025 bis September 2026) mit dem
+    jeweils neuesten Lauf von ICON-D2, ICON-EU und ECMWF an Stelle unserer drei Vorhersagen, weil es deren alte Läufe so weit zurück
+    nicht gibt. Gesichert ist jeder Gewinn (Tage zufällig neu gezogen) außer 6,8 → 5,7 und 5,1 → 4,7. Regen in der laufenden Stunde
+    ist um 0,1 bis 0,5 Punkte seltener falsch. In Schwechat kam mit den dortigen Messwerten dasselbe heraus (Nov/Dez 2026). Der
+    Nowcast fehlt überall, weil es davon kein Archiv gibt.
+  - `ABKLINGEN`: Im Winter sind 0,7 bis 0,8 gleich gut und 0,85 schlechter, von Februar bis Oktober ist 0,8 besser als 0,7 (Symbol
+    widerspricht der Sonne: 8,3 → 6,8, 10,2 → 8,2 und 10,2 → 9,1 %).
+  - Verworfen: Mittel des Sonnenscheins über 20, 30 oder 60 Minuten (in jeder Jahreszeit schlechter), eine Regel für gemeldeten
+    Nebel (15 Fälle, nach zwei Stunden nur noch ein Viertel davon), Regen an Nachbarstationen und gemessener Regen für die Stunden
+    danach (hilft kaum).
 - **Weitere Wetterdienste** lohnen sich nicht (Frage des Nutzers, 29.12.2026): MOSMIX verbindet schon ICON und das ECMWF,
   MET Norway zeigt für Wien das ECMWF. Dessen offene Daten gibt es nur in Schritten von drei Stunden und als GRIB2.
+  Auch das Ensemble der GeoSphere nicht (`ensemble-v2-1h-1km`, am 30.12.2026 geprüft): Es ist erst 7,5 Stunden nach Beginn des
+  Laufs da (`nwp-v2` nach 4,5), und die Temperatur lag an diesem Tag nicht näher. Als vierte Stimme beim Regen brachte ein Ersatz
+  dafür (der Median ihrer vier vorigen Läufe, zwei Monate) fast nichts: Trefferquote der Regenstunden (ETS) in Wien 0,61 → 0,61
+  heute und 0,54 → 0,53 morgen, in Österreich 0,56 → 0,56 und 0,51 → 0,50. Bei einem Ausfall hilft ihr letzter Lauf aus der Ablage. Mit
+  dem echten Ensemble ist der Regen noch nicht verglichen: Abrufbar sind nur die letzten vier Läufe, und an dem Tag regnete es nirgends.
 - **Archiv für den Vergleich** (`archiv.py`, `wetter/archiv.json`; Wunsch des Nutzers, 29.12.2026: „Lege gerne eine History
   an und merke dir einen Monat, damit wir später nachbessern können“): was jede Quelle in den letzten 31 Tagen vorhergesagt
   hat und was die Seiten nach dem Abgleich zeigten („Angezeigt“, dazu die Messung, von der sie ausgingen). Alle drei Stunden
@@ -768,7 +816,7 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
 - Für Tizen 4.0 (Chromium 56, siehe „Anzeigegerät“ oben): kein JavaScript, kein CSS-Grid, kein `gap`, keine
   externen Abrufe (Symbole als Inline-SVG); feste 1920×1080. Kopf zeigt „Stand hh:mm Uhr“ (Zeit der Messung), damit Veraltetes auffällt.
 - Grenzen: GeoSphere 240 Anfragen/h (ein Lauf braucht drei), MET Norway 20/s (ein Lauf braucht höchstens eine, siehe
-  `Expires` oben), DWD keine genannt (ein Lauf braucht eine).
+  `Expires` oben), DWD keine genannt (ein Lauf braucht zwei).
 - Aus Cloud-Sessions sind die APIs erreichbar, seit der Nutzer sie am 29.12.2026 in der Umgebung freigegeben hat.
   Beispieldaten in `tests/daten/wien-2026-12-03/` und (Ausfall der GeoSphere) `wien-2026-12-29/`.
 - Tests: `tests/test_wetter.py`, `tests/test_wetter_workflow.py` (Schritt 5b, `wetter_schritt.sh`, gegen lokalen Server),

@@ -2,8 +2,8 @@
 Ablage: der letzte gute Stand jeder Quelle, mitveröffentlicht als wetter/vorhersage.json.
 
 Quellen → Ablage → Anzeige: Jeder Lauf holt alle Quellen und legt ab, was er bekommen hat; von einer ausgefallenen bleibt
-der vorige Stand, ebenso von einer, deren Vorhersage noch gültig ist (sammeln.py). Die Seiten entstehen nur aus der Ablage (auswahl.py). Die Datei muss in jedem Deploy dabei
-sein, sonst ist sie weg.
+der vorige Stand, ebenso von einer, deren Vorhersage noch gültig ist (sammeln.py). Die Seiten entstehen nur aus der Ablage
+(auswahl.py). Die Datei muss in jedem Deploy dabei sein, sonst ist sie weg.
 
 Was die Quellen früher vorhergesagt haben, steht getrennt davon im Archiv (archiv.py).
 """
@@ -16,7 +16,7 @@ from datetime import date
 from typing import Callable, Optional
 
 from . import modell, sonne
-from .modell import Block, DatenFehler, Messung, Stand, Stunde, Tag
+from .modell import Block, DatenFehler, Himmel, Messung, Stand, Stunde, Tag
 from .quellen.abruf import AbrufFehler, hole_veroeffentlicht
 
 DATEI = "vorhersage.json"
@@ -26,6 +26,7 @@ DATEI = "vorhersage.json"
 class Ablage:
     staende: dict[str, Stand] = field(default_factory=dict)  # je Quelle (modell.GEOSPHERE usw.)
     messung: Optional[Messung] = None
+    himmel: Optional[Himmel] = None  # zuletzt gemeldete Bewölkung
 
 
 def lade(basis: str) -> dict:
@@ -38,7 +39,7 @@ def _rund(wert: Optional[float]) -> Optional[float]:
 
 
 def packen(ablage: Ablage) -> dict:
-    m = ablage.messung
+    m, h = ablage.messung, ablage.himmel
     return {
         "quellen": {
             name: {
@@ -51,7 +52,9 @@ def packen(ablage: Ablage) -> dict:
             } for name, s in ablage.staende.items()
         },
         "messung": None if m is None else [m.zeit.isoformat(timespec="minutes"), _rund(m.temperatur), _rund(m.feuchte),
-                                           _rund(m.wind), _rund(m.boeen)],
+                                           _rund(m.wind), _rund(m.boeen), _rund(m.niederschlag), _rund(m.regenzeit),
+                                           _rund(m.sonne)],
+        "himmel": None if h is None else [h.zeit.isoformat(timespec="minutes"), h.code],
     }
 
 
@@ -87,14 +90,26 @@ def _tag(werte: list, quelle: str) -> Tag:
 def _messung(werte: Optional[list]) -> Optional[Messung]:
     if werte is None:
         return None
-    zeit, temperatur, feuchte, wind, boeen = werte
+    zeit, temperatur, feuchte, wind, boeen, *sichtbar = werte  # Niederschlag und Sonne gibt es erst seit 30.12.2026
+    niederschlag, regenzeit, sonnenschein = sichtbar or (None, None, None)
     return Messung(
         zeit=modell.zeitpunkt(zeit, "ablage.zeit"),
         temperatur=modell.temperatur(temperatur, "ablage.temperatur"),  # type: ignore[arg-type]
         feuchte=modell.zahl(feuchte, "ablage.feuchte"),
         wind=modell.zahl(wind, "ablage.wind"),
         boeen=modell.zahl(boeen, "ablage.boeen"),
+        niederschlag=modell.zahl(niederschlag, "ablage.niederschlag"),
+        regenzeit=modell.zahl(regenzeit, "ablage.regenzeit"),
+        sonne=modell.zahl(sonnenschein, "ablage.sonne"),
     )
+
+
+def _himmel(werte: Optional[list]) -> Optional[Himmel]:
+    if werte is None:
+        return None
+    zeit, code = werte
+    stufe = modell.zahl(code, "ablage.himmel", pflicht=True)
+    return Himmel(modell.zeitpunkt(zeit, "ablage.himmel"), int(stufe))  # type: ignore[arg-type]
 
 
 def auspacken(daten: dict) -> Ablage:
@@ -107,10 +122,10 @@ def auspacken(daten: dict) -> Ablage:
                 gueltig_bis=modell.zeitpunkt(s["gueltig_bis"], "ablage.gueltig_bis") if s.get("gueltig_bis") else None,
             ) for name, s in daten["quellen"].items() if name in modell.ABGELEGT
         }
-        messung = _messung(daten.get("messung"))
+        messung, himmel = _messung(daten.get("messung")), _himmel(daten.get("himmel"))
     except (KeyError, TypeError, ValueError, AttributeError):
         raise DatenFehler("Ablage unvollständig") from None
-    return Ablage(staende, messung)
+    return Ablage(staende, messung, himmel)
 
 
 def vorige(rohdaten: Callable[[], dict]) -> Ablage:

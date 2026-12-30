@@ -18,8 +18,8 @@ from typing import Any, Callable, Optional
 
 from . import modell
 from .ablage import Ablage
-from .modell import DatenFehler, Messung, Stand
-from .quellen import VORHERSAGEN, station
+from .modell import DatenFehler, Stand
+from .quellen import VORHERSAGEN, beobachter, station
 from .quellen.abruf import AbrufFehler
 
 FEHLER = (AbrufFehler, DatenFehler)
@@ -40,12 +40,13 @@ def _vorhersage(name: str, rohdaten: Rohdaten, jetzt: datetime) -> tuple[Optiona
     return (stand if stand.tage else None), DatenFehler("Zu wenige Vorhersagestunden")
 
 
-def _messung(rohdaten: Rohdaten) -> tuple[Optional[Messung], Optional[Exception]]:
+def _von_eben(quelle: ModuleType, rohdaten: Rohdaten) -> tuple[Any, Optional[Exception]]:
+    """(Wert, Fehler) von Messstation und Beobachter."""
     try:
-        messung = station.einlesen(rohdaten(station))
+        wert = quelle.einlesen(rohdaten(quelle))
     except FEHLER as e:
         return None, e
-    return messung, None if messung else DatenFehler("Keine gültigen Messwerte")
+    return wert, None if wert else DatenFehler("Keine gültigen Werte")
 
 
 def _noch_gueltig(name: str, stand: Optional[Stand], jetzt: datetime) -> bool:
@@ -58,15 +59,16 @@ def _noch_gueltig(name: str, stand: Optional[Stand], jetzt: datetime) -> bool:
 def sammeln(rohdaten: Rohdaten, alt: Ablage, jetzt: datetime) -> tuple[Ablage, Ausfaelle]:
     """Gleichzeitig, damit eine hängende Quelle die anderen nicht aufhält."""
     faellig = [name for name in VORHERSAGEN if not _noch_gueltig(name, alt.staende.get(name), jetzt)]
-    with ThreadPoolExecutor() as pool:
-        messen = pool.submit(_messung, rohdaten)
+    with ThreadPoolExecutor(len(VORHERSAGEN) + 2) as pool:
+        messen, beobachten = (pool.submit(_von_eben, quelle, rohdaten) for quelle in (station, beobachter))
         holen = {name: pool.submit(_vorhersage, name, rohdaten, jetzt) for name in faellig}
     ergebnisse = {name: h.result() for name, h in holen.items()}
-    messung, messfehler = messen.result()
+    (messung, messfehler), (himmel, sichtfehler) = messen.result(), beobachten.result()
 
     frisch = {name: stand for name, (stand, _) in ergebnisse.items() if stand}
     ausfaelle = {name: fehler for name, fehler in
-                 [*((n, f) for n, (_, f) in ergebnisse.items()), (modell.STATION, messfehler)] if fehler}
+                 [*((n, f) for n, (_, f) in ergebnisse.items()), (modell.STATION, messfehler),
+                  (modell.BEOBACHTER, sichtfehler)] if fehler}
     for name, fehler in ausfaelle.items():
         print(f"Wetter: {name} nicht verwendbar ({type(fehler).__name__}).", file=sys.stderr)
-    return Ablage({**alt.staende, **frisch}, messung or alt.messung), ausfaelle
+    return Ablage({**alt.staende, **frisch}, messung or alt.messung, himmel or alt.himmel), ausfaelle

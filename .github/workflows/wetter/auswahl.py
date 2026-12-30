@@ -8,13 +8,15 @@ geantwortet hat:
 4. hat keine geantwortet: von der zuletzt abgerufenen, solange sie weit genug reicht
 
 Die Temperatur kommt immer vom Deutschen Wetterdienst (modell.TEMPERATUR), notfalls vom letzten Abruf: Er sagt für die
-Station vorher, an der auch gemessen wird, und lag dort viel näher als die GeoSphere (CLAUDE.md, „Wetterseiten“). Symbol und
-Niederschlag gehören zusammen, sonst stünde eine Sonne neben 2 mm Regen. Über beides stimmen die drei Wetterdienste ab
-(modell.STIMMEN), die anderen beiden notfalls mit dem letzten Abruf. Ein Ersatz für die GeoSphere gilt dagegen allein: Der
-Deutsche Wetterdienst rechnet das Modell hinter MET Norway schon mit ein, gemeinsam trafen sie nicht besser.
+Station vorher, an der auch gemessen wird, und lag dort viel näher als die GeoSphere (CLAUDE.md, „Wetterseiten“).
 
-Die späteren Tage kommen von MET Norway, die aktuellen Werte von der Messstation; beide notfalls vom letzten Abruf. Weicht
-etwas vom Normalfall ab, gibt es eine Warnung am Lauf.
+Symbol und Niederschlag gehören zusammen, sonst stünde eine Sonne neben 2 mm Regen. Über beides stimmen alle drei
+Wetterdienste ab, notfalls mit ihrem letzten Abruf. Das gilt auch, wenn die GeoSphere ausfällt: Selbst einen Tag alt
+hilft ihre Vorhersage den anderen beiden noch.
+
+Die späteren Tage kommen von MET Norway, die aktuellen Werte von der Messstation; beide notfalls vom letzten Abruf. Das
+Symbol für „Jetzt“ und die Bewölkung der nächsten Stunden richten sich nach dem, was gerade zu sehen ist (himmel.py).
+Weicht etwas vom Normalfall ab, gibt es eine Warnung am Lauf.
 
 Wie Messwert, Nowcast und Vorhersage ineinander übergehen, steht in abgleich.py. Welche Quelle in Wien je Größe am besten
 trifft, zeigt vergleiche_wetter.py.
@@ -26,9 +28,9 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Mapping, Optional
 
-from . import abgleich, modell
+from . import abgleich, himmel, modell
 from .ablage import Ablage
-from .modell import Messung, Stunde, Tag
+from .modell import Himmel, Messung, Stunde, Tag
 
 
 def _warnen(text: str) -> None:
@@ -72,6 +74,12 @@ def _messung(ablage: Ablage, ausfaelle: Mapping[str, Exception], jetzt: datetime
     return messung
 
 
+def _gemeldet(ablage: Ablage, jetzt: datetime) -> Optional[Himmel]:
+    """Fehlt die Meldung, gilt die Vorhersage; deshalb keine Warnung (sammeln.py nennt den Ausfall im Log)."""
+    h = ablage.himmel
+    return h if h and jetzt - h.zeit <= modell.MAX_ALTER_BEOBACHTUNG else None
+
+
 def _ergaenzung(ablage: Ablage, name: str, jetzt: datetime) -> tuple[Stunde, ...]:
     """Die Stunden einer Quelle, die eine andere nur ergänzt; leer, wenn sie fehlt oder zu alt ist."""
     stand = ablage.staende.get(name)
@@ -91,14 +99,24 @@ def zeigen(ablage: Ablage, ausfaelle: Mapping[str, Exception], jetzt: datetime) 
         else:
             grund = type(ausfaelle[modell.TEMPERATUR]).__name__ if modell.TEMPERATUR in ausfaelle else "Lücken"
             _warnen(f"{modell.TEMPERATUR} nicht verfügbar ({grund}) – Temperatur von {quelle}.")
-    if quelle == modell.GEOSPHERE:
-        stimmen = {name: _ergaenzung(ablage, name, jetzt) for name in modell.STIMMEN}
-        for name, andere in stimmen.items():
-            if sum(s.zeit > jetzt for s in andere) < modell.MIN_STUNDEN:  # auch, wenn nur die stündlichen Werte fehlen
-                _warnen(f"{name} ohne Stundenwerte – Regen und Bewölkung ohne diese Quelle.")
-        stunden = abgleich.nach_mehrheit(stunden, stimmen.values())
+    stimmen = {name: _ergaenzung(ablage, name, jetzt) for name in modell.QUELLEN if name != quelle}
+    for name, andere in stimmen.items():
+        # Auch, wenn nur die stündlichen Werte fehlen. Den Ausfall der GeoSphere meldet schon _quelle()
+        if name != modell.GEOSPHERE and sum(s.zeit > jetzt for s in andere) < modell.MIN_STUNDEN:
+            _warnen(f"{name} ohne Stundenwerte – Regen und Bewölkung ohne diese Quelle.")
     # Fehlt der Nowcast, gilt der Niederschlag der Vorhersage; deshalb keine Warnung (sammeln.py nennt den Ausfall im Log)
     nowcast = _ergaenzung(ablage, modell.NOWCAST, jetzt)
-    return replace(modell.zusammenfuehren(
-        messung, abgleich.abstimmen(stunden, nowcast, messung), tage, jetzt,
-        vorhersage_von=stand.abgerufen if quelle in ausfaelle else None, quelle=quelle), temperatur_von=temperatur_von)
+    stunden = abgleich.abstimmen(abgleich.nach_mehrheit(stunden, stimmen.values()), nowcast, messung)
+
+    gemeldet = _gemeldet(ablage, jetzt)
+    zu_sehen = himmel.beobachtet(messung, gemeldet, stunden)
+    wetter = modell.zusammenfuehren(
+        messung, himmel.fortsetzen(stunden, zu_sehen), tage, jetzt,
+        vorhersage_von=stand.abgerufen if quelle in ausfaelle else None, quelle=quelle,
+        symbol=himmel.symbol(stunden, messung, zu_sehen) if messung else None)
+
+    genutzt = {quelle, *(name for name, andere in stimmen.items() if andere)}  # samt der, von der die Temperatur kommt
+    genutzt |= {modell.GEOSPHERE} if messung or nowcast else set()
+    genutzt |= {modell.DWD} if gemeldet else set()
+    genutzt |= {modell.METNO} if tage else set()
+    return replace(wetter, temperatur_von=temperatur_von, quellen=tuple(q for q in modell.QUELLEN if q in genutzt))

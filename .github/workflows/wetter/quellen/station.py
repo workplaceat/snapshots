@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from .. import modell
-from ..modell import Messung
+from ..modell import DatenFehler, Messung
 from . import datahub
 from .datahub import werte, zeitreihen
 
@@ -20,10 +20,22 @@ STATIONEN = ("11034", "11035")  # Wien Innere Stadt, Wien Hohe Warte
 
 DATEI = "messung.json"
 
+WERTE = ("TL", "RF", "FF", "FFX")  # Temperatur, Feuchte, Wind, Böen
+# Was gerade zu sehen ist (himmel.py), je zehn Minuten: Niederschlag (mm), Regenmelder (Minuten), Sonnenschein (Sekunden)
+SICHTBAR = ("RR", "RRM", "SO")
+
 
 def lade() -> dict:
-    return datahub.lade("GeoSphere-Messwerte", "station/current/tawes-v1-10min", ("TL", "RF", "FF", "FFX"),
+    return datahub.lade("GeoSphere-Messwerte", "station/current/tawes-v1-10min", WERTE + SICHTBAR,
                         {"station_ids": ",".join(STATIONEN)})
+
+
+def _sichtbar(feature: dict, parameter: str, anzahl: int) -> Optional[float]:
+    """Fehlt so ein Wert, gilt für das Symbol die Vorhersage: kein Grund, auf die übrigen Messwerte zu verzichten."""
+    try:
+        return modell.zahl(werte(feature, parameter, anzahl, "messung")[-1], f"messung.{parameter}")
+    except DatenFehler:
+        return None
 
 
 def einlesen(daten: dict) -> Optional[Messung]:
@@ -44,6 +56,9 @@ def einlesen(daten: dict) -> Optional[Messung]:
             feuchte=modell.zahl(werte(f, "RF", len(zeiten), "messung")[-1], "messung.RF"),
             wind=modell.km_h(modell.zahl(werte(f, "FF", len(zeiten), "messung")[-1], "messung.FF")),
             boeen=modell.km_h(modell.zahl(werte(f, "FFX", len(zeiten), "messung")[-1], "messung.FFX")),
+            niederschlag=_sichtbar(f, "RR", len(zeiten)),
+            regenzeit=_sichtbar(f, "RRM", len(zeiten)),
+            sonne=None if (s := _sichtbar(f, "SO", len(zeiten))) is None else s / 600,
         )
     return None
 

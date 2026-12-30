@@ -8,7 +8,8 @@ Eine Vorhersage hat
 Neue Quelle = neues Modul + Name in modell.py + Eintrag in VORHERSAGEN: Dann kommt sie in Ablage und Archiv. Ob und
 wofür sie gezeigt wird, entscheidet auswahl.py.
 
-Die Messstation (station) hat statt stand() einlesen(). Gemeinsames: abruf (HTTP), datahub (GeoSphere).
+Messstation (station) und Wolkenbeobachtung (beobachter) nennen einen Wert von eben: Sie haben statt stand() einlesen().
+Gemeinsames: abruf (HTTP), datahub (GeoSphere).
 """
 
 from .. import modell

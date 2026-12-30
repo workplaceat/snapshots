@@ -1,0 +1,5 @@
+surface observations;Parameter description;cloud_cover_total;daily_mean_of_temperature_previous_day
+11035;Unit;%;Grad C
+Datum;Uhrzeit (UTC);Wolkenbedeckung;mittlere Temperatur (vergangener Tag, 2m)
+29.12.26;19:00;90;---
+29.12.26;18:00;90;---
