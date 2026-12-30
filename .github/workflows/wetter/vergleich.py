@@ -5,7 +5,7 @@ Vergleich: Wie gut haben die Quellen getroffen? Archivierte Vorhersagen (archiv.
 Verglichen wird je Vorlaufzeit (Stunden zwischen Abruf und vorhergesagter Stunde): Eine Vorhersage für die nächste
 Stunde ist immer besser als eine für übermorgen. Damit keine Quelle leichtere Stunden erwischt, zählen nur Stunden, für
 die im selben Bereich alle verglichenen Quellen eine Vorhersage haben. Der Nowcast reicht nur drei Stunden und wird nur
-dort verglichen.
+dort verglichen. Über zwei Tage hinaus steht nur der Deutsche Wetterdienst im Archiv.
 """
 
 from __future__ import annotations

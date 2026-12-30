@@ -9,7 +9,9 @@ geantwortet hat:
 
 Die Temperatur kommt immer vom Deutschen Wetterdienst (modell.TEMPERATUR), notfalls vom letzten Abruf: Er sagt für die
 Station vorher, an der auch gemessen wird, und lag dort viel näher als die GeoSphere (CLAUDE.md, „Wetterseiten“). Symbol und
-Niederschlag bleiben zusammen bei der Quelle oben, sonst stünde eine Sonne neben 2 mm Regen.
+Niederschlag gehören zusammen, sonst stünde eine Sonne neben 2 mm Regen. Beides kommt von der Quelle oben; bei der GeoSphere
+zählt dazu MET Norway als zweite Meinung (modell.ZWEITE_MEINUNG), notfalls vom letzten Abruf. Für einen Ersatz gilt das
+nicht: Beim Deutschen Wetterdienst ist noch nicht gemessen, ob es hilft.
 
 Die späteren Tage kommen von MET Norway, die aktuellen Werte von der Messstation; beide notfalls vom letzten Abruf. Weicht
 etwas vom Normalfall ab, gibt es eine Warnung am Lauf.
@@ -26,7 +28,7 @@ from typing import Mapping, Optional
 
 from . import abgleich, modell
 from .ablage import Ablage
-from .modell import Messung, Stand, Stunde, Tag
+from .modell import Messung, Stunde, Tag
 
 
 def _warnen(text: str) -> None:
@@ -70,15 +72,10 @@ def _messung(ablage: Ablage, ausfaelle: Mapping[str, Exception], jetzt: datetime
     return messung
 
 
-def _temperatur(ablage: Ablage, jetzt: datetime) -> Optional[Stand]:
-    stand = ablage.staende.get(modell.TEMPERATUR)
-    return stand if stand and jetzt - stand.abgerufen <= modell.MAX_ALTER_TEMPERATUR else None
-
-
-def _nowcast(ablage: Ablage, jetzt: datetime) -> tuple[Stunde, ...]:
-    """Fehlt er, gilt der Niederschlag der Vorhersage; deshalb keine Warnung (sammeln.py nennt den Ausfall im Log)."""
-    stand = ablage.staende.get(modell.NOWCAST)
-    return stand.stunden if stand and jetzt - stand.abgerufen <= modell.MAX_ALTER_NOWCAST else ()
+def _ergaenzung(ablage: Ablage, name: str, jetzt: datetime) -> tuple[Stunde, ...]:
+    """Die Stunden einer Quelle, die eine andere nur ergänzt; leer, wenn sie fehlt oder zu alt ist."""
+    stand = ablage.staende.get(name)
+    return stand.stunden if stand and jetzt - stand.abgerufen <= modell.MAX_ALTER_ERGAENZUNG[name] else ()
 
 
 def zeigen(ablage: Ablage, ausfaelle: Mapping[str, Exception], jetzt: datetime) -> modell.Wetter:
@@ -89,12 +86,15 @@ def zeigen(ablage: Ablage, ausfaelle: Mapping[str, Exception], jetzt: datetime) 
     stunden, tage = stand.stunden, _spaetere_tage(ablage, ausfaelle, jetzt, quelle)
     temperatur_von = None
     if quelle != modell.TEMPERATUR:
-        andere = _temperatur(ablage, jetzt)
-        if andere and (ersetzt := abgleich.mit_temperatur(stunden, tage, andere.stunden, jetzt)):
+        if ersetzt := abgleich.mit_temperatur(stunden, tage, _ergaenzung(ablage, modell.TEMPERATUR, jetzt), jetzt):
             (stunden, tage), temperatur_von = ersetzt, modell.TEMPERATUR
         else:
             grund = type(ausfaelle[modell.TEMPERATUR]).__name__ if modell.TEMPERATUR in ausfaelle else "Lücken"
             _warnen(f"{modell.TEMPERATUR} nicht verfügbar ({grund}) – Temperatur von {quelle}.")
+    if quelle == modell.GEOSPHERE:  # fehlt MET Norway, steht das schon bei den späteren Tagen
+        stunden = abgleich.mit_zweiter_meinung(stunden, _ergaenzung(ablage, modell.ZWEITE_MEINUNG, jetzt))
+    # Fehlt der Nowcast, gilt der Niederschlag der Vorhersage; deshalb keine Warnung (sammeln.py nennt den Ausfall im Log)
+    nowcast = _ergaenzung(ablage, modell.NOWCAST, jetzt)
     return replace(modell.zusammenfuehren(
-        messung, abgleich.abstimmen(stunden, _nowcast(ablage, jetzt), messung), tage, jetzt,
+        messung, abgleich.abstimmen(stunden, nowcast, messung), tage, jetzt,
         vorhersage_von=stand.abgerufen if quelle in ausfaelle else None, quelle=quelle), temperatur_von=temperatur_von)

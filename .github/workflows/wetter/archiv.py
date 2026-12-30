@@ -2,14 +2,15 @@
 Archiv: was jede Quelle im letzten Monat vorhergesagt hat und was die Seiten daraus gemacht haben, mitveröffentlicht als
 wetter/archiv.json (Wunsch des Nutzers, 29.12.2026: „merke dir einen Monat, damit wir später nachbessern können“).
 
-Nachträglich gibt es alte Vorhersagen nirgends: Die GeoSphere liefert nur die letzten sechs Läufe. Die Messwerte dagegen
-lassen sich jederzeit nachholen, sie stehen deshalb nicht hier; vergleich.py stellt beides gegenüber.
+Die Messwerte lassen sich jederzeit nachholen, sie stehen deshalb nicht hier; vergleich.py stellt beides gegenüber. Alte
+Läufe der GeoSphere und des Modells hinter MET Norway gibt es auch anderswo (CLAUDE.md, „Wetterseiten“), die des Deutschen
+Wetterdienstes und des Nowcasts nirgends: Vom Wetterdienst steht deshalb die ganze Woche hier.
 
 Aufbau: {Name: {Zeit des Abrufs: {"ab": erste Stunde, "temperatur": […], "niederschlag": […], "code": […], "wind": […]}}}.
 Name ist eine Quelle oder „Angezeigt“; dort stehen auch die Quellen von Vorhersage und Temperatur und die Messung, von
 der die Seiten ausgingen. Höchstens alle drei Stunden ein Eintrag, dann für alle zugleich, damit sich nachrechnen lässt,
 was andere Zahlen im Abgleich (abgleich.py) gebracht hätten. Stündliche Werte für die nächsten zwei Tage (Nowcast: drei
-Stunden), für den ganzen Monat etwa 1 MB.
+Stunden, Deutscher Wetterdienst: sieben Tage), für den ganzen Monat etwa 1,5 MB.
 
 Die Datei muss in jedem Deploy dabei sein, sonst ist sie weg. Lässt sie sich einmal nicht holen, beginnt sie neu; was davor
 war, steht einen Monat lang im Artefakt „wetter-archiv“ jedes Laufs (snapshots.yml).
@@ -26,6 +27,7 @@ from .quellen.abruf import AbrufFehler, hole_veroeffentlicht
 
 DATEI = "archiv.json"
 STUNDEN = 48
+STUNDEN_LANG = {modell.DWD: 7 * 24}
 ABSTAND = timedelta(hours=3)
 AUFHEBEN = timedelta(days=31)
 
@@ -52,13 +54,13 @@ def _schluessel(zeit: datetime) -> str:
     return zeit.isoformat(timespec="minutes")
 
 
-def _eintrag(stand: Stand, jetzt: datetime) -> Optional[dict]:
-    """Höchstens die nächsten STUNDEN, lückenlos; None, wenn nichts davon da ist."""
+def _eintrag(stand: Stand, jetzt: datetime, stunden: int) -> Optional[dict]:
+    """Höchstens die nächsten stunden, lückenlos; None, wenn nichts davon da ist."""
     nach_zeit = {s.zeit.timestamp(): s for s in stand.stunden if s.zeit > jetzt}
     if not nach_zeit:
         return None
     ab = min(nach_zeit)
-    anzahl = min(STUNDEN, int(max(nach_zeit) - ab) // 3600 + 1)
+    anzahl = min(stunden, int(max(nach_zeit) - ab) // 3600 + 1)
     reihe = [nach_zeit.get(ab + 3600 * i) for i in range(anzahl)]
 
     def werte(name: str) -> list:
@@ -97,7 +99,8 @@ def ergaenzen(archiv: dict, staende: Mapping[str, Stand], gezeigt: Wetter, jetzt
         return neu
     for name, stand in {**staende, modell.ANGEZEIGT: Stand(jetzt, gezeigt.stunden)}.items():
         # MET Norway kann eine halbe Stunde älter sein als der Schlüssel (gueltig_bis)
-        eintrag = _eintrag(stand, jetzt) if stand.aktuell(jetzt) else None  # sonst ausgefallen und nur noch abgelegt
+        # Nicht aktuell: ausgefallen und nur noch abgelegt
+        eintrag = _eintrag(stand, jetzt, STUNDEN_LANG.get(name, STUNDEN)) if stand.aktuell(jetzt) else None
         if eintrag is not None:
             neu[name][_schluessel(jetzt)] = eintrag
     if eintrag := neu[modell.ANGEZEIGT].get(_schluessel(jetzt)):
