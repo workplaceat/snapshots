@@ -9,7 +9,8 @@ und MET Norway (auf die 6-Stunden-Blöcke gekürzt). Netzwerkzugriffe werden gem
 Für die Ersatzquellen dazu Antworten vom 29.12.2026, etwa 21:25 Uhr (tests/daten/wien-2026-12-29/), als die
 GeoSphere-Vorhersage ausgefallen war: Messstation, gemeldete Bewölkung (himmel.csv, die ersten Spalten), Deutscher
 Wetterdienst (dwd.kml, nur die verwendeten Elemente und 180 Stunden) und MET Norway mit stündlichen Werten, dazu der Nowcast
-der GeoSphere von 22:00 Uhr. Alle Daten: CC BY 4.0, gekürzt.
+der GeoSphere von 22:00 Uhr. Sonnenschein und Wolken je Höhe fehlen darin; Tests, die sie brauchen, setzen sie ein. Alle
+Daten: CC BY 4.0, gekürzt.
 
 Ausführen (aus dem Repo-Wurzelverzeichnis):
     python -m unittest discover -s tests -v
@@ -41,7 +42,7 @@ import erstelle_wetter  # noqa: E402
 import vergleiche_wetter  # noqa: E402
 from wetter import format as fmt  # noqa: E402
 from wetter import (  # noqa: E402
-    abgleich, ablage, archiv, farben, himmel, layout, modell, sammeln, sonne, symbole, vergleich, wettercodes)
+    abgleich, ablage, archiv, bewoelkung, farben, himmel, layout, modell, sammeln, sonne, symbole, vergleich, wettercodes)
 from wetter.quellen import VORHERSAGEN, abruf, beobachter, dwd, geosphere, metno, nowcast, station  # noqa: E402
 from wetter.seiten import SEITEN  # noqa: E402
 
@@ -135,6 +136,11 @@ class WettercodeTest(unittest.TestCase):
                                 ([1, 3], 3), ([5, 2], 5), ([9, 2], 4), ([7, 1], 4), ([6, 6], 6)):  # zwei: die trübere
             with self.subTest(codes=codes):
                 self.assertEqual(wettercodes.mittlere_bewoelkung(codes), erwartet)
+
+    def test_stufe_nach_dem_sonnenschein(self):
+        for anteil, erwartet in ((1.0, 1), (0.9, 1), (0.89, 2), (0.7, 2), (0.69, 3), (0.4, 3), (0.39, 4), (0.11, 4), (0.1, 5), (0.0, 5)):
+            with self.subTest(anteil=anteil):
+                self.assertEqual(wettercodes.nach_sonne(anteil), erwartet)
 
     def test_fuer_schnee_zu_warm(self):
         for code in wettercodes.CODES:
@@ -249,6 +255,24 @@ class QuellenTest(unittest.TestCase):
         with self.assertRaises(modell.DatenFehler):
             geosphere.einlesen(d)
 
+    def test_sonnenschein_der_geosphere(self):
+        def gelesen(werte) -> list:
+            d = roh("vorhersage")
+            if werte is not None:
+                d["features"][0]["properties"]["parameters"]["sund"] = {"data": werte}
+            stunden = geosphere.einlesen(d)
+            self.assertEqual(len(stunden), 54)
+            return [s.sonne for s in stunden]
+
+        self.assertEqual(gelesen([3600.0, 0.0, 900.0, None] + [0.0] * 50)[:4], [1.0, 0.0, 0.25, None])
+        # Ohne ihn zählt die Bewölkung; die Vorhersage gilt trotzdem
+        for fehlt in (None, [0.0] * 53, ["x"] + [0.0] * 53):
+            self.assertEqual(gelesen(fehlt), [None] * 54)
+        antwort = mock.Mock(**{"json.return_value": {}})
+        with mock.patch.object(abruf.requests, "get", return_value=antwort) as get:
+            geosphere.lade()
+        self.assertEqual(get.call_args.kwargs["params"]["parameters"], "2t,sy,tp,10u,10v,10fg,sund")
+
     def test_met_tage(self):
         tage = {t.datum.day: t for t in metno.einlesen(roh("metno"))}
         self.assertNotIn(3, tage)                  # nur ein Block → kein ganzer Tag
@@ -256,6 +280,69 @@ class QuellenTest(unittest.TestCase):
         self.assertEqual(tage[9].niederschlag, 8.4)
         self.assertEqual((tage[11].min, tage[11].max), (-8.6, -1.5))
         self.assertEqual(tage[11].code, 1)         # tagsüber klar
+
+
+class WolkenschichtenTest(unittest.TestCase):
+    """Der Sonnenschein aus den Wolken in drei Höhen, wie MET Norway sie nennt (metno.py)."""
+
+    MITTAG = datetime(2026, 12, 29, 12, 0, tzinfo=WIEN)  # die Sonne steht 18,6° hoch
+    SCHICHTEN = ("low", "medium", "high")
+
+    def antwort(self, *eintraege, mittag: datetime = MITTAG) -> dict:
+        """Je Eintrag: Stunden nach mittag, Wolken (tief, mittelhoch, hoch) in %, Symbol."""
+        def eintrag(stunden: int, wolken: tuple, symbol: str) -> dict:
+            schichten = {f"cloud_area_fraction_{s}": w for s, w in zip(self.SCHICHTEN, wolken) if w is not None}
+            zusammen = {"summary": {"symbol_code": symbol}}
+            return {"time": (mittag + timedelta(hours=stunden)).isoformat(), "data": {
+                "instant": {"details": {"air_temperature": 5.0, **schichten}},
+                "next_1_hours": {**zusammen, "details": {"precipitation_amount": 0.0}},
+                "next_6_hours": {**zusammen, "details": {
+                    "air_temperature_max": 6.0, "air_temperature_min": 4.0, "precipitation_amount": 0.0}}}}
+        return {"properties": {"timeseries": [eintrag(*e) for e in eintraege]}}
+
+    def test_stunden(self):
+        def anteil(wolken: tuple, stunden: int = 1):
+            davor, zeit = metno.stunden_einlesen(self.antwort((stunden - 1, (0, 0, 0), "cloudy"), (stunden, wolken, "cloudy")))
+            self.assertEqual(zeit.code, 5)  # das Symbol bleibt, wie MET Norway es nennt
+            return zeit.sonne if zeit.sonne is None else round(zeit.sonne, 2)
+
+        for wolken, erwartet in (((0, 0, 0), 1.0), ((50, 0, 0), 0.5), ((0, 50, 0), 0.5), ((50, 50, 0), 0.25), ((100, 0, 0), 0.0),
+                                 ((0, 0, 100), 0.36), ((0, 0, 50), 0.68), ((50, 0, 100), 0.18),  # hohe verdecken nur einen Teil
+                                 ((None, 0, 0), None), ((0, None, 0), None), ((0, 0, None), None), ((0, 0, "x"), None)):
+            with self.subTest(wolken=wolken):
+                self.assertEqual(anteil(wolken), erwartet)
+        self.assertEqual(anteil((0, 0, 100), 4), 0.0)  # um 15:30 Uhr steht sie 4° hoch: Der Weg durch die Wolken ist zu lang
+        self.assertIsNone(anteil((0, 0, 0), 10))  # nachts
+        sommer = self.MITTAG.replace(month=6, day=21)
+        hoch = {f"cloud_area_fraction_{s}": w for s, w in zip(self.SCHICHTEN, (0, 0, 100))}
+        self.assertAlmostEqual(metno._sonnenschein(hoch, sommer), 0.78, delta=0.005)  # bei 63°
+
+    def test_tage(self):
+        klar, bedeckt = (0, 0, 0), (100, 0, 0)
+
+        def codes(symbol: str, *wolken: tuple) -> list:
+            reihe = [(6 * i + 1, w, symbol) for i, w in enumerate(wolken)]  # Blöcke ab 13, 19, 1, 7 und 13 Uhr
+            (tag,) = metno.einlesen(self.antwort(*reihe))
+            self.assertEqual([b.mitte.hour for b in tag.bloecke], [4, 10, 16, 22])
+            return [b.code for b in tag.bloecke]
+
+        davor = (klar, klar)
+        # Es zählt der Sonnenschein am Anfang und am Ende des Blocks, aber nur bei Tag
+        self.assertEqual(codes("cloudy", *davor, klar, klar, klar, klar, klar), [5, 1, 1, 5])
+        self.assertEqual(codes("clearsky_day", *davor, *[bedeckt] * 5), [1, 5, 5, 1])
+        self.assertEqual(codes("cloudy", *davor, klar, klar, bedeckt, bedeckt, klar), [5, 3, 5, 5])
+        # Ohne die Wolken an einem der beiden Zeitpunkte zählt der andere, ohne beide das Symbol
+        self.assertEqual(codes("cloudy", *davor, klar, (None, 0, 0), bedeckt, klar, klar), [5, 5, 3, 5])
+        self.assertEqual(codes("fair_day", *davor, klar, *[(None, 0, 0)] * 3, klar), [2, 2, 2, 2])
+        # Hohe Wolken: Es zählt der Sonnenstand in der Mitte des Blocks (10 und 16 Uhr: 14 und 0° hoch)
+        self.assertEqual(codes("clearsky_day", *davor, *[(0, 0, 100)] * 5), [1, 4, 5, 1])
+        # Niederschlag und Nebel bleiben
+        self.assertEqual(codes("lightrain", *davor, *[klar] * 5), [8] * 4)
+        self.assertEqual(codes("fog", *davor, *[klar] * 5), [6] * 4)
+        # Im Sommer liegen die Blöcke eine Stunde später
+        (tag,) = metno.einlesen(self.antwort(*[(6 * i + 2, klar, "cloudy") for i in range(2, 6)],
+                                             mittag=self.MITTAG.replace(month=6)))
+        self.assertEqual([(b.mitte.hour, b.code) for b in tag.bloecke], [(5, 5), (11, 1), (17, 1), (23, 5)])
 
 
 class ModellTest(unittest.TestCase):
@@ -552,6 +639,16 @@ class AblageTest(unittest.TestCase):
                 self.assertAlmostEqual(a.temperatur, b.temperatur, delta=0.006)
                 self.assertAlmostEqual(a.niederschlag, b.niederschlag, delta=0.006)
 
+    def test_sonnenschein_in_der_ablage(self):
+        s = modell.Stunde(datetime(2026, 12, 3, 15, 0, tzinfo=WIEN), 1.5, 5, True, 0.0, 5.0, 9.0, 0.42)
+        for stunde in (s, replace(s, sonne=0.0), replace(s, sonne=None)):
+            a = abgelegt(modell.GEOSPHERE, (stunde,), JETZT)
+            self.assertEqual(ablage.auspacken(json.loads(json.dumps(ablage.packen(a)))), a)
+        # So stand es bis 30.12.2026 in der Ablage
+        frueher = ablage.packen(abgelegt(modell.GEOSPHERE, (s,), JETZT))
+        frueher["quellen"][modell.GEOSPHERE]["stunden"][0].pop()
+        self.assertEqual(ablage.auspacken(frueher).staende[modell.GEOSPHERE].stunden, (replace(s, sonne=None),))
+
     def test_beobachtungen_in_der_ablage(self):
         zeit = datetime(2026, 12, 3, 14, 10, tzinfo=WIEN)
         for m in (modell.Messung(zeit, 1.5, 80.0, 5.0, 9.0, 0.3, 10.0, 0.75), modell.Messung(zeit, 1.5, None, None, None)):
@@ -671,6 +768,21 @@ class DwdTest(unittest.TestCase):
         self.assertEqual(dwd.wettercode(3.0, None), 5)
         with self.assertRaises(modell.DatenFehler):
             dwd.wettercode(99.0, 80.0)
+
+    def test_sonnenschein(self):
+        def gelesen(*sekunden) -> list:
+            werte = " ".join(map(str, sekunden))
+            element = '<dwd:Forecast dwd:elementName="ww">'
+            kml = self.aendern(element, element.replace("ww", "SunD1") + f"<dwd:value>{werte}</dwd:value></dwd:Forecast>" + element)
+            stunden = dwd.einlesen(kml, AUSFALL_JETZT)
+            self.assertEqual(len(stunden), 180)
+            return [s.sonne for s in stunden]
+
+        self.assertEqual(gelesen(3600, "-", 900, *[0] * 177), [1.0, None, 0.25] + [0.0] * 177)
+        # Ohne ihn (wie in den Beispieldaten) zählt die Bewölkung; die Vorhersage gilt trotzdem
+        self.assertEqual({s.sonne for s in dwd.einlesen(self.kml, AUSFALL_JETZT)}, {None})
+        for unbrauchbar in ([0] * 179, ["x"] * 180):
+            self.assertEqual(set(gelesen(*unbrauchbar)), {None})
 
     def test_luecken_werden_uebersprungen(self):
         stunden = dwd.einlesen(self.aendern("<dwd:value>283.25 283.05", "<dwd:value>- 283.05"), AUSFALL_JETZT)
@@ -894,6 +1006,36 @@ class ErsatzTest(unittest.TestCase):
                 (self.daten / "ablage.json").write_text(json.dumps(a), encoding="utf-8")
                 self.assertIn("MET Norway nicht verfügbar", self.erzeugen())
                 self.assertEqual(gezeigt()[0], {menge})
+
+    def test_bei_tag_entscheidet_der_sonnenschein(self):
+        # Dünne hohe Wolken: Alle drei melden „bedeckt“, und doch scheint die Sonne
+        (self.daten / "nowcast.json").unlink()
+        d = self.geosphere_ab(datetime(2026, 12, 29, 21, 0, tzinfo=WIEN))
+        reihen, n = d["features"][0]["properties"]["parameters"], len(d["timestamps"])
+        reihen["tp"]["data"], reihen["sy"]["data"], reihen["sund"] = [0.0] * n, [5] * n, {"data": [2880.0] * n}
+        self.dwd_ueberall(0.0, 3)
+        kml = (self.daten / "dwd.kml").read_text(encoding="utf-8")
+        ww = '<dwd:Forecast dwd:elementName="ww">'
+        sund1 = ww.replace("ww", "SunD1") + "<dwd:value>" + "3600 " * 180 + "</dwd:value></dwd:Forecast>"
+        (self.daten / "dwd.kml").write_text(kml.replace(ww, sund1 + ww), encoding="utf-8")
+        self.met_norway_ueberall(0.0, "cloudy")
+        met = json.loads((self.daten / "metno.json").read_text(encoding="utf-8"))
+        for eintrag in met["properties"]["timeseries"]:
+            eintrag["data"].setdefault("instant", {}).setdefault("details", {}).update(
+                cloud_area_fraction_low=0.0, cloud_area_fraction_medium=0.0, cloud_area_fraction_high=100.0)
+        (self.daten / "metno.json").write_text(json.dumps(met), encoding="utf-8")
+
+        def mittags_und_nachts() -> tuple:
+            (self.daten / "vorhersage.json").write_text(json.dumps(d), encoding="utf-8")
+            self.assertNotIn("::warning::", self.erzeugen())
+            codes = self.angezeigt()["code"]  # ab 22 Uhr
+            return codes[14], codes[26]
+
+        self.assertEqual(mittags_und_nachts(), (2, 5))  # 80, 100 und 36 % Sonnenschein: heiter
+        karte = self.seite("woche").split('Mi <span class="tag-datum">30.12.')[1].split('class="tag"')[0]
+        self.assertIn(symbole.svg(wettercodes.symbol(2), 150, layout.HINTERGRUND), karte)
+        del reihen["sund"]
+        self.assertEqual(mittags_und_nachts(), (4, 5))  # jetzt sagt die GeoSphere „bedeckt“, MET Norway stark bewölkt
 
     def test_warnung_wenn_eine_stimme_fehlt(self):
         self.mit_geosphere()
@@ -1338,7 +1480,9 @@ class AbgleichTest(unittest.TestCase):
                 ((0.0, 1), (0.0, 5), (0.0, 3), (0.0, 3)), ((0.0, 5), (0.0, 1), (0.0, 1), (0.0, 1)),  # Wolken: die mittlere
                 ((0.4, 8), (None, 9), (0.0, 1), (0.2, 8)), ((0.4, 8), (None, 2), (0.0, 1), (0.0, 2)),  # Menge unbekannt
                 ((None, 9), (0.0, 1), (0.0, 1), (None, 9)),
-                ((0.3, 27), (0.0, 1), (0.0, 1), (0.3, 27)), ((0.0, 1), (4.0, 28), (0.0, 2), (0.0, 2))):  # Gewitter
+                ((0.3, 27), (0.0, 1), (0.0, 1), (0.0, 1)), ((0.0, 1), (4.0, 28), (0.0, 2), (0.0, 2)),  # Gewitter zählt wie Regen
+                ((0.3, 27), (0.6, 8), (0.0, 1), (0.3, 27)), ((0.0, 1), (0.6, 28), (0.6, 8), (0.4, 28)),
+                ((1.5, 27), (0.0, 1), (0.0, 1), (0.5, 27))):
             with self.subTest(stimmen=stimmen):
                 self.assertEqual(self.mehrheit(*stimmen), erwartet)
 
@@ -1355,8 +1499,9 @@ class AbgleichTest(unittest.TestCase):
         eine, andere = self.stunden(5, 5, ab=1, code=2), self.stunden(5, ab=2, code=9, menge=0.8)
         self.assertEqual([(x.code, round(x.niederschlag, 3)) for x in abgleich.nach_mehrheit(s, (eine, andere))],
                          [(8, 0.4), (4, 0.0), (8, 0.4), (8, 0.4)])
-        self.assertEqual(abgleich.nach_mehrheit(s, ()), s)
-        self.assertEqual(abgleich.nach_mehrheit(s, ((), ())), s)
+        for allein in (s, self.stunden(5, 5, code=27, menge=0.0), self.stunden(5, 5, code=2), self.stunden(5, code=9, menge=None)):
+            self.assertEqual(abgleich.nach_mehrheit(allein, ()), allein)
+            self.assertEqual(abgleich.nach_mehrheit(allein, ((), ())), allein)
 
     def test_temperatur_einer_anderen_quelle(self):
         s, andere = self.stunden(1, 1, 1, code=15, menge=1.0), self.stunden(9, 2.9, 3, 4, code=1)
@@ -1441,6 +1586,47 @@ class AbgleichTest(unittest.TestCase):
         self.assertEqual([x.niederschlag for x in abgleich.abstimmen(s, n, None)], [0.0, 1.0])
 
 
+class BewoelkungTest(unittest.TestCase):
+    """Bei Tag zählt, wie viel Sonne die Wolken durchlassen (bewoelkung.py)."""
+
+    MITTAG = datetime(2026, 12, 29, 12, 0, tzinfo=WIEN)
+
+    def stunde(self, code: int, anteil=None, zeit: datetime = MITTAG, menge=0.0) -> modell.Stunde:
+        return modell.Stunde(zeit, 5.0, code, sonne.ist_tag(zeit), menge, sonne=anteil)
+
+    def test_stufe(self):
+        for code, anteil, erwartet in (
+                (5, 1.0, 1), (5, 0.8, 2), (4, 0.5, 3), (1, 0.2, 4), (1, 0.0, 5),  # die Bewölkung sagt etwas anderes
+                (3, None, 3), (5, None, 5),  # kein Sonnenschein genannt
+                (8, 0.8, 2), (8, 0.0, 5), (27, 0.5, 3), (8, None, 4),  # sieht sie Regen: wie es ohne ihn aussähe
+                (6, 0.0, 6), (7, 0.2, 7), (6, 0.5, 3), (7, 0.95, 1), (6, None, 6)):  # Nebel, solange die Sonne kaum scheint
+            with self.subTest(code=code, anteil=anteil):
+                self.assertEqual(bewoelkung.stufe(self.stunde(code, anteil)), erwartet)
+
+    def test_nachts_und_bei_tiefer_sonne_zaehlt_die_bewoelkung(self):
+        # Am 29.12. steht die Sonne nur von etwa 8:40 bis 15:15 Uhr hoch genug; es zählen ganze Stunden
+        nach_sonne = [h for h in range(24) if bewoelkung.stufe(self.stunde(5, 1.0, self.MITTAG.replace(hour=h))) == 1]
+        self.assertEqual(nach_sonne, [10, 11, 12, 13, 14, 15])
+
+    def test_die_mehrheit_nach_dem_sonnenschein(self):
+        def gezeigt(*stimmen) -> modell.Stunde:
+            erste, *andere = ((self.stunde(code, anteil, menge=menge),) for code, anteil, menge in stimmen)
+            (s,) = abgleich.nach_mehrheit(erste, andere)
+            self.assertIsNone(s.sonne)  # er steckt jetzt im Symbol
+            return s
+
+        for *stimmen, erwartet in (
+                ((5, 0.95, 0.0), (5, 0.8, 0.0), (5, 0.3, 0.0), 2),  # laut Bewölkung überall bedeckt: dünne hohe Wolken
+                ((1, 0.0, 0.0), (1, 0.05, 0.0), (1, 1.0, 0.0), 5),
+                ((5, 0.95, 0.0), (5, None, 0.0), (3, None, 0.0), 3),  # nur eine nennt den Sonnenschein
+                ((8, 0.8, 0.3), (5, 0.75, 0.0), (1, 0.0, 0.0), 2),  # den Regen sieht nur eine, ihre Sonne zählt
+                ((5, 0.95, 0.0), 1), ((5, 0.95, 0.0), (5, 0.5, 0.0), 3)):  # eine oder zwei Quellen
+            with self.subTest(stimmen=stimmen):
+                self.assertEqual(gezeigt(*stimmen).code, erwartet)
+        self.assertEqual(gezeigt((8, 0.9, 0.3), (8, 0.9, 0.3), (1, 1.0, 0.0)).code, 8)  # Regen bleibt Regen
+        self.assertEqual(gezeigt((8, 0.9, 0.3)).code, 8)
+
+
 class HimmelTest(unittest.TestCase):
     """Was gerade zu sehen ist → Symbol für „Jetzt“ und Bewölkung der nächsten Stunden (himmel.py)."""
 
@@ -1479,7 +1665,7 @@ class HimmelTest(unittest.TestCase):
                 self.assertEqual(self.jetzt(vorhergesagt, gemeldet, sonne=sonnenschein, niederschlag=0.0), erwartet)
 
     def test_bei_tiefer_sonne_und_nachts_zaehlt_die_meldung(self):
-        tief = next(z for i in range(600) if sonne.hoehe(z := self.MITTAG + timedelta(minutes=i)) < himmel.SONNENHOEHE_AB)
+        tief = next(z for i in range(600) if sonne.hoehe(z := self.MITTAG + timedelta(minutes=i)) < sonne.HOCH_AB)
         self.assertEqual(self.jetzt(1, 1, tief - timedelta(minutes=1), sonne=0.0, niederschlag=0.0), 4)
         for zeit in (tief, self.MITTAG + timedelta(hours=9)):
             self.assertEqual(self.jetzt(3, 1, zeit, sonne=0.0, niederschlag=0.0), 1)
@@ -1489,12 +1675,12 @@ class HimmelTest(unittest.TestCase):
         def danach(gesehen: int, *codes: int, **ab) -> list:
             return [s.code for s in himmel.fortsetzen(self.stunden(*codes, **ab), modell.Himmel(self.MITTAG, gesehen))]
 
-        self.assertEqual(danach(1, *[5] * 11), [1, 2, 2, 3, 3, 4, 4, 4, 4, 4, 5])
-        self.assertEqual(danach(5, *[1] * 11), [5, 4, 4, 3, 3, 2, 2, 2, 2, 2, 1])
+        self.assertEqual(danach(1, *[5] * 8), [1, 2, 3, 4, 4, 4, 5, 5])
+        self.assertEqual(danach(5, *[1] * 8), [5, 4, 3, 2, 2, 2, 1, 1])
         self.assertEqual(danach(3, 3, 3), [3, 3])
         self.assertEqual(danach(1, 5, 5, ab=self.MITTAG - timedelta(hours=1)), [1, 1])  # davor zählt sie ganz
-        self.assertEqual(danach(1, 5, 9, 27, 5), [1, 9, 27, 3])  # Niederschlag bleibt
-        self.assertEqual(danach(4, 6, 6, 6, 6, 6, 7), [4, 4, 4, 4, 6, 7])  # Nebel und Hochnebel, sobald es wieder bedeckt ist
+        self.assertEqual(danach(1, 5, 9, 27, 5), [1, 9, 27, 4])  # Niederschlag bleibt
+        self.assertEqual(danach(4, 6, 6, 6, 7), [4, 4, 6, 7])  # Nebel und Hochnebel, sobald es wieder bedeckt ist
         self.assertEqual(danach(5, 6, 7), [6, 7])
         self.assertEqual(danach(7, 1, 1, 1), danach(5, 1, 1, 1))  # auch gesehener Hochnebel ist nur eine Stufe
         s = self.stunden(1, 5, 9)
@@ -1502,7 +1688,7 @@ class HimmelTest(unittest.TestCase):
 
     def test_eine_alte_meldung_zaehlt_auch_jetzt_schon_weniger(self):
         zeit = self.MITTAG + timedelta(hours=9)
-        for alter, erwartet in ((0, 1), (1, 2), (2, 2), (3, 3), (5, 4), (10, 5)):
+        for alter, erwartet in ((0, 1), (1, 2), (2, 3), (3, 4), (5, 4), (6, 5)):
             meldung = modell.Himmel(zeit - timedelta(hours=alter), 1)
             m = modell.Messung(zeit, 5.0, None, None, None, niederschlag=0.0)
             self.assertEqual(himmel.symbol(self.stunden(5, ab=zeit), m, meldung), erwartet)
@@ -1518,6 +1704,7 @@ class Aufbau(unittest.TestCase):
         "ort": set(), "wettercodes": set(), "farben": set(), "format": set(),
         "sonne": {"ort"},
         "modell": {"sonne", "wettercodes"},
+        "bewoelkung": {"modell", "sonne", "wettercodes"},
         # Quellen: wissen nichts von Ablage und Anzeige
         "quellen/__init__": {"modell", "quellen/dwd", "quellen/geosphere", "quellen/metno", "quellen/nowcast"},
         "quellen/abruf": set(),
@@ -1527,7 +1714,7 @@ class Aufbau(unittest.TestCase):
         "quellen/station": {"modell", "quellen/datahub"},
         "quellen/beobachter": {"modell", "wettercodes", "quellen/abruf"},
         "quellen/dwd": {"modell", "sonne", "quellen/abruf"},
-        "quellen/metno": {"modell", "sonne", "ort", "quellen/abruf"},
+        "quellen/metno": {"modell", "sonne", "ort", "wettercodes", "quellen/abruf"},
         # Quellen → Ablage
         "ablage": {"modell", "sonne", "quellen/abruf"},
         "archiv": {"modell", "quellen/abruf"},
@@ -1535,7 +1722,7 @@ class Aufbau(unittest.TestCase):
         "sammeln": {"modell", "ablage", "quellen/__init__", "quellen/abruf", "quellen/station", "quellen/beobachter"},
         # Ablage → Anzeige: kennt keine Quelle, nur deren Namen (modell)
         "auswahl": {"modell", "ablage", "abgleich", "himmel"},
-        "abgleich": {"modell", "wettercodes"},
+        "abgleich": {"modell", "bewoelkung", "wettercodes"},
         "himmel": {"modell", "sonne", "wettercodes"},
         "symbole": {"farben"},
         "layout": {"modell", "farben", "format"},
@@ -1595,10 +1782,10 @@ class VergleichTest(unittest.TestCase):
 
     BEGINN = datetime(2026, 12, 29, 12, 20, tzinfo=WIEN)
 
-    def stand(self, abgerufen: datetime, temperatur: float, stunden: int = 60) -> modell.Stand:
+    def stand(self, abgerufen: datetime, temperatur: float, stunden: int = 60, sonnenschein=None) -> modell.Stand:
         erste = abgerufen.replace(minute=0)
         return modell.Stand(abgerufen, tuple(
-            modell.Stunde(erste + timedelta(hours=i), temperatur, 1, True, 0.0, 10.0) for i in range(stunden)))
+            modell.Stunde(erste + timedelta(hours=i), temperatur, 1, True, 0.0, 10.0, sonne=sonnenschein) for i in range(stunden)))
 
     def ergaenzen(self, alt: dict, staende: dict, jetzt: datetime = BEGINN, gezeigt=None, messung=None) -> dict:
         """gezeigt: die Temperatur auf den Seiten (ohne Angabe: 4 °C)."""
@@ -1608,14 +1795,16 @@ class VergleichTest(unittest.TestCase):
 
     def test_eintrag_alle_drei_stunden_und_einen_monat_lang(self):
         a: dict = {}
+        stunden = {modell.NOWCAST: 3, modell.DWD: 240}
         for i in range(0, 34 * 24):  # 34 Tage lang jede Stunde ein Lauf
             jetzt = self.BEGINN + timedelta(hours=i)
-            a = self.ergaenzen(a, {n: self.stand(jetzt, 5.0, 3 if n == modell.NOWCAST else 60) for n in modell.ABGELEGT}, jetzt)
+            a = self.ergaenzen(a, {n: self.stand(jetzt, 5.0, stunden.get(n, 60), None if n == modell.NOWCAST else 0.55)
+                                   for n in modell.ABGELEGT}, jetzt)
         for name in modell.ARCHIVIERT:
             zeiten = [datetime.fromisoformat(z) for z in a[name]]
             self.assertEqual(len(zeiten), 31 * 8)
             self.assertEqual({b - a for a, b in zip(zeiten, zeiten[1:])}, {timedelta(hours=3)})
-        self.assertLess(len(json.dumps(a, separators=(",", ":"))), 1_300_000)
+        self.assertLess(len(json.dumps(a, separators=(",", ":"))), 1_800_000)
 
     def test_alle_quellen_zugleich(self):
         # Die GeoSphere fehlt im ersten Lauf: Sie bekommt keinen eigenen Zeitpunkt, sonst ließe sich nicht nachrechnen,
@@ -1637,8 +1826,11 @@ class VergleichTest(unittest.TestCase):
         self.assertEqual(eintrag["ab"], "2026-12-29T13:00+01:00")  # die laufende Stunde ist keine Vorhersage
         self.assertEqual(eintrag["temperatur"], [5.0, 5.0])  # nicht aufgefüllt
         self.assertEqual(set(eintrag), {"ab", "temperatur", "niederschlag", "code", "wind"})
+        mit = self.ergaenzen({}, {modell.DWD: self.stand(self.BEGINN, 5.0, stunden=3, sonnenschein=0.456)})
+        self.assertEqual(mit[modell.DWD]["2026-12-29T12:20+01:00"]["sonne"], [0.46, 0.46])
         gezeigt = a[modell.ANGEZEIGT]["2026-12-29T12:20+01:00"]
         self.assertEqual(gezeigt["temperatur"], [4.0] * 48)
+        self.assertNotIn("sonne", gezeigt)
         self.assertEqual((gezeigt["vorhersage"], gezeigt["messung"]), (modell.DWD, ["2026-12-29T12:20+01:00", 4.5]))
         ohne = self.ergaenzen({}, {}, messung=False)[modell.ANGEZEIGT]["2026-12-29T12:20+01:00"]
         self.assertIsNone(ohne["messung"])
@@ -1857,6 +2049,11 @@ class Sonne(unittest.TestCase):
         tag = datetime(2026, 6, 21, tzinfo=WIEN)
         # 21 Uhr ist Nacht (Sonnenuntergang 20:58; früher Strahlung der Stunde davor → Sonne)
         self.assertEqual([h for h in range(24) if sonne.ist_tag(tag.replace(hour=h))], list(range(5, 21)))
+
+    def test_ab_wann_sie_hoch_steht(self):
+        tag = datetime(2026, 12, 29, tzinfo=WIEN)  # 6° um 8:39 und um 15:14 Uhr
+        zeiten = ((8, 38), (8, 40), (12, 0), (15, 13), (15, 16))
+        self.assertEqual([sonne.steht_hoch(tag.replace(hour=h, minute=m)) for h, m in zeiten], [False, True, True, True, False])
 
 
 if __name__ == "__main__":

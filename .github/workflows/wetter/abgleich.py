@@ -10,13 +10,14 @@ Kommt die Temperatur von einer anderen Quelle als die übrige Vorhersage (auswah
 Erst wenn sie feststeht, entscheidet abstimmen(), ob es für Schnee zu warm ist (wettercodes.zur_temperatur()). An den
 späteren Tagen zählt dafür die Temperatur zu der Zeit, für die MET Norway den Schnee nennt (_tag_mit_temperatur()).
 
-Niederschlag und Bewölkung: GeoSphere, Deutscher Wetterdienst und MET Norway stimmen ab (nach_mehrheit()). Regen steht nur
-da, wenn zwei von ihnen ihn sehen (oder die führende deutlich, sonst also die GeoSphere), gezeigt wird das Mittel aller
-Mengen. Bei den Wolken zählt die mittlere Meinung. Allein sagt jede der drei zu oft Regen voraus.
+Niederschlag und Bewölkung: GeoSphere, Deutscher Wetterdienst und MET Norway stimmen ab (nach_mehrheit()). Regen und
+Gewitter stehen nur da, wenn zwei von ihnen Niederschlag sehen (oder die führende deutlich, sonst also die GeoSphere),
+gezeigt wird das Mittel aller Mengen. Bei den Wolken zählt die mittlere Meinung, bei Tag nach dem Sonnenschein
+(bewoelkung.py). Allein sagt jede der drei zu oft Regen voraus.
 
 Danach zählt beim Niederschlag die Menge vom Nowcast, soweit er reicht, und in der laufenden Stunde, was die Station schon
-gemessen hat. Das Symbol richtet sich nach der gezeigten Menge (wettercodes.zur_menge()). Nur ein Gewitter bleibt samt
-Menge stehen: Neue sieht der Nowcast nicht kommen.
+gemessen hat. Das Symbol richtet sich nach der gezeigten Menge (wettercodes.zur_menge()). Nur ein Gewitter lässt der Nowcast
+samt Menge stehen: Neue sieht er nicht kommen.
 
 Wie aus der beobachteten Bewölkung die der nächsten Stunden wird, steht in himmel.py.
 
@@ -29,7 +30,7 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta
 from typing import Iterable, Optional
 
-from . import modell, wettercodes
+from . import bewoelkung, modell, wettercodes
 from .modell import Block, Messung, Stunde, Tag
 
 ABKLINGEN = 0.85  # so viel von einem Unterschied zur Vorhersage ist eine Stunde später noch übrig
@@ -76,25 +77,26 @@ def _ist_nass(s: Stunde) -> bool:
 
 
 def _abstimmung(s: Stunde, andere: list[Stunde]) -> Stunde:
-    """s: von der führenden Quelle. Ein Gewitter von ihr bleibt: Für die GeoSphere sind die anderen Modelle zu grob."""
-    if not andere or s.niederschlag is None or s.code in wettercodes.GEWITTER:
-        return s
+    """s: von der führenden Quelle. Kennt nur sie die Stunde oder fehlt ihr die Menge, gilt ihre Vorhersage allein."""
+    if not andere or s.niederschlag is None:
+        return s if wettercodes.staerke(s.code) else replace(s, code=bewoelkung.stufe(s))
     stimmen = [s, *andere]
     mengen = [x.niederschlag for x in stimmen if x.niederschlag is not None]
     menge = sum(mengen) / len(mengen)
     nasse = [x for x in stimmen if _ist_nass(x)]
     if s.niederschlag >= wettercodes.NORMAL_AB or (len(nasse) >= 2 and menge >= EINIG_AB):
         return replace(s, niederschlag=menge, code=wettercodes.zur_menge(nasse[0].code, menge, s.temperatur))
-    return replace(s, niederschlag=0.0, code=wettercodes.mittlere_bewoelkung([x.code for x in stimmen]))
+    return replace(s, niederschlag=0.0, code=wettercodes.mittlere_bewoelkung([bewoelkung.stufe(x) for x in stimmen]))
 
 
 def nach_mehrheit(stunden: tuple[Stunde, ...], andere: Iterable[tuple[Stunde, ...]]) -> tuple[Stunde, ...]:
     """
     Niederschlag und Symbol aus mehreren Vorhersagen, die Temperatur bleibt. Je Stunde stimmen die ab, die sie kennen; sind
-    es nur zwei, müssen beide Regen sehen, und es gelten die dichteren Wolken.
+    es nur zwei, müssen beide Regen sehen, und es gelten die dichteren Wolken. Der Sonnenschein steckt danach im Symbol.
     """
     nach_zeit = [{s.zeit.timestamp(): s for s in a} for a in andere]
-    return tuple(_abstimmung(s, [a[z] for a in nach_zeit if (z := s.zeit.timestamp()) in a]) for s in stunden)
+    return tuple(replace(_abstimmung(s, [a[z] for a in nach_zeit if (z := s.zeit.timestamp()) in a]), sonne=None)
+                 for s in stunden)
 
 
 def _temperatur_um(stunden: tuple[Stunde, ...], zeit: datetime) -> Optional[float]:

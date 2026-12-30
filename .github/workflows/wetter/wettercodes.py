@@ -105,6 +105,17 @@ _SCHNEE = (14, 15, 16)
 _ARTEN = (_REGEN, _SCHNEEREGEN, _SCHNEE, (17, 18, 19), (20, 21, 22), (23, 24, 25))  # zuletzt die Schauer
 
 
+# Ab diesem Anteil mit Sonnenschein gilt eine Stufe; bis 10 % ist es bedeckt. Dieselben Grenzen hat die GeoSphere bei der
+# Bewölkung (sonnig bis 10 %, heiter bis 30, teilweise bewölkt bis 60, bedeckt ab 90)
+_STUFEN = ((0.9, SONNIG), (0.7, HEITER), (0.4, TEILWEISE_BEWOELKT))
+_BEDECKT_BIS = 0.1
+
+
+def nach_sonne(anteil: float) -> int:
+    """Stufe der Bewölkung, die zum Anteil der Zeit passt, in der die Sonne scheint (0 bis 1)."""
+    return next((code for ab, code in _STUFEN if anteil >= ab), STARK_BEWOELKT if anteil > _BEDECKT_BIS else BEDECKT)
+
+
 def ist_nass(menge: float) -> bool:
     return menge >= NASS_AB
 
