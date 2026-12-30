@@ -595,7 +595,11 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
     Stunden und die ersten Tage aus dem Modell `nwp-v2-1h-1km` (1 km, etwa 61 h ab Modelllauf). Ein Tag kommt
     von GeoSphere, solange die Stunden ihn bis 18 Uhr abdecken (meist heute bis übermorgen).
   - MET Norway (`locationforecast/2.0/complete`, 6-Stunden-Blöcke) für die restlichen Tage der Woche.
-    Verlangt einen User-Agent mit Kontakt: nur die Repo-Adresse, keine Personendaten.
+    Verlangt einen User-Agent mit Kontakt: nur die Repo-Adresse, keine Personendaten. Und dieselbe Vorhersage darf man erst
+    wieder abrufen, wenn die Zeit in der Kopfzeile `Expires` vorbei ist (am 30.12.2026 zwischen 3 und 32 Minuten nach dem Abruf,
+    manchmal also mehr als der Abstand zweier Läufe). Sie steht deshalb als `gueltig_bis` in der Ablage, und bis dahin fragt
+    `sammeln.py` nicht. Der abgelegte Stand zählt so lange wie ein neuer (kein Ausfall, keine Warnung, auch
+    im Archiv), im Log steht „MET Norway vom … gilt noch bis …“.
 - Wettercodes sind die GeoSphere-Symbolcodes `sy` 1–32 (Liste aus der „Hilfestellung“-PDF zum Datensatz);
   MET-Symbole werden darauf abgebildet (`metno.symbolcode()`). Keine Regenwahrscheinlichkeit verfügbar → die
   Seiten zeigen Niederschlagsmengen (mm). „Gefühlt“ = Windchill aus Messwerten (ab 5 km/h, bis 10 °C).
@@ -624,8 +628,8 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
   dazu eine Bibliothek für GRIB2. An der Station war es am 29.12.2026 auch nicht genauer (mittlerer Fehler der Temperatur
   0,6 °C, MOSMIX aus denselben Läufen 0,2 bis 0,3 °C; ein Tag, nur Temperatur).
 - **Ablage aller Quellen** (`ablage.py`, Idee des Nutzers, 29.12.2026: „unseren Cache immer mit allen
-  verfügbaren Daten aller Quellen befüllen“): Jeder Lauf holt GeoSphere, DWD und MET Norway und veröffentlicht, was kam,
-  mit Abrufzeit als `wetter/vorhersage.json`; von einer ausgefallenen Quelle bleibt der vorige Stand. Antwortet keine,
+  verfügbaren Daten aller Quellen befüllen“): Jeder Lauf holt GeoSphere, DWD und (nach Ablauf) MET Norway und veröffentlicht,
+  was kam, mit Abrufzeit als `wetter/vorhersage.json`; von einer ausgefallenen Quelle bleibt der vorige Stand. Antwortet keine,
   entstehen die Seiten aus der neuesten abgelegten (`::warning::`); Messwert, Stunden und Tage bleiben aktuell, und in der
   Fußzeile steht „Vorhersage vom …“. Fehlt nur MET Norway, kommen die späteren Tage der Woche vom letzten Abruf. Auch die
   letzte Messung steht darin und gilt bis zu zwei Stunden, wenn die Station nicht antwortet. Anlass: Am
@@ -688,8 +692,8 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
   bleiben bewusst in Wetterfarben. Nur Farbwerte übernehmen, keine Texte aus dem (internen) Styleguide.
 - Für Tizen 4.0 (Chromium 56, siehe „Anzeigegerät“ oben): kein JavaScript, kein CSS-Grid, kein `gap`, keine
   externen Abrufe (Symbole als Inline-SVG); feste 1920×1080. Kopf zeigt „Stand hh:mm Uhr“ (Zeit der Messung), damit Veraltetes auffällt.
-- Grenzen: GeoSphere 240 Anfragen/h (ein Lauf braucht drei), MET Norway 20/s (ein Lauf braucht eine), DWD keine genannt
-  (ein Lauf braucht eine).
+- Grenzen: GeoSphere 240 Anfragen/h (ein Lauf braucht drei), MET Norway 20/s (ein Lauf braucht höchstens eine, siehe
+  `Expires` oben), DWD keine genannt (ein Lauf braucht eine).
 - Aus Cloud-Sessions sind die APIs erreichbar, seit der Nutzer sie am 29.12.2026 in der Umgebung freigegeben hat.
   Beispieldaten in `tests/daten/wien-2026-12-03/` und (Ausfall der GeoSphere) `wien-2026-12-29/`.
 - Tests: `tests/test_wetter.py`, `tests/test_wetter_workflow.py` (Schritt 5b, `wetter_schritt.sh`, gegen lokalen Server),

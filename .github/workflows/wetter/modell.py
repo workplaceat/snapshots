@@ -101,6 +101,12 @@ class Stand:
     abgerufen: datetime
     stunden: tuple[Stunde, ...]
     tage: tuple[Tag, ...] = ()  # nur MET Norway
+    # Vorher soll niemand dieselbe Vorhersage noch einmal abrufen (nur MET Norway nennt so eine Zeit)
+    gueltig_bis: Optional[datetime] = None
+
+    def aktuell(self, jetzt: datetime) -> bool:
+        """In diesem Lauf abgerufen oder laut Quelle noch gültig? Sonst ist sie ausgefallen und der Stand nur abgelegt."""
+        return self.abgerufen == jetzt or (self.gueltig_bis is not None and jetzt < self.gueltig_bis)
 
     def reicht(self, jetzt: datetime, stunden: int = MIN_STUNDEN) -> bool:
         """Sind noch so viele Stunden vor uns? Ohne Angabe: genug für die Seiten."""

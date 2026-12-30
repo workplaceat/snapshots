@@ -689,6 +689,47 @@ class ErsatzTest(unittest.TestCase):
         self.assertIn("spätere Tage vom letzten Abruf", meldungen)
         self.assertEqual(self.seite("woche").count('class="tag"'), 7)
 
+    def test_met_norway_erst_nach_der_ablaufzeit_wieder_fragen(self):
+        """Bis dahin gilt der abgelegte Stand, ohne Warnung und auch als Ersatz; danach zählt wieder nur ein neuer Abruf."""
+        abgerufen = AUSFALL_JETZT - timedelta(minutes=30)
+        met = json.loads((AUSFALL / "metno.json").read_text(encoding="utf-8"))
+        for minuten, erneut in ((1, False), (0, True), (-1, True)):
+            with self.subTest(noch_gueltig_minuten=minuten):
+                bis = AUSFALL_JETZT + timedelta(minutes=minuten)
+                stand = modell.Stand(abgerufen, metno.stunden_einlesen(met), metno.einlesen(met), bis)
+                a = ablage.packen(ablage.Ablage({modell.METNO: stand}))
+                (self.daten / "ablage.json").write_text(json.dumps(a), encoding="utf-8")
+                meldungen = self.erzeugen()
+                self.assertNotIn("MET Norway nicht", meldungen)
+                self.assertEqual("MET Norway vom 29.12., 20:55 Uhr gilt noch bis 21:26 Uhr." in meldungen, not erneut)
+                neu = self.neue_ablage().staende[modell.METNO]
+                self.assertEqual(neu.abgerufen, AUSFALL_JETZT if erneut else abgerufen)
+                self.assertEqual(neu.gueltig_bis, None if erneut else bis)
+                self.assertEqual(self.seite("woche").count('class="tag"'), 7)
+                # Im Archiv fehlt MET Norway trotzdem nicht: Sonst käme es dort nur auf jeden zweiten Eintrag
+                eintrag = self.neues_archiv()[modell.METNO]["2026-12-29T21:25+01:00"]
+                self.assertEqual((eintrag["ab"], len(eintrag["temperatur"])), ("2026-12-29T22:00+01:00", 48))
+
+    def test_noch_gueltige_met_vorhersage_als_ersatz(self):
+        met = json.loads((AUSFALL / "metno.json").read_text(encoding="utf-8"))
+        stand = modell.Stand(AUSFALL_JETZT - timedelta(minutes=30), metno.stunden_einlesen(met), metno.einlesen(met),
+                             AUSFALL_JETZT + timedelta(minutes=1))
+        (self.daten / "ablage.json").write_text(json.dumps(ablage.packen(ablage.Ablage({modell.METNO: stand}))),
+                                                encoding="utf-8")
+        for datei in ("dwd.kml", "metno.json"):  # MET Norway wird gar nicht erst gefragt
+            (self.daten / datei).unlink()
+        self.assertIn("Ersatz: MET Norway.", self.erzeugen())
+        self.assertIn("Ersatzvorhersage: MET Norway – api.met.no", self.seite("jetzt"))
+
+    def test_ablaufzeit_hilft_einer_zu_kurzen_vorhersage_nicht(self):
+        # Ohne genug Stunden taugt der Stand nicht als Ersatz: Dann lieber gleich noch einmal fragen
+        met = json.loads((AUSFALL / "metno.json").read_text(encoding="utf-8"))
+        stand = modell.Stand(AUSFALL_JETZT - timedelta(minutes=30), (), metno.einlesen(met), AUSFALL_JETZT + timedelta(minutes=1))
+        (self.daten / "ablage.json").write_text(json.dumps(ablage.packen(ablage.Ablage({modell.METNO: stand}))),
+                                                encoding="utf-8")
+        self.erzeugen()
+        self.assertEqual(self.neue_ablage().staende[modell.METNO].abgerufen, AUSFALL_JETZT)
+
     def test_zu_kurze_vorhersage_der_geosphere_zaehlt_als_ausfall(self):
         # Die Daten vom 03.12. sind gültig, liegen aber ganz in der Vergangenheit
         beginn = self.ablegen()
@@ -1126,6 +1167,17 @@ class AbrufTest(unittest.TestCase):
         # Vorhersagepunkt Hauptbahnhof für alle Quellen
         self.assertEqual(get.call_args_list[0].kwargs["params"]["lat_lon"], "48.1851,16.376")
         self.assertEqual(get.call_args_list[1].kwargs["params"]["lat"], "48.1851")
+
+    def test_ablaufzeit_von_met_norway(self):
+        jetzt = datetime(2026, 12, 30, 10, 32, tzinfo=WIEN)
+        for kopfzeile, erwartet in (("Wed, 30 Dec 2026 10:02:06 GMT", datetime(2026, 12, 30, 11, 2, 6, tzinfo=WIEN)),
+                                    ("Wed, 30 Dec 2026 09:32:00 GMT", None),  # schon vorbei
+                                    ("Thu, 31 Dec 2026 10:02:06 GMT", jetzt + metno.MAX_GUELTIG),
+                                    ("0", None), (None, None)):
+            antwort = self._antwort(json.loads((AUSFALL / "metno.json").read_text(encoding="utf-8")))
+            antwort.headers = {} if kopfzeile is None else {"Expires": kopfzeile}
+            with self.subTest(expires=kopfzeile), mock.patch.object(abruf.requests, "get", return_value=antwort):
+                self.assertEqual(metno.stand(metno.lade(), jetzt).gueltig_bis, erwartet)
 
     def test_nowcast_mit_weniger_versuchen(self):
         # Von ihm hängt keine Seite ab: Er soll den Lauf nicht so lange aufhalten wie eine Vorhersage

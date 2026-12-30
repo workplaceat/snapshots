@@ -3,6 +3,9 @@ Quellen → Ablage: holt alle Quellen gleichzeitig und legt ab, was brauchbar is
 
 Eine Quelle gilt auch dann als ausgefallen, wenn ihre Daten fehlerhaft sind oder nicht weit genug reichen. Was das für die
 Seiten heißt, entscheidet auswahl.py.
+
+Nennt eine Quelle eine Ablaufzeit (MET Norway), wird sie bis dahin nicht wieder gefragt: Der abgelegte Stand gilt weiter,
+ein Ausfall ist das nicht.
 """
 
 from __future__ import annotations
@@ -45,11 +48,19 @@ def _messung(rohdaten: Rohdaten) -> tuple[Optional[Messung], Optional[Exception]
     return messung, None if messung else DatenFehler("Keine gültigen Messwerte")
 
 
+def _noch_gueltig(name: str, stand: Optional[Stand], jetzt: datetime) -> bool:
+    if not (stand and stand.gueltig_bis and stand.aktuell(jetzt) and stand.reicht(jetzt)):
+        return False
+    print(f"Wetter: {name} vom {stand.abgerufen:%d.%m., %H:%M} Uhr gilt noch bis {stand.gueltig_bis:%H:%M} Uhr.")
+    return True
+
+
 def sammeln(rohdaten: Rohdaten, alt: Ablage, jetzt: datetime) -> tuple[Ablage, Ausfaelle]:
     """Gleichzeitig, damit eine hängende Quelle die anderen nicht aufhält."""
+    faellig = [name for name in VORHERSAGEN if not _noch_gueltig(name, alt.staende.get(name), jetzt)]
     with ThreadPoolExecutor() as pool:
         messen = pool.submit(_messung, rohdaten)
-        holen = {name: pool.submit(_vorhersage, name, rohdaten, jetzt) for name in VORHERSAGEN}
+        holen = {name: pool.submit(_vorhersage, name, rohdaten, jetzt) for name in faellig}
     ergebnisse = {name: h.result() for name, h in holen.items()}
     messung, messfehler = messen.result()
 

@@ -52,9 +52,9 @@ def _schluessel(zeit: datetime) -> str:
     return zeit.isoformat(timespec="minutes")
 
 
-def _eintrag(stand: Stand) -> Optional[dict]:
-    """Höchstens die nächsten STUNDEN ab dem Abruf, lückenlos; None, wenn nichts davon da ist."""
-    nach_zeit = {s.zeit.timestamp(): s for s in stand.stunden if s.zeit > stand.abgerufen}
+def _eintrag(stand: Stand, jetzt: datetime) -> Optional[dict]:
+    """Höchstens die nächsten STUNDEN, lückenlos; None, wenn nichts davon da ist."""
+    nach_zeit = {s.zeit.timestamp(): s for s in stand.stunden if s.zeit > jetzt}
     if not nach_zeit:
         return None
     ab = min(nach_zeit)
@@ -95,7 +95,8 @@ def ergaenzen(archiv: dict, staende: Mapping[str, Stand], gezeigt: Wetter, jetzt
     if any(jetzt - _zeit(s) < ABSTAND for eintraege in neu.values() for s in eintraege):
         return neu
     for name, stand in {**staende, modell.ANGEZEIGT: Stand(jetzt, gezeigt.stunden)}.items():
-        eintrag = _eintrag(stand) if stand.abgerufen == jetzt else None  # sonst ausgefallen und nur noch abgelegt
+        # MET Norway kann eine halbe Stunde älter sein als der Schlüssel (gueltig_bis)
+        eintrag = _eintrag(stand, jetzt) if stand.aktuell(jetzt) else None  # sonst ausgefallen und nur noch abgelegt
         if eintrag is not None:
             neu[name][_schluessel(jetzt)] = eintrag
     if eintrag := neu[modell.ANGEZEIGT].get(_schluessel(jetzt)):

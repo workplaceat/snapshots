@@ -9,22 +9,31 @@ Dazu stündliche Werte für die ersten rund 2,5 Tage (stunden_einlesen()): die z
 die GeoSphere noch der Deutsche Wetterdienst antwortet (siehe auswahl.py). Außerhalb Nordeuropas stammen
 sie vom globalen Modell des ECMWF (rund 9 km), Böen gibt es dort nicht.
 
-Bedingungen: aussagekräftiger User-Agent (siehe abruf.py), höchstens
-20 Anfragen/s; ein Lauf braucht eine.
+Bedingungen (https://api.met.no/doc/TermsOfService): aussagekräftiger User-Agent (siehe abruf.py), höchstens
+20 Anfragen/s (ein Lauf braucht eine), und dieselbe Vorhersage erst wieder abrufen, wenn die Zeit in der Kopfzeile
+`Expires` vorbei ist. Das sind bis zu gut 30 Minuten, manchmal also mehr als zwischen zwei Läufen: Der Stand trägt die
+Zeit deshalb als `gueltig_bis` mit, und so lange fragt sammeln.py nicht.
 """
 
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
+from email.utils import parsedate_to_datetime
 from typing import Optional
+
+import requests
 
 from .. import modell, sonne
 from ..modell import DatenFehler, Stand, Stunde, Tag
 from ..ort import BREITE, HOEHE, LAENGE
-from .abruf import hole_json
+from .abruf import hole, json_objekt
 
 DATEI = "metno.json"
 URL = "https://api.met.no/weatherapi/locationforecast/2.0/complete"
+
+ABLAUF = "expires"  # unter diesem Namen steht die Kopfzeile `Expires` in den Rohdaten
+# Länger gilt keine Vorhersage: Eine falsche Angabe hielte sonst die Tage der Woche an
+MAX_GUELTIG = timedelta(hours=3)
 
 # MET-Symbol (ohne _day/_night) → GeoSphere-Symbolcode (wettercodes.py)
 SYMBOLE = {
@@ -38,14 +47,27 @@ SYMBOLE = {
 }
 
 
+def _aus_antwort(antwort: requests.Response) -> dict:
+    return {**json_objekt(antwort), ABLAUF: antwort.headers.get("Expires")}
+
+
 def lade() -> dict:
-    return hole_json("MET-Norway-Vorhersage", URL, {
+    return hole("MET-Norway-Vorhersage", URL, {
         "lat": str(BREITE), "lon": str(LAENGE), "altitude": str(HOEHE),
-    })
+    }, _aus_antwort)
+
+
+def _gueltig_bis(ablauf: Optional[str], jetzt: datetime) -> Optional[datetime]:
+    """Ohne brauchbare Angabe None: Dann ruft der nächste Lauf wieder ab."""
+    try:
+        zeit = parsedate_to_datetime(ablauf).astimezone(modell.WIEN)  # type: ignore[arg-type]
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return min(zeit, jetzt + MAX_GUELTIG) if zeit > jetzt else None
 
 
 def stand(antwort: dict, jetzt: datetime) -> Stand:
-    return Stand(jetzt, stunden_einlesen(antwort), einlesen(antwort))
+    return Stand(jetzt, stunden_einlesen(antwort), einlesen(antwort), _gueltig_bis(antwort.get(ABLAUF), jetzt))
 
 
 def symbolcode(symbol: str) -> int:

@@ -2,7 +2,7 @@
 Ablage: der letzte gute Stand jeder Quelle, mitveröffentlicht als wetter/vorhersage.json.
 
 Quellen → Ablage → Anzeige: Jeder Lauf holt alle Quellen und legt ab, was er bekommen hat; von einer ausgefallenen bleibt
-der vorige Stand (sammeln.py). Die Seiten entstehen nur aus der Ablage (auswahl.py). Die Datei muss in jedem Deploy dabei
+der vorige Stand, ebenso von einer, deren Vorhersage noch gültig ist (sammeln.py). Die Seiten entstehen nur aus der Ablage (auswahl.py). Die Datei muss in jedem Deploy dabei
 sein, sonst ist sie weg.
 
 Was die Quellen früher vorhergesagt haben, steht getrennt davon im Archiv (archiv.py).
@@ -46,6 +46,7 @@ def packen(ablage: Ablage) -> dict:
                 "stunden": [[x.zeit.isoformat(timespec="minutes"), _rund(x.temperatur), x.code, _rund(x.niederschlag),
                              _rund(x.wind), _rund(x.boeen)] for x in s.stunden],
                 "tage": [[t.datum.isoformat(), t.code, t.max, t.min, t.niederschlag] for t in s.tage],
+                **({"gueltig_bis": s.gueltig_bis.isoformat(timespec="seconds")} if s.gueltig_bis else {}),
             } for name, s in ablage.staende.items()
         },
         "messung": None if m is None else [m.zeit.isoformat(timespec="minutes"), _rund(m.temperatur), _rund(m.feuchte),
@@ -100,6 +101,7 @@ def auspacken(daten: dict) -> Ablage:
                 abgerufen=modell.zeitpunkt(s["abgerufen"], "ablage.abgerufen"),
                 stunden=tuple(_stunde(w, name) for w in s["stunden"]),
                 tage=tuple(_tag(w, name) for w in s["tage"]),
+                gueltig_bis=modell.zeitpunkt(s["gueltig_bis"], "ablage.gueltig_bis") if s.get("gueltig_bis") else None,
             ) for name, s in daten["quellen"].items() if name in modell.ABGELEGT
         }
         messung = _messung(daten.get("messung"))
