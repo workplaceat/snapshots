@@ -182,7 +182,8 @@ jobs:
 
       - name: 5d. Archiv der Wettervorhersagen sichern
         # Lässt sich das veröffentlichte Archiv einmal nicht holen, beginnt es neu (wetter/archiv.py). Aus diesem
-        # Artefakt lässt sich der Monat davor wiederherstellen. Nur öffentliche Wetterdaten.
+        # Artefakt lässt sich der Monat davor wiederherstellen, auch der laufende Tag, der im Branch wetter-archiv
+        # noch fehlt. Nur öffentliche Wetterdaten.
         continue-on-error: true
         timeout-minutes: 2
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

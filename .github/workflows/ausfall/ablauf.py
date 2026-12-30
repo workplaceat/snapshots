@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import frische, meldung, verlauf
-from .bereiche import BEREICHE, LAUF, VEROEFFENTLICHUNG
+from .bereiche import ARCHIV, BEREICHE, LAUF, MIN_LAEUFE, SICHERUNG, VEROEFFENTLICHUNG
 from .github import WORKFLOW, GitHub
 from .verlauf import Ausfall
 
@@ -47,7 +47,11 @@ def melden(env: dict[str, str], jetzt: datetime) -> None:
     github = GitHub(env["GITHUB_API_URL"], repo, env["GH_TOKEN"])
     issues = github.issues()
     if env["ERGEBNIS"] == "success":
-        bereiche, stand = {**BEREICHE, VEROEFFENTLICHUNG: LAUF}, verlauf.auspacken(env["AUSFAELLE"])
+        bereiche = {**BEREICHE, VEROEFFENTLICHUNG: LAUF, ARCHIV: SICHERUNG}
+        stand = verlauf.auspacken(env["AUSFAELLE"])
+        gesichert = github.letzter_commit(ARCHIV)
+        if gesichert and jetzt - gesichert >= SICHERUNG.ab:
+            stand[ARCHIV] = Ausfall(gesichert, MIN_LAEUFE)
     else:
         # Nichts wurde veröffentlicht: Über die einzelnen Quellen sagt dieser Lauf nichts
         frueher = github.gescheiterte_laeufe()

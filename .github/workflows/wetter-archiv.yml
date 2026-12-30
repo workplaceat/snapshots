@@ -1,0 +1,37 @@
+name: Wetter-Archiv
+
+on:
+  schedule:
+    # Einmal täglich, nachts. Fällt ein Lauf aus (GitHub verwirft geplante Läufe manchmal), holt der nächste alles nach:
+    # Auf den veröffentlichten Seiten steht das Archiv einen Monat lang.
+    - cron: '41 1 * * *'
+  workflow_dispatch: {}
+
+permissions: {}
+
+concurrency:
+  group: wetter-archiv
+  cancel-in-progress: false
+
+jobs:
+  sichern:
+    name: Vorhersagen dauerhaft sichern
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write   # für den Branch wetter-archiv
+
+    steps:
+      - name: A1. Repository auschecken
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Das Token bekommt nur Schritt A3
+          persist-credentials: false
+
+      - name: A2. Fehlende Tage festhalten
+        run: bash .github/workflows/wetterarchiv_schritt.sh sichern
+
+      - name: A3. Branch hochladen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/workflows/wetterarchiv_schritt.sh hochladen

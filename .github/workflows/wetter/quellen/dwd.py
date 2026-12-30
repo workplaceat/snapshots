@@ -151,12 +151,12 @@ def einlesen(kml: bytes, jetzt: datetime) -> tuple[Stunde, ...]:
 
     temperatur, ww, bewoelkung, menge, wind, boeen = (
         _werte(wurzel, element, len(zeiten)) for element in ("TTT", "ww", "N", "RR1c", "FF", "FX1"))
-    sonnenschein, hoechst, tiefst = (
-        _werte_oder_nichts(wurzel, element, len(zeiten)) for element in ("SunD1", "TX", "TN"))
+    sonnenschein, hoechst, tiefst, regenchance = (
+        _werte_oder_nichts(wurzel, element, len(zeiten)) for element in ("SunD1", "TX", "TN", "R101"))
     waermer, kaelter = _abstand(temperatur, hoechst, 1), _abstand(temperatur, tiefst, -1)
     stunden = []
     for i, zeit in enumerate(zeiten):
-        kelvin, wetter, regen, sonne_s = temperatur[i], ww[i], menge[i], sonnenschein[i]
+        kelvin, wetter, regen, sonne_s, prozent = temperatur[i], ww[i], menge[i], sonnenschein[i], regenchance[i]
         if kelvin is None or wetter is None:
             continue  # einzelne Lücken überspringen (in der letzten Stunde fehlt ww immer)
         stunden.append(Stunde(
@@ -170,5 +170,6 @@ def einlesen(kml: bytes, jetzt: datetime) -> tuple[Stunde, ...]:
             sonne=None if sonne_s is None else sonne_s / 3600,
             waermer=round(waermer[i], 2),
             kaelter=round(kaelter[i], 2),
+            regenchance=None if prozent is None else prozent / 100,
         ))
     return tuple(stunden)

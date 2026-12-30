@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 
 from . import modell
 
@@ -36,8 +36,8 @@ def _abweichungen(eintraege: dict, messwerte: dict[datetime, float], groesse: st
         abruf = modell.zeitpunkt(schluessel, "archiv.abgerufen")
         ab = modell.zeitpunkt(eintrag["ab"], "archiv.ab")
         for i, wert in enumerate(eintrag[groesse]):
-            # In Sekunden rechnen, nicht mit Wiener Uhrzeiten: Bei der Zeitumstellung fehlte sonst eine Stunde
-            zeit = datetime.fromtimestamp(ab.timestamp() + 3600 * i, modell.WIEN)
+            # In UTC rechnen, nicht mit Wiener Uhrzeiten: Bei der Zeitumstellung fehlte sonst eine Stunde
+            zeit = datetime.fromtimestamp(ab.timestamp() + 3600 * i, timezone.utc)
             vorlauf = (zeit.timestamp() - abruf.timestamp()) / 3600
             if wert is not None and zeit in messwerte and bereich[0] - 1 < vorlauf <= bereich[1]:
                 je_stunde[zeit].append(wert - messwerte[zeit])
