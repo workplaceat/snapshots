@@ -839,6 +839,11 @@ class DwdTest(unittest.TestCase):
         self.assertEqual({(s.waermer, s.kaelter) for s in ohne}, {(0.0, 0.0)})
         self.assertEqual(self.mit_reihen(TX=[290.0] * 179, TN=["x"] * 180), ohne)
 
+    def test_regenchance(self):
+        self.assertEqual({s.regenchance for s in dwd.einlesen(self.kml, AUSFALL_JETZT)}, {None})
+        stunden = self.mit_reihen(R101=["35.00", "-", "0.00", *["100.00"] * 177])
+        self.assertEqual([s.regenchance for s in stunden[:4]], [0.35, None, 0.0, 1.0])
+
     def test_sonnenschein(self):
         def gelesen(*sekunden) -> list:
             return [s.sonne for s in self.mit_reihen(SunD1=sekunden)]
@@ -1796,6 +1801,7 @@ class Aufbau(unittest.TestCase):
         # Quellen → Ablage
         "ablage": {"modell", "sonne", "quellen/abruf"},
         "archiv": {"modell", "quellen/abruf"},
+        "tagesarchiv": set(),  # nur Standardbibliothek (siehe dort)
         "vergleich": {"modell"},
         "sammeln": {"modell", "ablage", "quellen/__init__", "quellen/abruf", "quellen/station", "quellen/beobachter"},
         # Ablage → Anzeige: kennt keine Quelle, nur deren Namen (modell)
@@ -1860,10 +1866,10 @@ class VergleichTest(unittest.TestCase):
 
     BEGINN = datetime(2026, 12, 29, 12, 20, tzinfo=WIEN)
 
-    def stand(self, abgerufen: datetime, temperatur: float, stunden: int = 60, sonnenschein=None) -> modell.Stand:
+    def stand(self, abgerufen: datetime, temperatur: float, stunden: int = 60, **mehr) -> modell.Stand:
         erste = abgerufen.replace(minute=0)
         return modell.Stand(abgerufen, tuple(
-            modell.Stunde(erste + timedelta(hours=i), temperatur, 1, True, 0.0, 10.0, sonne=sonnenschein) for i in range(stunden)))
+            modell.Stunde(erste + timedelta(hours=i), temperatur, 1, True, 0.0, 10.0, **mehr) for i in range(stunden)))
 
     def ergaenzen(self, alt: dict, staende: dict, jetzt: datetime = BEGINN, gezeigt=None, messung=None) -> dict:
         """gezeigt: die Temperatur auf den Seiten (ohne Angabe: 4 °C)."""
@@ -1874,16 +1880,17 @@ class VergleichTest(unittest.TestCase):
 
     def test_eintrag_alle_drei_stunden_und_einen_monat_lang(self):
         a: dict = {}
-        stunden = {modell.NOWCAST: 3, modell.DWD: 240}
+        sonst = (60, {"sonne": 0.55})
+        umfang = {modell.NOWCAST: (3, {}), modell.DWD: (240, {"sonne": 0.55, "regenchance": 0.35})}
         for i in range(0, 34 * 24):  # 34 Tage lang jede Stunde ein Lauf
             jetzt = self.BEGINN + timedelta(hours=i)
-            a = self.ergaenzen(a, {n: self.stand(jetzt, 5.0, stunden.get(n, 60), None if n == modell.NOWCAST else 0.55)
-                                   for n in modell.ABGELEGT}, jetzt)
+            a = self.ergaenzen(a, {n: self.stand(jetzt, 5.0, stunden, **mehr)
+                                   for n in modell.ABGELEGT for stunden, mehr in [umfang.get(n, sonst)]}, jetzt)
         for name in modell.ARCHIVIERT:
             zeiten = [datetime.fromisoformat(z) for z in a[name]]
             self.assertEqual(len(zeiten), 31 * 8)
             self.assertEqual({b - a for a, b in zip(zeiten, zeiten[1:])}, {timedelta(hours=3)})
-        self.assertLess(len(json.dumps(a, separators=(",", ":"))), 1_800_000)
+        self.assertLess(len(json.dumps(a, separators=(",", ":"))), 2_000_000)
 
     def test_alle_quellen_zugleich(self):
         # Die GeoSphere fehlt im ersten Lauf: Sie bekommt keinen eigenen Zeitpunkt, sonst ließe sich nicht nachrechnen,
@@ -1905,8 +1912,9 @@ class VergleichTest(unittest.TestCase):
         self.assertEqual(eintrag["ab"], "2026-12-29T13:00+01:00")  # die laufende Stunde ist keine Vorhersage
         self.assertEqual(eintrag["temperatur"], [5.0, 5.0])  # nicht aufgefüllt
         self.assertEqual(set(eintrag), {"ab", "temperatur", "niederschlag", "code", "wind"})
-        mit = self.ergaenzen({}, {modell.DWD: self.stand(self.BEGINN, 5.0, stunden=3, sonnenschein=0.456)})
-        self.assertEqual(mit[modell.DWD]["2026-12-29T12:20+01:00"]["sonne"], [0.46, 0.46])
+        mit = self.ergaenzen({}, {modell.DWD: self.stand(self.BEGINN, 5.0, stunden=3, sonne=0.456, regenchance=0.35)})
+        eintrag = mit[modell.DWD]["2026-12-29T12:20+01:00"]
+        self.assertEqual((eintrag["sonne"], eintrag["regenchance"]), ([0.46, 0.46], [0.35, 0.35]))
         gezeigt = a[modell.ANGEZEIGT]["2026-12-29T12:20+01:00"]
         self.assertEqual(gezeigt["temperatur"], [4.0] * 48)
         self.assertNotIn("sonne", gezeigt)
@@ -1967,7 +1975,7 @@ class VergleichTest(unittest.TestCase):
     def test_messreihe_und_bericht(self):
         zeiten = [f"2026-12-29T{h:02}:{m:02}+00:00" for h in (11, 12, 13) for m in range(0, 60, 10)]
         daten = {"timestamps": zeiten, "features": [{"properties": {"parameters": {
-            "TL": {"data": [5.0] * 18}, "RR": {"data": [None] + [0.1] * 17}, "FF": {"data": [10 / 3.6] * 18}}}}]}
+            "tl": {"data": [5.0] * 18}, "rr": {"data": [None] + [0.1] * 17}, "ff": {"data": [10 / 3.6] * 18}}}}]}
         with mock.patch.object(abruf.requests, "get", return_value=mock.Mock(**{"json.return_value": daten})) as get:
             reihen = station.reihe_einlesen(station.lade_reihe(self.BEGINN, self.BEGINN))
         self.assertEqual(get.call_args.kwargs["params"]["start"], "2026-12-29T11:20")
@@ -1983,13 +1991,32 @@ class VergleichTest(unittest.TestCase):
             dateien = [Path(ordner) / n for n in ("alt.json", "neu.json")]
             dateien[0].write_text(json.dumps(a), encoding="utf-8")
             dateien[1].write_text(json.dumps(self.ergaenzen({}, {modell.DWD: self.stand(spaeter, 6.0)}, spaeter)), encoding="utf-8")
-            with mock.patch.object(station, "lade_reihe", return_value=daten) as lade, \
+            with mock.patch.object(station, "lade_reihe", return_value=[daten]) as lade, \
                     contextlib.redirect_stdout(io.StringIO()) as out:
                 self.assertEqual(vergleiche_wetter.main(["--datei", *map(str, dateien)]), 0)
         self.assertEqual(lade.call_args.args[0], self.BEGINN)
         self.assertEqual(out.getvalue(), text + "\n")
         self.assertEqual({n: len(e) for n, e in vergleiche_wetter.zusammenlegen([a, a]).items() if e},
                          {modell.DWD: 1, modell.ANGEZEIGT: 1})
+
+    def test_messreihe_ueber_mehrere_jahre(self):
+        # Die API gibt höchstens eine Million Werte auf einmal her; aus dem Datensatz der aktuellen Werte nur drei Monate
+        def antwort(url, params, **_):
+            von, bis = (datetime.fromisoformat(params[k] + "+00:00") for k in ("start", "end"))
+            erste = von + timedelta(minutes=-von.minute % 10)
+            zeiten = [erste + timedelta(minutes=10 * i) for i in range((bis - erste) // timedelta(minutes=10) + 1)]
+            return mock.Mock(**{"json.return_value": {"timestamps": [z.isoformat() for z in zeiten], "features": [
+                {"properties": {"parameters": {p: {"data": [0.1] * len(zeiten)} for p in ("tl", "rr", "ff")}}}]}})
+
+        tage = 800
+        with mock.patch.object(abruf.requests, "get", side_effect=antwort) as get:
+            reihen = station.reihe_einlesen(station.lade_reihe(self.BEGINN, self.BEGINN + timedelta(days=tage)))
+        self.assertEqual(get.call_count, 3)
+        self.assertTrue(get.call_args.args[0].endswith("/station/historical/klima-v2-10min"))
+        # Von 13 Uhr am ersten Tag (Regen: 14 Uhr, die Stunde davor ist nicht ganz dabei) bis 12 Uhr am letzten: ohne Lücke,
+        # wo zwei Antworten aneinanderstoßen, und am Ende der Sommerzeit mit beiden Stunden ab 2 Uhr
+        self.assertEqual({groesse: len(r) for groesse, r in reihen.items()},
+                         {"temperatur": tage * 24, "niederschlag": tage * 24 - 1, "wind": tage * 24})
 
 
 class FarbenTest(unittest.TestCase):

@@ -2,12 +2,13 @@
 Messwerte der GeoSphere Austria: Stationsnetz TAWES, 10-Minuten-Werte von Wien Innere Stadt (11034), Ersatz Hohe Warte
 (11035), falls dort Werte fehlen.
 
-Die Messreihe ist dieselbe Station rückwirkend, nur für den Vergleich der Quellen (vergleiche_wetter.py).
+Die Messreihe ist dieselbe Station rückwirkend, nur für den Vergleich der Quellen (vergleiche_wetter.py). Sie kommt aus dem
+Klimadatensatz: Er reicht bis 1994 zurück (TAWES nur drei Monate), und falsche Regenmengen sind dort schon ausgebessert.
 """
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from .. import modell
@@ -23,6 +24,10 @@ DATEI = "messung.json"
 WERTE = ("TL", "RF", "FF", "FFX")  # Temperatur, Feuchte, Wind, Böen
 # Was gerade zu sehen ist (himmel.py), je zehn Minuten: Niederschlag (mm), Regenmelder (Minuten), Sonnenschein (Sekunden)
 SICHTBAR = ("RR", "RRM", "SO")
+
+KLIMASTATION = "5925"  # Wien Innere Stadt
+REIHE = ("tl", "rr", "ff")  # Temperatur, Niederschlag, Wind
+JE_ANFRAGE = timedelta(days=365)  # die API gibt höchstens eine Million Werte auf einmal her
 
 
 def lade() -> dict:
@@ -63,27 +68,31 @@ def einlesen(daten: dict) -> Optional[Messung]:
     return None
 
 
-def lade_reihe(von: datetime, bis: datetime) -> dict:
-    return datahub.lade("GeoSphere-Messreihe", "station/historical/tawes-v1-10min", ("TL", "RR", "FF"), {
-        "station_ids": STATIONEN[0],
-        "start": f"{von.astimezone(timezone.utc):%Y-%m-%dT%H:%M}",
-        "end": f"{bis.astimezone(timezone.utc):%Y-%m-%dT%H:%M}",
-    })
+def lade_reihe(von: datetime, bis: datetime) -> list[dict]:
+    """Die Antworten der API, je angefangenem Jahr eine."""
+    von, bis = von.astimezone(timezone.utc), bis.astimezone(timezone.utc)
+    antworten = []
+    while von <= bis:
+        ende = min(von + JE_ANFRAGE, bis)
+        antworten.append(datahub.lade("GeoSphere-Messreihe", "station/historical/klima-v2-10min", REIHE, {
+            "station_ids": KLIMASTATION, "start": f"{von:%Y-%m-%dT%H:%M}", "end": f"{ende:%Y-%m-%dT%H:%M}"}))
+        von = ende + timedelta(minutes=1)
+    return antworten
 
 
-def reihe_einlesen(daten: dict) -> dict[str, dict[datetime, float]]:
+def reihe_einlesen(antworten: list[dict]) -> dict[str, dict[datetime, float]]:
     """Gemessene Werte zur vollen Stunde je Größe (wie in archiv.py); Niederschlag: Summe der Stunde davor."""
-    zeiten, features = zeitreihen(daten, "messreihe")
-    n = len(zeiten)
     nach_zeit = {}
-    temperatur, regen, wind = (werte(features[0], p, n, "messreihe") for p in ("TL", "RR", "FF"))
-    for i, z in enumerate(zeiten):
-        nach_zeit[modell.zeitpunkt(z, "messreihe.timestamps").timestamp()] = (temperatur[i], regen[i], wind[i])
+    for daten in antworten:
+        zeiten, features = zeitreihen(daten, "messreihe")
+        spalten = [werte(features[0], p, len(zeiten), "messreihe") for p in REIHE]
+        for z, *gemessen in zip(zeiten, *spalten):
+            nach_zeit[modell.zeitpunkt(z, "messreihe.timestamps").timestamp()] = gemessen
     reihen: dict[str, dict[datetime, float]] = {"temperatur": {}, "niederschlag": {}, "wind": {}}
     for z, (t, _, w) in nach_zeit.items():
         if z % 3600:
             continue
-        stunde = datetime.fromtimestamp(z, modell.WIEN)
+        stunde = datetime.fromtimestamp(z, timezone.utc)
         if t is not None:
             reihen["temperatur"][stunde] = t
         if w is not None:

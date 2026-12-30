@@ -167,6 +167,8 @@ class Dienst(BaseHTTPRequestHandler):
         if m := re.fullmatch(r"/issues/(\d+)", rumpf):
             s.issues[int(m[1]) - 1].update(daten)
             return self._antwort(200, s.issues[int(m[1]) - 1])
+        if rumpf == "/branches/wetter-archiv" and s.gesichert:
+            return self._antwort(200, {"commit": {"commit": {"committer": {"date": s.gesichert}}}})
         if rumpf == "/actions/workflows/snapshots.yml/runs":
             return self._antwort(200, {"workflow_runs": s.laeufe})
         if m := re.fullmatch(r"/actions/runs/(\d+)/jobs", rumpf):
@@ -179,7 +181,7 @@ class Dienst(BaseHTTPRequestHandler):
 class Aufruf(unittest.TestCase):
     def setUp(self):
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Dienst)
-        self.server.verlauf, self.server.stoerung = None, None
+        self.server.verlauf, self.server.stoerung, self.server.gesichert = None, None, None
         self.server.issues, self.server.geschrieben, self.server.laeufe, self.server.jobs = [], [], [], {}
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
@@ -298,6 +300,34 @@ class Aufruf(unittest.TestCase):
         self.melde({"wetter": (4, 7)})
         self.melde(ergebnis="failure")
         self.assertEqual(self.server.issues[0]["state"], "open")
+
+    def gesichert_vor(self, tage: float) -> None:
+        self.server.gesichert = f"{self.jetzt - timedelta(days=tage):%Y-%m-%dT%H:%M:%SZ}"
+
+    def test_wetterarchiv_wird_nicht_mehr_gesichert(self):
+        self.assertEqual(self.melde({})[0], 0)   # den Branch gibt es noch nicht
+        self.gesichert_vor(6.9)
+        self.assertEqual(self.melde({})[0], 0)
+        self.assertEqual(self.server.geschrieben, [])
+        self.gesichert_vor(7.1)
+        code, log = self.melde({})
+        self.assertEqual(code, 0, log)
+        self.assertIn("Wetter-Archiv", self.server.issues[0]["title"])
+        self.assertIn("/snapshots/wetter/archiv.json", self.server.issues[0]["body"])
+        self.gesichert_vor(8)
+        self.melde({})
+        self.assertEqual(len(self.server.issues), 1)
+        # Bricht ein Lauf ab, sagt das darüber nichts; ist wieder gesichert, schließt es sich
+        self.melde(ergebnis="failure")
+        self.assertEqual(self.server.issues[0]["state"], "open")
+        self.gesichert_vor(0.1)
+        self.melde({})
+        self.assertEqual(self.server.issues[0]["state"], "closed")
+
+    def test_name_des_branch(self):
+        for datei in ("wetterarchiv_schritt.sh", "wetter-archiv.yml"):
+            self.assertIn(bereiche.ARCHIV, (WORKFLOWS / datei).read_text(encoding="utf-8"))
+        self.assertIn(f"\nBRANCH={bereiche.ARCHIV}\n", (WORKFLOWS / "wetterarchiv_schritt.sh").read_text(encoding="utf-8"))
 
     def test_stoerung_ist_sichtbar_und_verraet_nichts(self):
         self.server.stoerung = 403

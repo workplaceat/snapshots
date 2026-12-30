@@ -107,6 +107,9 @@ class Stunde:
     # kältesten Stunde eines halben Tages dazu (nur Deutscher Wetterdienst, siehe dwd.py)
     waermer: float = 0.0
     kaelter: float = 0.0
+    # Wahrscheinlichkeit für mehr als 0,1 mm in der Stunde bis `zeit` (0 bis 1, nur Deutscher Wetterdienst). Sie steht nur im
+    # Archiv: Erst muss sich zeigen, ob sie besser trifft als die Menge
+    regenchance: Optional[float] = None
 
     @property
     def hoechst(self) -> float:

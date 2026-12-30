@@ -47,6 +47,9 @@ statt `gap`, kein `min()`/`clamp()`, kein `aspect-ratio`; Grid ohne Not meiden.
   `takt`, `dienstseite`, `ablauf`). „Kalender“ meint in diesen Namen die ICS-Quelle; eine Kalenderseite gibt es nicht mehr. Daneben
   `kalender/meldungen.txt`: die festen Meldungen, die davon ins öffentliche Log dürfen (siehe „Sperre vor dem Log“)
 - `.github/workflows/melde_ausfaelle.py` – Einstieg für die Meldung von Ausfällen als GitHub-Issue, Paket `ausfall/` daneben
+- `.github/workflows/wetter-archiv.yml` – jede Nacht: hebt die Wettervorhersagen im Branch `wetter-archiv` für immer auf (siehe
+  „Für immer aufgehoben“ unter „Wetterseiten“); seine Schritte stehen in `wetterarchiv_schritt.sh`, die Arbeit macht
+  `sichere_wetterarchiv.py`
 - `.github/workflows/repo-keepalive.yml` – wöchentlich; leerer Commit, wenn `main` ≥ 45 Tage still ist
   (GitHub deaktiviert geplante Workflows nach 60 Tagen ohne Aktivität)
 - `.github/workflows/tests.yml` – führt die Regressionstests bei jedem PR und Push auf `main` aus; scheitert
@@ -67,6 +70,7 @@ statt `gap`, kein `min()`/`clamp()`, kein `aspect-ratio`; Grid ohne Not meiden.
 - `tests/test_workflow.py` – Tests für die Workflow-Schritte (Installation, Render-Schritt, Aufrufe von
   `safe_fetch.sh`, Verteilung der Secrets), die Trennung der Jobs (Rechte, Artefakt) und den Testlauf in `tests.yml`
 - `tests/test_ausfall.py` – Meldung von Ausfällen (lokaler Server spielt GitHub Pages und die GitHub-Schnittstelle)
+- `tests/test_wetterarchiv.py` – Workflow „Wetter-Archiv“ (lokaler Server spielt GitHub Pages, ein lokales Repo GitHub)
 - `tests/hilfen.py`, `tests/quellseite.py` – Hilfen für die Tests: Pfade, PNG-Werkzeuge und Aufruf des Skripts;
   die nachgebaute Quellseite mit ihren Szenarien
 - `requirements.txt` – feste Python-Paketversionen (von beiden Workflows installiert)
@@ -314,8 +318,8 @@ Dateiende.
 - Der Browser führt den Code der Quellseiten aus und erbt die Umgebung. Deshalb entfernt das Skript vorher die
   Adressen und die Zugangsdaten des Laufs aus der Umgebung (`UMGEBUNG_ENTFERNEN`), und kein anderes Secret
   steht am Render-Schritt (und keines sonst im Job `rendern`). Kein Checkout hinterlegt ein Token im
-  Arbeitsverzeichnis (`persist-credentials: false`; das gilt auch für `tests.yml`, nur `repo-keepalive.yml`
-  braucht sein Token zum Pushen).
+  Arbeitsverzeichnis (`persist-credentials: false`; das gilt auch für `tests.yml` und `wetter-archiv.yml`, nur
+  `repo-keepalive.yml` braucht sein Token zum Pushen).
 - Ins Artefakt kommen nur `${RUNNER_TEMP}/snapshots/*.png`: Artefakte eines öffentlichen Repos kann jeder
   angemeldete Nutzer laden. Das Skript legt dort nur fertig geprüfte Bilder ab, die ohnehin veröffentlicht werden.
 - Jede eigene Ausgabe läuft durch `sag()` (ersetzt Adressen); Adresse, Rechnername und Ursprung werden vor
@@ -720,7 +724,7 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
     und die vorigen Läufe der GeoSphere mitteln (kaum besser). An den späteren Tagen ist nichts zu tun: MET Norway zeigt Regen
     dort erst ab 0,5 mm in sechs Stunden.
   - Idee für Ende Jänner: MOSMIX nennt auch eine Regenwahrscheinlichkeit (`R101`). Sie war an drei Tagen etwas besser als die
-    Menge, abgelegt wird sie noch nicht.
+    Menge. Gezeigt wird sie nirgends, sie steht aber seit 30.12.2026 im Archiv („regenchance“), damit sich das nachrechnen lässt.
 - **Bei Tag zählt der Sonnenschein** (`bewoelkung.py`, seit 30.12.2026; Nutzer: „Sorge für das beste Ergebnis“): Eine
   trockene Stunde bekommt ihr Symbol danach, wie lange die Sonne scheinen soll, nicht nach der Gesamtbewölkung. Bei der zählen auch
   dünne hohe Wolken voll, durch die die Sonne scheint, und dann stand „Bedeckt“ an einem sonnigen Tag.
@@ -852,15 +856,34 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
   hat und was die Seiten nach dem Abgleich zeigten („Angezeigt“, dazu die Messung, von der sie ausgingen, und die Woche mit
   Höchst- und Tiefstwerten, wie sie zu sehen war). Alle drei Stunden ein Eintrag für alle zugleich mit 48 Stunden (Nowcast: drei;
   DWD: sieben Tage, weil es seine alten Vorhersagen sonst nirgends vollständig gibt), je Größe getrennt (Temperatur,
-  Niederschlag, Symbolcode, Wind, Sonnenschein), zusammen rund 1,7 MB. Die Datei muss wie die Ablage in jedem Deploy dabei sein.
-  Lässt sie sich einmal nicht holen, beginnt sie neu (`::notice::`); deshalb sichert Schritt 5d sie bei jedem Lauf 31 Tage
-  lang als Artefakt `wetter-archiv`. Kein Workflow liest das Artefakt; von Hand legt `vergleiche_wetter.py --datei` mehrere
-  Stände zusammen. Zweck: je Größe die Quelle zeigen, die in Wien besser trifft, und den Abgleich nachstellen, mit Zahlen aus
-  `python .github/workflows/vergleiche_wetter.py` (Fehler je Quelle und Vorlaufzeit, gegen die Messwerte der Station Innere
-  Stadt). Dabei beachten: Symbol und Niederschlag müssen zusammenpassen, sonst steht eine Sonne neben 2 mm Regen.
-  Feuchte und Wind zeigen die Seiten nur als Messwert.
+  Niederschlag, Symbolcode, Wind, Sonnenschein, vom DWD auch die Regenwahrscheinlichkeit), zusammen rund 2 MB. Die Datei muss wie
+  die Ablage in jedem Deploy dabei sein. Lässt sie sich einmal nicht holen, beginnt sie neu (`::notice::`); deshalb sichert
+  Schritt 5d sie bei jedem Lauf 31 Tage lang als Artefakt `wetter-archiv`. Kein Workflow liest das Artefakt; von Hand legt
+  `vergleiche_wetter.py --datei` mehrere Stände zusammen. Zweck: je Größe die Quelle zeigen, die in Wien besser trifft, und den
+  Abgleich nachstellen, mit Zahlen aus `python .github/workflows/vergleiche_wetter.py` (Fehler je Quelle und Vorlaufzeit, gegen
+  die Messwerte der Station Innere Stadt). Dabei beachten: Symbol und Niederschlag müssen zusammenpassen, sonst steht eine Sonne
+  neben 2 mm Regen. Feuchte und Wind zeigen die Seiten nur als Messwert.
   Kleine Unterschiede sagen nichts: Die GeoSphere sagt für den Hauptbahnhof vorher, gemessen wird 1,6 km weiter (am
   29.12.2026 um 20 Uhr war es am Hauptbahnhof laut Analyse der GeoSphere rund 0,3 °C kühler).
+- **Für immer aufgehoben** wird das Archiv im Branch `wetter-archiv` (Frage des Nutzers, 30.12.2026: „Sollten wir mehr als nur ein
+  Monat aufheben? Vielleicht ein Jahr oder sogar noch mehr?“): je Tag eine Datei, etwa `2027/2027-01-15.json`, rund 55 KB, gepackt
+  7 KB, also etwa 2,5 MB im Jahr. Ein Monat zeigt nur eine Jahreszeit, und die Woche des DWD, den Nowcast und das, was die Seiten
+  zeigten, hebt sonst niemand auf.
+  - Der Workflow „Wetter-Archiv“ schreibt jede Nacht die abgeschlossenen Tage hinein, die dort noch fehlen (`tagesarchiv.py`), und
+    fasst keine vorhandene Datei an. Fällt er aus, holt er alles nach, was noch im Archiv der Seiten steht. Er installiert keine
+    Pakete, und nur sein letzter Schritt hat ein Token. Kam eine Woche lang nichts dazu, gibt es ein Issue (siehe „Ausfälle melden“).
+  - Den Branch nie löschen und nie nach `main` übernehmen. Das Archiv der Seiten bleibt bei 31 Tagen: Jeder Lauf holt es und lädt
+    es wieder hoch, und geht es einmal verloren, ist nur der laufende Tag betroffen.
+  - Auswerten (mit einem nachgestellten Jahr erprobt):
+
+    ```bash
+    git clone --depth 1 --branch wetter-archiv https://github.com/workplaceat/snapshots archiv
+    python .github/workflows/vergleiche_wetter.py --datei archiv/*/*.json
+    ```
+
+    Die Messwerte dazu kommen aus dem Klimadatensatz der GeoSphere (`klima-v2-10min`, seit 1994). Bis 30.12.2026 kamen sie aus
+    dem der aktuellen Werte (`tawes-v1-10min`): Der reicht nur drei Monate zurück, und falsche Regenmengen bleiben dort stehen (von
+    Oktober bis Dezember 2026 waren 58 von 13.202 Werten anders, um bis zu 4,9 mm in zehn Minuten).
 - Fehlerverhalten: Ohne Vorhersage eines Wetterdienstes und ohne brauchbare Ablage → je Seite veröffentlichten Stand übernehmen
   (nur mit Merkmal `class="wetter"` und nur vollständig angekommen: nach einer abgebrochenen Übertragung
   folgen weitere Versuche, siehe „Vollständige Bilder“); HTTP 404 (Erstlauf) → Platzhalter; sonst Abbruch
@@ -974,6 +997,9 @@ Workflow ein Issue an und weist es Michael zu (`ZUSTAENDIG` am Schritt M2); GitH
   (`frische.py`), und zählt in `public/ausfaelle.json` weiter; die Datei muss in jedem Deploy dabei sein, sonst beginnt die
   Zählung neu. Der Job `melden` schreibt die Issues; nur er hat `issues: write`, ohne Deploy-Rechte und ohne Secrets.
   Scheitert er, wird der Lauf rot, obwohl alles online ist: Eine still ausfallende Überwachung wäre keine.
+- **Wetter-Archiv:** Liegt der letzte Commit im Branch `wetter-archiv` mindestens 7 Tage zurück, gibt es ebenfalls ein Issue
+  (`SICHERUNG` in `bereiche.py`). Den TVs fehlt dann nichts, aber nach einem Monat gingen Vorhersagen verloren. Gibt es den Branch
+  gar nicht, kommt keine Meldung.
 - Issues sind öffentlich: nur Seite und Zeiten, nie Quelladressen, Fehlertexte oder Termine. Es zählen nur Issues von
   `github-actions[bot]`, denn in einem öffentlichen Repo kann jeder eines eröffnen.
 - Neue Snapshot-Seite: auch in `SNAPSHOTS` in `ausfall/bereiche.py` eintragen (Test). Neuer Wetterdienst, der eine Vorhersage

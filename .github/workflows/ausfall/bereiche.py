@@ -43,6 +43,14 @@ BEREICHE = {
         {kennung: f"{kennung}/" for kennung in SNAPSHOTS}),
 }
 
+# Der Workflow „Wetter-Archiv“ sichert täglich. Einen Monat lang lässt sich alles nachholen, eine Woche davon ist unbedenklich.
+ARCHIV = "wetter-archiv"  # so heißt auch der Branch
+SICHERUNG = Bereich(
+    "Wetter-Archiv: wird nicht mehr gesichert",
+    "Der Workflow „Wetter-Archiv“ hat seit über einer Woche nichts mehr gesichert. Den TVs fehlt nichts, aber Vorhersagen, die "
+    "älter als ein Monat sind, gehen verloren.",
+    {ARCHIV: "wetter/archiv.json"}, ab=timedelta(days=7))
+
 # Bricht der Lauf ab oder scheitert der Deploy, wird gar nichts erneuert. Das zeigt der Verlauf der Läufe auf GitHub, nicht
 # ausfaelle.json (die käme dann ja nicht online).
 VEROEFFENTLICHUNG = "veroeffentlichung"

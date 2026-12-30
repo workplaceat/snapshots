@@ -1,21 +1,22 @@
 """
 Archiv: was jede Quelle im letzten Monat vorhergesagt hat und was die Seiten daraus gemacht haben, mitveröffentlicht als
-wetter/archiv.json (Wunsch des Nutzers, 29.12.2026: „merke dir einen Monat, damit wir später nachbessern können“).
+wetter/archiv.json (Wunsch des Nutzers, 29.12.2026: „merke dir einen Monat, damit wir später nachbessern können“). Für immer
+aufgehoben wird es im Branch „wetter-archiv“ (tagesarchiv.py).
 
 Die Messwerte lassen sich jederzeit nachholen, sie stehen deshalb nicht hier; vergleich.py stellt beides gegenüber. Alte
 Läufe der GeoSphere und des Modells hinter MET Norway gibt es auch anderswo (CLAUDE.md, „Wetterseiten“), vom Deutschen
 Wetterdienst dagegen nur die ersten 24 Stunden eines Laufs am Tag: Von ihm steht deshalb die ganze Woche hier.
 
 Aufbau: {Name: {Zeit des Abrufs: {"ab": erste Stunde, "temperatur": […], "niederschlag": […], "code": […], "wind": […],
-"sonne": […]}}}. „sonne“ (Anteil der Stunde mit Sonnenschein) haben nur die drei Wetterdienste. Name ist eine Quelle oder
-„Angezeigt“; dort stehen auch die Quellen von Vorhersage und Temperatur, die Messung, von der die Seiten ausgingen, und die
-Woche, wie sie zu sehen war („tage“: [Datum, Code, Höchstwert, Tiefstwert, Niederschlag]). Höchstens alle drei Stunden ein
-Eintrag, dann für alle zugleich, damit sich nachrechnen lässt, was andere Zahlen im Abgleich (abgleich.py) gebracht hätten.
-Stündliche Werte für die nächsten zwei Tage (Nowcast: drei Stunden, Deutscher Wetterdienst: sieben Tage), für den ganzen
-Monat etwa 1,7 MB. „sonne“ und „tage“ gibt es seit Ende Dezember 2026.
+"sonne": […], "regenchance": […]}}}. „sonne“ (Anteil der Stunde mit Sonnenschein) haben nur die drei Wetterdienste, „regenchance“
+nur der Deutsche. Name ist eine Quelle oder „Angezeigt“; dort stehen auch die Quellen von Vorhersage und Temperatur, die
+Messung, von der die Seiten ausgingen, und die Woche, wie sie zu sehen war („tage“: [Datum, Code, Höchstwert, Tiefstwert,
+Niederschlag]). Höchstens alle drei Stunden ein Eintrag, dann für alle zugleich, damit sich nachrechnen lässt, was andere
+Zahlen im Abgleich (abgleich.py) gebracht hätten. Stündliche Werte für die nächsten zwei Tage (Nowcast: drei Stunden, Deutscher
+Wetterdienst: sieben Tage), für den ganzen Monat etwa 2 MB. „sonne“, „tage“ und „regenchance“ gibt es seit Ende Dezember 2026.
 
 Die Datei muss in jedem Deploy dabei sein, sonst ist sie weg. Lässt sie sich einmal nicht holen, beginnt sie neu; was davor
-war, steht einen Monat lang im Artefakt „wetter-archiv“ jedes Laufs (snapshots.yml).
+war, steht im Branch, die letzten Stunden auch im Artefakt „wetter-archiv“ jedes Laufs (snapshots.yml).
 """
 
 from __future__ import annotations
@@ -69,12 +70,12 @@ def _eintrag(stand: Stand, jetzt: datetime, stunden: int) -> Optional[dict]:
     def werte(name: str, stellen: int = 1) -> list:
         return [None if s is None or getattr(s, name) is None else round(getattr(s, name), stellen) for s in reihe]
 
-    sonnenschein = werte("sonne", 2)
+    nicht_von_allen = {name: werte(name, 2) for name in ("sonne", "regenchance")}
     return {
         "ab": _schluessel(datetime.fromtimestamp(ab, modell.WIEN)),
         "temperatur": werte("temperatur"), "niederschlag": werte("niederschlag"),
         "code": werte("code"), "wind": werte("wind"),
-        **({"sonne": sonnenschein} if any(s is not None for s in sonnenschein) else {}),
+        **{name: w for name, w in nicht_von_allen.items() if any(x is not None for x in w)},
     }
 
 
