@@ -3,7 +3,7 @@ Wie bewölkt eine trockene Stunde aussieht: die Stufe für ihr Symbol (wettercod
 
 Bei Tag entscheidet, wie lange die Sonne nach der Vorhersage scheint, nicht die Gesamtbewölkung: Bei der zählen auch dünne
 hohe Wolken voll, durch die sie scheint, und dann stand „Bedeckt“ an einem sonnigen Tag. Nachts und bei tiefer Sonne gilt
-die Bewölkung. Woher die Zahlen kommen, steht in CLAUDE.md, Abschnitt „Wetterseiten“.
+die Bewölkung. Woher die Zahlen kommen, steht in docs/wetter-auswertungen.md.
 """
 
 from __future__ import annotations

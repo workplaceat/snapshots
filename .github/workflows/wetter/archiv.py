@@ -4,7 +4,7 @@ wetter/archiv.json (Wunsch des Nutzers, 29.12.2026: „merke dir einen Monat, da
 aufgehoben wird es im Ordner wetter-archiv des Repos (tagesarchiv.py).
 
 Die Messwerte lassen sich jederzeit nachholen, sie stehen deshalb nicht hier; vergleich.py stellt beides gegenüber. Alte
-Läufe der GeoSphere und des Modells hinter MET Norway gibt es auch anderswo (CLAUDE.md, „Wetterseiten“), vom Deutschen
+Läufe der GeoSphere und des Modells hinter MET Norway gibt es auch anderswo (docs/wetter-auswertungen.md), vom Deutschen
 Wetterdienst dagegen nur die ersten 24 Stunden eines Laufs am Tag: Von ihm steht deshalb die ganze Woche hier.
 
 Aufbau: {Name: {Zeit des Abrufs: {"ab": erste Stunde, "temperatur": […], "niederschlag": […], "code": […], "wind": […],

@@ -368,6 +368,15 @@ class ModellTest(unittest.TestCase):
                          ["GeoSphere Austria"] * 3 + ["MET Norway"] * 4)
         self.assertEqual(tage[2].code, 1)  # Samstag tagsüber sonnig (GeoSphere)
 
+    def test_nach_uebermorgen_gilt_met_auch_wenn_die_stunden_weiter_reichen(self):
+        beginn = datetime(2026, 12, 3, 0, 0, tzinfo=WIEN)
+        stunden = tuple(modell.Stunde(beginn + timedelta(hours=i), 5.0, 3, False, 0.0) for i in range(8 * 24 + 1))
+        met = tuple(modell.Tag(date(2026, 12, 3) + timedelta(days=i), 9, 6.0, 4.0, 3.0, modell.METNO) for i in range(6))
+        w = modell.zusammenfuehren(None, stunden, met, JETZT)
+        self.assertEqual([(t.datum.day, t.quelle, t.niederschlag) for t in w.tage[:8]],
+                         [(d, modell.GEOSPHERE, 0.0) for d in (3, 4, 5)] + [(d, modell.METNO, 3.0) for d in (6, 7, 8)]
+                         + [(d, modell.GEOSPHERE, 0.0) for d in (9, 10)])  # keine Lücke, wo MET Norway aufhört
+
     def test_ohne_met_nur_geosphere_tage(self):
         w = modell.zusammenfuehren(
             station.einlesen(roh("messung")),
@@ -1160,7 +1169,7 @@ class ErsatzTest(unittest.TestCase):
             self.assertIn("Stand 21:20 Uhr", self.seite(name))
             self.assertNotIn("Vorhersage vom", self.seite(name))
         w, _, _ = erstelle_wetter.wetter_laden(str(self.daten), AUSFALL_JETZT)
-        self.assertEqual([t.quelle for t in w.tage_ab_heute(7)], [modell.DWD] * 7)  # auch alle Tage kommen vom DWD
+        self.assertEqual([t.quelle for t in w.tage_ab_heute(7)], [modell.DWD] * 3 + [modell.METNO] * 4)
         self.assertEqual(self.seite("stunden").count('class="std-zeit"'), 12)
         self.assertEqual(self.seite("woche").count('class="tag"'), 7)
         # Von der ausgefallenen Quelle bleibt der vorige Stand, die anderen sind neu
@@ -1169,6 +1178,26 @@ class ErsatzTest(unittest.TestCase):
                          {modell.GEOSPHERE: beginn, modell.DWD: AUSFALL_JETZT, modell.METNO: AUSFALL_JETZT,
                           modell.NOWCAST: AUSFALL_JETZT})
         self.assertEqual(list(self.neues_archiv()[modell.GEOSPHERE]), ["2026-12-29T14:00+01:00"])
+
+    def test_beim_deutschen_wetterdienst_fehlt_der_regen_der_spaeteren_tage_nicht(self):
+        # Seine Stunden nennen so weit voraus kaum noch Regen; in dieser Woche sagt MET Norway welchen an
+        def tage() -> list[modell.Tag]:
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                w, _, _ = erstelle_wetter.wetter_laden(str(self.daten), AUSFALL_JETZT)
+            return list(w.tage_ab_heute(7))
+
+        met = {t.datum: t for t in metno.einlesen(json.loads((AUSFALL / "metno.json").read_text(encoding="utf-8")))}
+        ausfall = tage()
+        self.assertGreater(sum(t.niederschlag or 0 for t in ausfall[3:]), 2)  # sonst prüfte das nichts
+        self.assertEqual([(t.code, t.niederschlag) for t in ausfall[3:]],
+                         [(met[t.datum].code, met[t.datum].niederschlag) for t in ausfall[3:]])
+        # So sähe die Woche auch ohne Ausfall aus, samt der Temperatur vom Deutschen Wetterdienst
+        self.mit_geosphere()
+        self.assertEqual(ausfall[3:], tage()[3:])
+        # Ohne MET Norway bleiben seine Stunden, damit die Woche nicht kürzer wird
+        (self.daten / "vorhersage.json").unlink()
+        (self.daten / "metno.json").unlink()
+        self.assertEqual([t.quelle for t in tage()], [modell.DWD] * 7)
 
     def test_dann_met_norway(self):
         for fall in ("fehlt", "veraltet"):

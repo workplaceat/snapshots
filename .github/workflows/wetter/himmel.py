@@ -6,7 +6,7 @@ der letzten zehn Minuten, sonst die letzte Meldung von der Hohen Warte (quellen/
 „Jetzt“ nur, wo beides fehlt.
 
 Danach geht die Bewölkung in die vorhergesagte über, wie bei der Temperatur (abgleich.py): In den ersten sechs Stunden
-trifft beides zusammen besser als die Vorhersage allein. Woher die Zahlen hier stammen, steht in CLAUDE.md, „Wetterseiten“.
+trifft beides zusammen besser als die Vorhersage allein. Woher die Zahlen hier stammen, steht in docs/wetter-auswertungen.md.
 """
 
 from __future__ import annotations

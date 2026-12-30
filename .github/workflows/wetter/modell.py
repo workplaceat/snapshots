@@ -7,7 +7,7 @@ Alle Zeiten sind zeitzonenbewusst in Wiener Ortszeit (Europe/Vienna).
 - Stunden: Vorhersagemodell der GeoSphere (etwa 2,5 Tage), bei einem Ausfall eine Ersatzquelle; die Temperatur vom
   Deutschen Wetterdienst, Regen und Bewölkung nach der Mehrheit der drei Wetterdienste (auswahl.py). Die nächsten Stunden
   abgestimmt mit Messwert und Nowcast (abgleich.py) und mit der beobachteten Bewölkung (himmel.py)
-- Tage: aus diesen Stunden, solange sie den Tag abdecken, danach MET Norway
+- Tage: heute, morgen und übermorgen aus diesen Stunden, soweit sie den Tag abdecken, danach MET Norway
 
 Fehlt Wesentliches oder sind Werte unplausibel, wird DatenFehler ausgelöst: Dann
 bleibt im Workflow die zuletzt veröffentlichte Seite.
@@ -62,6 +62,9 @@ MAX_ALTER_ERGAENZUNG = {
 # Ein Tag wird aus den Vorhersagestunden gebildet, wenn sie ihn bis mindestens zu
 # dieser Uhrzeit abdecken (der Abend fehlt beim letzten Vorhersagetag oft)
 STUNDEN_TAG_BIS = time(18, 0)
+# Höchstens so viele Tage (heute, morgen, übermorgen), auch wenn sie weiter reichen: Länger stimmen die anderen
+# Wetterdienste nicht mit ab, und die Stunden des Deutschen Wetterdienstes nennen dann kaum noch Regen (siehe dwd.py)
+TAGE_AUS_STUNDEN = 3
 
 # Wettercodes (GeoSphere-Symbolcodes, siehe wettercodes.py) bis hier: nur Bewölkung/Nebel
 NUR_WOLKEN = 7
@@ -190,7 +193,7 @@ class Wetter:
     vorhersage_von: Optional[datetime] = None
     # Woher die Stunden kommen: die GeoSphere oder, wenn sie ausfällt, eine Ersatzquelle (siehe auswahl.py)
     quelle: str = GEOSPHERE
-    # Nur gesetzt, wenn die Temperatur von einer anderen Quelle kommt als die übrige Vorhersage
+    # Nur gesetzt, wenn die Temperatur vom Deutschen Wetterdienst kommt; sonst kommt sie von derselben Quelle wie die Stunden
     temperatur_von: Optional[str] = None
     # Alle Wetterdienste, von denen etwas auf den Seiten steht (Quellenangabe)
     quellen: tuple[str, ...] = QUELLEN
@@ -371,7 +374,7 @@ def zusammenfuehren(
 ) -> Wetter:
     """
     Baut das Wetter-Objekt aus Messung (darf fehlen), Vorhersagestunden und den Tagen
-    von MET Norway (dürfen fehlen; dann nur die von den Stunden abgedeckten Tage).
+    von MET Norway (dürfen fehlen; dann nur die von den Stunden abgedeckten Tage, auch über TAGE_AUS_STUNDEN hinaus).
     quelle: woher die Stunden kommen.
     vorhersage_von: Zeit des Abrufs, wenn die Stunden aus der Ablage kommen.
     symbol: Code zur Messung (himmel.symbol()); ohne gilt der vorhergesagte.
@@ -379,7 +382,9 @@ def zusammenfuehren(
     jetzt = (jetzt or datetime.now(WIEN)).astimezone(WIEN)
     stunden = tuple(sorted(stunden, key=lambda s: s.zeit))
     aktuell = _aktuell(messung, stunden, jetzt, symbol)
-    tage = _tage_aus_stunden(stunden, aktuell, quelle)
+    ab = aktuell.zeit.date() + timedelta(days=TAGE_AUS_STUNDEN)
+    spaetere = {t.datum: t for t in weitere_tage if t.datum >= ab}
+    tage = [spaetere.get(t.datum, t) for t in _tage_aus_stunden(stunden, aktuell, quelle)]
     belegt = {t.datum for t in tage}
     letzter = max(belegt) if belegt else aktuell.zeit.date() - timedelta(days=1)
     tage += [t for t in sorted(weitere_tage, key=lambda t: t.datum) if t.datum > letzter]

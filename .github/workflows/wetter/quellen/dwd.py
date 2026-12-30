@@ -10,8 +10,12 @@ Neben der Temperatur zu jeder vollen Stunde nennt sie um 6 und um 18 Uhr UTC den
 davor. Am wärmsten ist es meist zwischen zwei vollen Stunden: Ohne diese Angabe stünde der Höchstwert eines Tages im Mittel
 0,8 °C zu tief auf den Seiten, im Juli 1,2 (_abstand()).
 
+Den Regen je Stunde (RR1c) nennt sie nur für die nächsten Tage brauchbar: Weiter voraus steht dort meist 0, auch wenn sie für
+den ganzen Tag Regen ansagt (RRdc). Die Tage nach übermorgen kommen deshalb nie von hier (modell.TAGE_AUS_STUNDEN), außer
+MET Norway fehlt.
+
 Bewusst nicht ICON-D2, das feinste Modell des DWD: Es liegt nur als Raster für das ganze Gebiet vor (GRIB2, je Größe und
-Stunde eine Datei), und im Winter brächte es kaum etwas (CLAUDE.md, „Wetterseiten“).
+Stunde eine Datei), und im Winter brächte es kaum etwas (docs/wetter-auswertungen.md).
 """
 
 from __future__ import annotations
