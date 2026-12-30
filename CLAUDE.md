@@ -706,7 +706,8 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
   es nach, und ein Deploy ohne die Seite ersetzte sie auf dem TV durch einen 404.
 - **Eigene Symbole** (Nutzer, 29.12.2026: „Wir bleiben bei unseren eigenen“): Das Aussehen der Wettersymbole (`symbole.py`)
   und das Layout nicht ändern, wenn Quellen dazukommen oder wechseln, und keine Symbole der Wetterdienste übernehmen. Jede
-  Quelle liefert nur den Code.
+  Quelle liefert nur den Code. Die Form der Wolke hat er am 30.12.2026 ändern lassen (die alte war missverständlich): fünf
+  Bögen, flach und breit, nachgezeichnet nach seiner Vorlage. Nicht zu einem hohen Bogen zwischen zwei gleichen zurück.
 - **Firmenfarben** (Wunsch des Nutzers, 03.12.2026): `wetter/farben.py` mit den Riverty-Farben (Vanguard #527A42,
   Charcoal, Haze, Ember und Abstufungen). Kopfzeile Vanguard mit Logo-Zeichen. Zwei Schemata
   `HELL` (Haze-Fläche) und `DUNKEL` (Charcoal-Fläche), gültig ist `AKTIV`. Regen blau und Sonne gelb/orange

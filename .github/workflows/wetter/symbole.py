@@ -21,8 +21,12 @@ BLITZ = _F.blitz
 MOND = _F.mond
 NEBEL = _F.nebel
 
-# Wolke: unten flach von x=30 bis 72, Gesamtbreite etwa 14–87, Höhe etwa 30–80
-_WOLKE_PFAD = "M30 80H72A15 15 0 0 0 74 50.2A22 22 0 1 0 32 46A17 17 0 0 0 30 80Z"
+# Wolke nach der Vorlage des Nutzers (30.12.2026): unten flach von x=20 bis 76, Gesamtbreite etwa 11–89, Höhe etwa
+# 35–80; fünf Bögen (Radius 9,3, 10,4, 14,7, 10,4, 12,6), der höchste etwas links der Mitte.
+_WOLKE_PFAD = (
+    "M20.2 80A9.3 9.3 0 1 1 20.6 61.4A10.4 10.4 0 0 1 33.1 48.9A14.7 14.7 0 0 1 61.2 43.4"
+    "A10.4 10.4 0 0 1 76.5 54.8A12.6 12.6 0 0 1 76.4 80Z"
+)
 
 
 def _wolke(hintergrund: str, x: float = 0, y: float = 0, s: float = 1, farbe: str = WOLKE) -> str:
@@ -110,13 +114,13 @@ def _inhalt(art: str, hg: str) -> str:
     if art == "nacht":
         return _mond(50, 50, 26)
     if art == "heiter":
-        return _sonne(42, 40, 16) + _wolke(hg, 40, 40, 0.55)
+        return _sonne(42, 40, 16) + _wolke(hg, 42, 44, 0.62)
     if art == "teilweise_bewoelkt":
-        return _sonne(33, 33, 14) + _wolke(hg, 14, 12, 0.82)
+        return _sonne(33, 33, 14) + _wolke(hg, 8, 7, 0.9)
     if art == "nacht_wolke":
-        return _mond(36, 34, 18) + _wolke(hg, 14, 12, 0.82)
+        return _mond(36, 34, 18) + _wolke(hg, 8, 7, 0.9)
     if art == "bedeckt":
-        return _wolke(hg, 18, -8, 0.8, WOLKE_HINTEN) + _wolke(hg, -2, 6, 0.95)
+        return _wolke(hg, 24, -6, 0.8, WOLKE_HINTEN) + _wolke(hg, -4, 6, 0.95)
     if art == "nebel":
         return _wolke(hg, 0, -16) + _nebel()
     if art == "niesel":
