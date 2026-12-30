@@ -89,7 +89,7 @@ def fusszeile(w: modell.Wetter) -> str:
     """Quellenangabe (Pflicht nach CC BY 4.0); bei einem Ausfall der GeoSphere auch, welche Vorhersage gezeigt wird."""
     von = w.vorhersage_von  # nur aus der Ablage
     vom = "" if von is None else f" vom {fmt.datum_kurz(von.date())}, {fmt.uhrzeit(von)} Uhr"
-    temperatur = f"Temperatur: {_ADRESSEN[w.temperatur_von]} · " if w.temperatur_von else ""
+    temperatur = f"{_ADRESSEN[w.temperatur_von]} · " if w.temperatur_von else ""
     if w.quelle != modell.GEOSPHERE:
         return (f"Ersatzvorhersage{vom}: {_ADRESSEN[w.quelle]} · {temperatur}"
                 f"Messwerte: {_ADRESSEN[modell.GEOSPHERE]} {_LIZENZ}")
