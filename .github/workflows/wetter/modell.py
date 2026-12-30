@@ -5,7 +5,7 @@ Alle Zeiten sind zeitzonenbewusst in Wiener Ortszeit (Europe/Vienna).
 
 - Aktuell: Messwerte der Station (GeoSphere), Wettersymbol aus der Vorhersage
 - Stunden: Vorhersagemodell der GeoSphere (etwa 2,5 Tage), bei einem Ausfall eine Ersatzquelle; die Temperatur vom
-  Deutschen Wetterdienst (auswahl.py). Die nächsten Stunden abgestimmt mit Messwert und Nowcast (abgleich.py)
+  Deutschen Wetterdienst, Regen und Bewölkung gemeinsam mit MET Norway (auswahl.py). Die nächsten Stunden abgestimmt mit Messwert und Nowcast (abgleich.py)
 - Tage: aus diesen Stunden, solange sie den Tag abdecken, danach MET Norway
 
 Fehlt Wesentliches oder sind Werte unplausibel, wird DatenFehler ausgelöst: Dann
@@ -88,6 +88,17 @@ class Stunde:
 
 
 @dataclass(frozen=True)
+class Block:
+    """Sechs Stunden ab `beginn` mit einem gemeinsamen Symbol (so nennt MET Norway die späteren Tage)."""
+    beginn: datetime
+    code: int
+
+    @property
+    def mitte(self) -> datetime:
+        return self.beginn + timedelta(hours=3)
+
+
+@dataclass(frozen=True)
 class Tag:
     """
     Ein Tag der Vorschau. Für heute gelten max, min und niederschlag nur vom Stand bis Mitternacht
@@ -99,6 +110,7 @@ class Tag:
     min: float
     niederschlag: Optional[float]
     quelle: str
+    bloecke: tuple[Block, ...] = ()  # nur MET Norway: woraus code entstand; so zählt die Temperatur zur richtigen Zeit
 
 
 @dataclass(frozen=True)
@@ -226,6 +238,10 @@ def tagescode(werte: Iterable[tuple[int, bool]]) -> Optional[int]:
         ))
     hell = sorted(c for c, tag in werte if tag) or sorted(c for c, _ in werte)
     return hell[(len(hell) - 1) // 2]
+
+
+def code_aus_bloecken(bloecke: Iterable[Block]) -> Optional[int]:
+    return tagescode((b.code, 7 <= b.mitte.hour <= 17) for b in bloecke)
 
 
 def _naechste_stunde(stunden: tuple[Stunde, ...], zeit: datetime) -> Optional[Stunde]:

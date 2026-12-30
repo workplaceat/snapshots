@@ -91,8 +91,11 @@ def zeigen(ablage: Ablage, ausfaelle: Mapping[str, Exception], jetzt: datetime) 
         else:
             grund = type(ausfaelle[modell.TEMPERATUR]).__name__ if modell.TEMPERATUR in ausfaelle else "Lücken"
             _warnen(f"{modell.TEMPERATUR} nicht verfügbar ({grund}) – Temperatur von {quelle}.")
-    if quelle == modell.GEOSPHERE:  # fehlt MET Norway, steht das schon bei den späteren Tagen
-        stunden = abgleich.mit_zweiter_meinung(stunden, _ergaenzung(ablage, modell.ZWEITE_MEINUNG, jetzt))
+    if quelle == modell.GEOSPHERE:
+        andere = _ergaenzung(ablage, modell.ZWEITE_MEINUNG, jetzt)
+        if sum(s.zeit > jetzt for s in andere) < modell.MIN_STUNDEN:  # auch, wenn nur die stündlichen Werte fehlen
+            _warnen(f"keine Stundenwerte von {modell.ZWEITE_MEINUNG} – Regen und Bewölkung allein von {quelle}.")
+        stunden = abgleich.mit_zweiter_meinung(stunden, andere)
     # Fehlt der Nowcast, gilt der Niederschlag der Vorhersage; deshalb keine Warnung (sammeln.py nennt den Ausfall im Log)
     nowcast = _ergaenzung(ablage, modell.NOWCAST, jetzt)
     return replace(modell.zusammenfuehren(

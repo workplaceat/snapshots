@@ -27,6 +27,7 @@ import tempfile
 import threading
 import unittest
 import zipfile
+import zlib
 from dataclasses import replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -455,8 +456,10 @@ class AblageTest(unittest.TestCase):
     def test_jeder_gute_lauf_legt_die_vorhersage_ab(self):
         code, out, err = ausfuehren("--daten", str(DATEN), "--jetzt", JETZT.isoformat(), "--ziel", str(self.ziel))
         self.assertEqual(code, 0, err)
-        self.assertEqual(out.count("::warning::"), 1)  # von diesem Tag fehlen in den Beispieldaten nur die des DWD
+        # Von diesem Tag fehlen in den Beispieldaten die Werte des DWD und die stündlichen von MET Norway
+        self.assertEqual(out.count("::warning::"), 2)
         self.assertIn("Temperatur von GeoSphere Austria", out)
+        self.assertIn("Bewölkung allein von GeoSphere Austria", out)
         neu = self.neue_ablage()
         self.assertEqual(neu.staende[modell.GEOSPHERE].abgerufen, JETZT)
         self.assertEqual(len(neu.staende[modell.GEOSPHERE].stunden), 54)
@@ -626,6 +629,16 @@ class DwdTest(unittest.TestCase):
         self.assertIn("/11034/", get.call_args.args[0])
         self.assertIn(dwd.STATION, station.STATIONEN)
 
+    def test_beschaedigtes_archiv_gilt_als_ausfall(self):
+        kmz = self.kmz(a_kml=self.kml)
+        kaputt = kmz[:200] + b"\xff" * 60 + kmz[260:]
+        with self.assertRaises(zlib.error), zipfile.ZipFile(io.BytesIO(kaputt)) as archiv:
+            archiv.read("a.kml")  # daran brach der Lauf früher ab
+        antwort = mock.Mock(content=kaputt)
+        with mock.patch.object(abruf.requests, "get", return_value=antwort), mock.patch.object(abruf.time, "sleep"), \
+                contextlib.redirect_stderr(io.StringIO()), self.assertRaises(abruf.AbrufFehler):
+            dwd.lade()
+
     def test_unerwartetes_archiv(self):
         for name, inhalt in {
             "kein Archiv": b"<html>", "leer": self.kmz(), "zwei Dateien": self.kmz(a_kml=b"a", b_kml=b"b"),
@@ -784,6 +797,27 @@ class ErsatzTest(unittest.TestCase):
                 (self.daten / "ablage.json").write_text(json.dumps(a), encoding="utf-8")
                 self.assertIn("MET Norway nicht verfügbar", self.erzeugen())
                 self.assertEqual(set(self.angezeigt()["niederschlag"]), {menge})
+
+    def test_warnung_wenn_met_norway_nur_tage_liefert(self):
+        self.mit_geosphere()
+        self.assertNotIn("::warning::", self.erzeugen())
+        d = json.loads((self.daten / "metno.json").read_text(encoding="utf-8"))
+        for eintrag in d["properties"]["timeseries"][11:]:
+            eintrag["data"].pop("next_1_hours", None)
+        (self.daten / "metno.json").write_text(json.dumps(d), encoding="utf-8")
+        meldungen = self.erzeugen()
+        self.assertEqual(meldungen.count("::warning::"), 1)
+        self.assertIn("::warning::Wetter: keine Stundenwerte von MET Norway – Regen und Bewölkung allein von GeoSphere",
+                      meldungen)
+        self.assertEqual(self.neue_ablage().staende[modell.METNO].tage, metno.einlesen(d))  # die Tage gelten trotzdem
+
+    def test_ablage_von_frueher_ohne_bloecke(self):
+        self.erzeugen()
+        a = json.loads((self.ziel / "vorhersage.json").read_text(encoding="utf-8"))
+        neu = ablage.auspacken(a).staende[modell.METNO].tage
+        self.assertTrue(all(t.bloecke for t in neu))
+        a["quellen"][modell.METNO]["tage"] = [t[:5] for t in a["quellen"][modell.METNO]["tage"]]
+        self.assertEqual(ablage.auspacken(a).staende[modell.METNO].tage, tuple(replace(t, bloecke=()) for t in neu))
 
     def test_beim_ersatz_zaehlt_keine_zweite_meinung(self):
         (self.daten / "nowcast.json").unlink()
@@ -1113,16 +1147,47 @@ class AbgleichTest(unittest.TestCase):
         self.assertEqual(codes(2.5, self.messung(4.6), self.stunden(5, 5, code=None, menge=2.0)), [9] * 4)
 
     def test_tage_einer_anderen_quelle(self):
-        # Auch der kürzeste Tag (Beginn der Sommerzeit, 23 Stunden) zählt als ganzer. Schnee bleibt, wenn es kalt genug wird
-        for datum, stunden, ab, code in ((date(2027, 3, 28), 23, 4.0, 8), (date(2027, 3, 27), 24, 2.0, 14)):
+        # Auch der kürzeste Tag (Beginn der Sommerzeit, 23 Stunden) zählt als ganzer
+        for datum, stunden in ((date(2027, 3, 28), 23), (date(2027, 3, 27), 24)):
             beginn = datetime.combine(datum, datetime.min.time(), WIEN).timestamp()
-            andere = tuple(modell.Stunde(datetime.fromtimestamp(beginn + 3600 * i, WIEN), ab + i, 1, True, 0.0)
+            andere = tuple(modell.Stunde(datetime.fromtimestamp(beginn + 3600 * i, WIEN), 4.0 + i, 1, True, 0.0)
                            for i in range(stunden))
             tag = modell.Tag(datum, 14, 1.0, -1.0, 2.0, modell.METNO)
             _, (neu,) = abgleich.mit_temperatur((), (tag,), andere, self.UM_ACHT)
-            self.assertEqual(neu, replace(tag, max=ab + stunden - 1, min=ab, code=code))
+            self.assertEqual(neu, replace(tag, max=4.0 + stunden - 1, min=4.0))  # ohne Blöcke bleibt das Symbol
             _, (neu,) = abgleich.mit_temperatur((), (tag,), andere[2:], self.UM_ACHT)
             self.assertEqual(neu, tag)
+
+    def test_schnee_an_spaeteren_tagen_nur_wenn_es_dann_kalt_genug_ist(self):
+        # Je sechs Stunden: ab 1 Uhr, 7 Uhr, 13 Uhr, 19 Uhr. Davor so warm wie im ersten Block
+        def code(temperaturen, codes):
+            beginn = datetime(2027, 1, 3, 0, 0, tzinfo=WIEN)
+            je_stunde = [temperaturen[0]] * 2 + [t for t in temperaturen for _ in range(6)]
+            andere = tuple(modell.Stunde(beginn + timedelta(hours=i), t, 1, True, 0.0) for i, t in enumerate(je_stunde))
+            bloecke = tuple(modell.Block(beginn + timedelta(hours=1 + 6 * i), c) for i, c in enumerate(codes))
+            tag = modell.Tag(beginn.date(), modell.code_aus_bloecken(bloecke), 1.0, -1.0, 1.1, modell.METNO, bloecke)
+            _, (neu,) = abgleich.mit_temperatur((), (tag,), andere, self.UM_ACHT)
+            self.assertEqual((neu.min, neu.max, neu.niederschlag), (min(temperaturen), max(temperaturen), 1.1))
+            return neu.code
+
+        # So am 30.12.2026 für den 3.1.2027: Schneeregen am Morgen bei 4 °C, unter 3 °C erst am Abend
+        self.assertEqual(code((4.0, 4.0, 4.0, 2.5), (11, 5, 5, 3)), 8)
+        self.assertEqual(code((2.9, 4.0, 5.0, 4.0), (11, 5, 5, 3)), 11)
+        self.assertEqual(code((3.0, 4.0, 5.0, 4.0), (11, 5, 5, 3)), 8)
+        # Jeder Block für sich: morgens Regen statt Schnee, abends bleibt der stärkere Schnee
+        self.assertEqual(code((4.0, 4.0, 4.0, 0.5), (14, 5, 5, 15)), 15)
+        self.assertEqual(code((0.5, 4.0, 4.0, 4.0), (14, 5, 5, 15)), 9)
+        self.assertEqual(code((9.0, 9.0, 9.0, 9.0), (5, 2, 3, 5)), 2)  # ohne Schnee ändert sich nichts
+
+    def test_block_mittelt_seine_sechs_stunden(self):
+        beginn = datetime(2027, 1, 3, 0, 0, tzinfo=WIEN)
+        for sechs, code in (((5, 4, 3, 2, 2, 2), 8), ((5, 3, 3, 2, 2, 2), 14)):  # im Mittel 3,0 und 2,8 °C
+            andere = tuple(modell.Stunde(beginn + timedelta(hours=i), float(t), 1, True, 0.0)
+                           for i, t in enumerate((-9, -9, *sechs, *[-9] * 16)))
+            tag = modell.Tag(beginn.date(), 14, 1.0, -1.0, 1.1, modell.METNO,
+                             (modell.Block(beginn + timedelta(hours=1), 14),))
+            _, (neu,) = abgleich.mit_temperatur((), (tag,), andere, self.UM_ACHT)
+            self.assertEqual(neu.code, code)
 
     def test_ein_gewitter_bleibt(self):
         # Der Nowcast verschiebt, was schon da ist; neue Gewitter sieht er nicht kommen

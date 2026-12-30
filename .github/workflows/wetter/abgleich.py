@@ -7,7 +7,8 @@ Verlauf beim gemessenen Wert, gleich von welcher Quelle die Vorhersage kommt, un
 zählt hier nicht: Am 29.12.2026 nachgemessen, machte er jede Vorhersage schlechter.
 
 Kommt die Temperatur von einer anderen Quelle als die übrige Vorhersage (auswahl.py), ersetzt mit_temperatur() sie vorher.
-Erst wenn sie feststeht, entscheidet abstimmen(), ob es für Schnee zu warm ist (wettercodes.zur_temperatur()).
+Erst wenn sie feststeht, entscheidet abstimmen(), ob es für Schnee zu warm ist (wettercodes.zur_temperatur()). An den
+späteren Tagen zählt dafür die Temperatur zu der Zeit, für die MET Norway den Schnee nennt (_tag_mit_temperatur()).
 
 Niederschlag und Bewölkung: GeoSphere und MET Norway zusammen (mit_zweiter_meinung()). Regen steht nur da, wenn beide ihn
 sehen (oder die GeoSphere deutlich), die Sonne ebenso; sonst gelten Wolken. Allein sagt jede der beiden zu oft Regen voraus.
@@ -25,13 +26,27 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta
 from typing import Optional
 
-from . import wettercodes
-from .modell import Messung, Stunde, Tag
+from . import modell, wettercodes
+from .modell import Block, Messung, Stunde, Tag
 
 ABKLINGEN = 0.85  # so viel von einem Unterschied zur Vorhersage ist eine Stunde später noch übrig
 
 _STUNDE = timedelta(hours=1)
 _GANZER_TAG = 23  # Stunden; so viele hat der kürzeste Tag (Beginn der Sommerzeit)
+
+
+def _tag_mit_temperatur(t: Tag, werte: dict[float, float], tageswerte: list[float]) -> Tag:
+    """
+    Zu warm für Schnee? Das entscheidet das Mittel der sechs Stunden, für die das Symbol gilt, nicht der kälteste Wert des
+    Tages: Schneeregen am Morgen bei 4 °C wird zu Regen, auch wenn es am Abend noch 2 °C hat.
+    """
+    def zu_temperatur(b: Block) -> Block:
+        w = [werte[z] for i in range(1, 7) if (z := b.beginn.timestamp() + 3600 * i) in werte]
+        return replace(b, code=wettercodes.zur_temperatur(b.code, sum(w) / len(w))) if w else b
+
+    bloecke = tuple(zu_temperatur(b) for b in t.bloecke)
+    code = modell.code_aus_bloecken(bloecke)
+    return replace(t, max=max(tageswerte), min=min(tageswerte), code=t.code if code is None else code, bloecke=bloecke)
 
 
 def mit_temperatur(stunden: tuple[Stunde, ...], tage: tuple[Tag, ...], andere: tuple[Stunde, ...], jetzt: datetime
@@ -47,9 +62,8 @@ def mit_temperatur(stunden: tuple[Stunde, ...], tage: tuple[Tag, ...], andere: t
     je_tag: dict[date, list[float]] = {}
     for s in andere:
         je_tag.setdefault(s.zeit.date(), []).append(s.temperatur)
-    return neue, tuple(
-        replace(t, max=max(w), min=min(w), code=wettercodes.zur_temperatur(t.code, min(w)))
-        if len(w := je_tag.get(t.datum, [])) >= _GANZER_TAG else t for t in tage)
+    return neue, tuple(_tag_mit_temperatur(t, werte, w) if len(w := je_tag.get(t.datum, [])) >= _GANZER_TAG else t
+                       for t in tage)
 
 
 def _ist_nass(s: Stunde) -> bool:
