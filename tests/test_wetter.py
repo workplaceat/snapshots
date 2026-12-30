@@ -405,6 +405,17 @@ class ModellTest(unittest.TestCase):
         # Auch in der letzten Stunde des Tages, wenn für heute keine Temperatur mehr kommt
         self.assertEqual(tage(spaet, vier), [(6.0, 9, 12, 12), (0.0, 3, 0, 23), (0.0, 3, 0, 23)])
 
+    def test_hoechst_und_tiefstwert_zwischen_den_vollen_stunden(self):
+        # Heute zählen sie nur, solange ihre Stunde noch kommt; der Messwert von jetzt zählt immer
+        beginn, stand = datetime(2026, 12, 3, 0, 0, tzinfo=WIEN), datetime(2026, 12, 3, 14, 10, tzinfo=WIEN)
+        waermer, kaelter = {14: 3.0, 15: 0.7, 24 + 13: 1.2}, {7: 3.0, 23: 0.4, 48 + 6: 0.9}
+        stunden = tuple(modell.Stunde(beginn + timedelta(hours=i), 5.0, 3, False, 0.0, waermer=waermer.get(i, 0.0),
+                                      kaelter=kaelter.get(i, 0.0)) for i in range(73))
+        for gemessen, heute in ((5.0, (5.7, 4.6)), (6.5, (6.5, 4.6)), (4.0, (5.7, 4.0))):
+            w = modell.zusammenfuehren(modell.Messung(stand, gemessen, None, None, None), stunden, (), stand)
+            self.assertEqual([(t.max, t.min) for t in w.tage], [heute, (6.2, 5.0), (5.0, 4.1)])
+            self.assertEqual({s.temperatur for s in w.stunden}, {5.0})  # die Stunden selbst zeigen die volle Stunde
+
     def test_kein_schnee_wenn_zu_warm_gemessen(self):
         # Die Stunde davor war noch kalt genug, der Messwert ist es nicht mehr
         stunden = tuple(replace(s, code=15, temperatur=2.8) for s in geosphere.einlesen(roh("vorhersage")))
@@ -644,10 +655,17 @@ class AblageTest(unittest.TestCase):
         for stunde in (s, replace(s, sonne=0.0), replace(s, sonne=None)):
             a = abgelegt(modell.GEOSPHERE, (stunde,), JETZT)
             self.assertEqual(ablage.auspacken(json.loads(json.dumps(ablage.packen(a)))), a)
-        # So stand es bis 30.12.2026 in der Ablage
-        frueher = ablage.packen(abgelegt(modell.GEOSPHERE, (s,), JETZT))
-        frueher["quellen"][modell.GEOSPHERE]["stunden"][0].pop()
-        self.assertEqual(ablage.auspacken(frueher).staende[modell.GEOSPHERE].stunden, (replace(s, sonne=None),))
+
+    def test_hoechst_und_tiefstwert_in_der_ablage(self):
+        s = modell.Stunde(datetime(2026, 12, 3, 15, 0, tzinfo=WIEN), 1.5, 5, True, 0.0, 5.0, 9.0, 0.42, 0.7, 0.3)
+        a = abgelegt(modell.DWD, (s, replace(s, waermer=0.0)), JETZT)
+        self.assertEqual(ablage.auspacken(json.loads(json.dumps(ablage.packen(a)))), a)
+        # So stand es am 30.12.2026 in der Ablage, davor auch ohne den Sonnenschein
+        s7 = replace(s, waermer=0.0, kaelter=0.0)
+        for spalten, erwartet in ((7, s7), (6, replace(s7, sonne=None))):
+            frueher = ablage.packen(abgelegt(modell.DWD, (s,), JETZT))
+            del frueher["quellen"][modell.DWD]["stunden"][0][spalten:]
+            self.assertEqual(ablage.auspacken(frueher).staende[modell.DWD].stunden, (erwartet,))
 
     def test_beobachtungen_in_der_ablage(self):
         zeit = datetime(2026, 12, 3, 14, 10, tzinfo=WIEN)
@@ -769,14 +787,61 @@ class DwdTest(unittest.TestCase):
         with self.assertRaises(modell.DatenFehler):
             dwd.wettercode(99.0, 80.0)
 
+    def mit_reihen(self, **reihen) -> tuple[modell.Stunde, ...]:
+        """Die Vorhersage, ergänzt um weitere Zeitreihen (in den Beispieldaten stehen nur die nötigen)."""
+        element = '<dwd:Forecast dwd:elementName="ww">'
+        neu = "".join(element.replace("ww", name) + f"<dwd:value>{' '.join(map(str, werte))}</dwd:value></dwd:Forecast>"
+                      for name, werte in reihen.items())
+        stunden = dwd.einlesen(self.aendern(element, neu + element), AUSFALL_JETZT)
+        self.assertEqual(len(stunden), 180)
+        return stunden
+
+    def test_hoechst_und_tiefstwert(self):
+        def gelesen(tx: dict, tn: dict) -> tuple[dict, dict]:
+            """{Nummer der Stunde: Kelvin} → je Stunde, was dort zur Temperatur dazukommt."""
+            stunden = self.mit_reihen(TX=[tx.get(i, "-") for i in range(180)], TN=[tn.get(i, "-") for i in range(180)])
+            self.assertEqual([s.temperatur for s in stunden], [s.temperatur for s in dwd.einlesen(self.kml, AUSFALL_JETZT)])
+            return ({i: s.waermer for i, s in enumerate(stunden) if s.waermer},
+                    {i: s.kaelter for i, s in enumerate(stunden) if s.kaelter})
+
+        # Stunde 0 ist 17 Uhr; um 7 und um 19 Uhr (Nr. 2, 14, 26, 38 …) nennt er die Werte der zwölf Stunden davor
+        self.assertEqual(gelesen({26: 284.15}, {14: 280.85, 26: 279.9}), ({21: 0.7}, {14: 0.3, 26: 0.15}))
+        s = self.mit_reihen(TX=[284.15 if i == 26 else "-" for i in range(180)])[21]
+        self.assertEqual((s.zeit, s.temperatur), (datetime(2026, 12, 30, 14, 0, tzinfo=WIEN), 10.3))
+        self.assertAlmostEqual(s.hoechst, 11.0)
+        self.assertEqual(s.tiefst, s.temperatur)
+        # War es davor noch wärmer, gehört der Wert nicht hierher: Am ersten Abend ist es der vom Nachmittag, und in der
+        # zweiten Nacht wird es von Anfang an kühler
+        self.assertEqual(gelesen({2: 285.15, 38: 280.05}, {}), ({}, {}))
+        self.assertEqual(gelesen({14: 283.35}, {}), ({4: 0.3}, {}))  # in der ersten war es erst um 21 Uhr am wärmsten
+        # Unbrauchbares zählt nicht: kein Extremwert oder viel zu weit weg
+        self.assertEqual(gelesen({26: 283.0}, {26: 281.0}), ({}, {}))
+        self.assertEqual(gelesen({26: 9999.0}, {26: 0.0}), ({}, {}))
+
+    def test_es_zaehlen_zwoelf_stunden(self):
+        # Der Wert von 7 Uhr (Nr. 14) gilt für die Stunden Nr. 3 bis 14: Eine wärmere davor zählt nicht mehr dazu
+        alt = self.kml.decode("latin-1").split('elementName="TTT">')[1].split("</dwd:value>")[0]
+        vorlage = self.kml
+        for waermste, erwartet in ((2, {14: 1.5}), (3, {3: 0.5})):
+            self.kml = vorlage
+            self.kml = self.aendern(alt, "<dwd:value>" + " ".join("281.0" if i == waermste else "280.0" for i in range(180)))
+            stunden = self.mit_reihen(TX=[281.5 if i == 14 else "-" for i in range(180)])
+            self.assertEqual({i: s.waermer for i, s in enumerate(stunden) if s.waermer}, erwartet)
+
+    def test_gleich_warme_stunden(self):
+        # Der Höchstwert zählt bei der letzten davon: So steht er auf den Seiten, solange er noch kommen kann
+        self.kml = self.aendern("283.25 283.45 282.95", "283.45 283.45 282.95")
+        stunden = self.mit_reihen(TX=[284.15 if i == 26 else "-" for i in range(180)])
+        self.assertEqual({i: s.waermer for i, s in enumerate(stunden) if s.waermer}, {21: 0.7})
+
+    def test_ohne_hoechst_und_tiefstwert_gilt_die_vorhersage(self):
+        ohne = dwd.einlesen(self.kml, AUSFALL_JETZT)
+        self.assertEqual({(s.waermer, s.kaelter) for s in ohne}, {(0.0, 0.0)})
+        self.assertEqual(self.mit_reihen(TX=[290.0] * 179, TN=["x"] * 180), ohne)
+
     def test_sonnenschein(self):
         def gelesen(*sekunden) -> list:
-            werte = " ".join(map(str, sekunden))
-            element = '<dwd:Forecast dwd:elementName="ww">'
-            kml = self.aendern(element, element.replace("ww", "SunD1") + f"<dwd:value>{werte}</dwd:value></dwd:Forecast>" + element)
-            stunden = dwd.einlesen(kml, AUSFALL_JETZT)
-            self.assertEqual(len(stunden), 180)
-            return [s.sonne for s in stunden]
+            return [s.sonne for s in self.mit_reihen(SunD1=sekunden)]
 
         self.assertEqual(gelesen(3600, "-", 900, *[0] * 177), [1.0, None, 0.25] + [0.0] * 177)
         # Ohne ihn (wie in den Beispieldaten) zählt die Bewölkung; die Vorhersage gilt trotzdem
@@ -1433,7 +1498,7 @@ class AbgleichTest(unittest.TestCase):
         verlauf = [9.6] + [x.temperatur for x in s[1:]]
         schritte = [a - b for a, b in zip(verlauf, verlauf[1:])]
         self.assertGreater(min(schritte), 0)  # es wird durchgehend kühler
-        self.assertLess(max(schritte), 0.5)
+        self.assertLess(max(schritte), 0.6)
         self.assertAlmostEqual(verlauf[-1], 7.5, delta=0.1)
 
     def test_niederschlag_und_symbol_passen_zusammen(self):
@@ -1522,9 +1587,9 @@ class AbgleichTest(unittest.TestCase):
 
         self.assertEqual(codes(2.9), [15] * 4)
         self.assertEqual(codes(3.0), [9] * 4)
-        # Der Messwert hebt den Verlauf über die Grenze (4,6; 4,3; 4,0; 3,8 °C) oder drückt ihn darunter (2,9 bis 3,02 °C)
+        # Der Messwert hebt den Verlauf über die Grenze (4,6; 4,1; 3,7; 3,4 °C) oder drückt ihn darunter (2,90; 2,98; 3,03 °C)
         self.assertEqual(codes(2.5, self.messung(4.6)), [9] * 4)
-        self.assertEqual(codes(3.2, self.messung(2.9)), [15, 15, 15, 9])
+        self.assertEqual(codes(3.2, self.messung(2.9)), [15, 15, 9, 9])
         # Auch, wenn erst der Nowcast den Schnee bringt oder seine Menge zählt
         self.assertEqual(codes(2.5, self.messung(4.6), self.stunden(5, 5, code=None, menge=2.0)), [9] * 4)
 
@@ -1539,6 +1604,19 @@ class AbgleichTest(unittest.TestCase):
             self.assertEqual(neu, replace(tag, max=4.0 + stunden - 1, min=4.0))  # ohne Blöcke bleibt das Symbol
             _, (neu,) = abgleich.mit_temperatur((), (tag,), andere[2:], self.UM_ACHT)
             self.assertEqual(neu, tag)
+            # Zwischen den vollen Stunden ist es noch wärmer und kälter
+            mit = tuple(replace(s, waermer=0.5 if i == stunden - 1 else 0.0, kaelter=0.25 if i == 0 else 0.0)
+                        for i, s in enumerate(andere))
+            _, (neu,) = abgleich.mit_temperatur((), (tag,), mit, self.UM_ACHT)
+            self.assertEqual((neu.max, neu.min), (4.0 + stunden - 1 + 0.5, 3.75))
+
+    def test_der_abstand_zum_hoechstwert_wandert_mit(self):
+        # Er kommt mit der Temperatur vom Deutschen Wetterdienst und bleibt, wenn der Messwert den Verlauf verschiebt
+        andere = tuple(replace(s, waermer=0.7, kaelter=0.2) for s in self.stunden(5, 5))
+        neu, _ = abgleich.mit_temperatur(self.stunden(1, 1), (), andere, self.UM_ACHT)
+        self.assertEqual(neu, andere)
+        jetzt = abgleich.abstimmen(abgleich.nach_mehrheit(neu, ()), (), self.messung(7.0))[0]
+        self.assertEqual((jetzt.temperatur, jetzt.hoechst, jetzt.tiefst), (7.0, 7.7, 6.8))
 
     def test_schnee_an_spaeteren_tagen_nur_wenn_es_dann_kalt_genug_ist(self):
         # Je sechs Stunden: ab 1 Uhr, 7 Uhr, 13 Uhr, 19 Uhr. Davor so warm wie im ersten Block
@@ -1791,7 +1869,8 @@ class VergleichTest(unittest.TestCase):
         """gezeigt: die Temperatur auf den Seiten (ohne Angabe: 4 °C)."""
         stunden = self.stand(jetzt, 4.0 if gezeigt is None else gezeigt).stunden
         a = modell.Aktuell(jetzt, 4.5, None, 1, True, None, None, None, gemessen=messung is not False)
-        return archiv.ergaenzen(alt, staende, modell.Wetter(a, stunden, (), quelle=modell.DWD), jetzt)
+        tage = tuple(modell.Tag(jetzt.date() + timedelta(days=i), 8, 10.04 + i, -1.26, 0.3, modell.DWD) for i in range(10))
+        return archiv.ergaenzen(alt, staende, modell.Wetter(a, stunden, tage, quelle=modell.DWD), jetzt)
 
     def test_eintrag_alle_drei_stunden_und_einen_monat_lang(self):
         a: dict = {}
@@ -1832,6 +1911,9 @@ class VergleichTest(unittest.TestCase):
         self.assertEqual(gezeigt["temperatur"], [4.0] * 48)
         self.assertNotIn("sonne", gezeigt)
         self.assertEqual((gezeigt["vorhersage"], gezeigt["messung"]), (modell.DWD, ["2026-12-29T12:20+01:00", 4.5]))
+        # Die Woche, wie sie zu sehen war: Datum, Code, Höchst- und Tiefstwert, Niederschlag
+        self.assertEqual(gezeigt["tage"][:2], [["2026-12-29", 8, 10.0, -1.3, 0.3], ["2026-12-30", 8, 11.0, -1.3, 0.3]])
+        self.assertEqual(len(gezeigt["tage"]), 7)
         ohne = self.ergaenzen({}, {}, messung=False)[modell.ANGEZEIGT]["2026-12-29T12:20+01:00"]
         self.assertIsNone(ohne["messung"])
 

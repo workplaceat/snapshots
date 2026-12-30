@@ -7,11 +7,12 @@ Läufe der GeoSphere und des Modells hinter MET Norway gibt es auch anderswo (CL
 Wetterdienst dagegen nur die ersten 24 Stunden eines Laufs am Tag: Von ihm steht deshalb die ganze Woche hier.
 
 Aufbau: {Name: {Zeit des Abrufs: {"ab": erste Stunde, "temperatur": […], "niederschlag": […], "code": […], "wind": […],
-"sonne": […]}}}. „sonne“ (Anteil der Stunde mit Sonnenschein) haben nur die drei Wetterdienste, seit 31.12.2026. Name ist
-eine Quelle oder „Angezeigt“; dort stehen auch die Quellen von Vorhersage und Temperatur und die Messung, von
-der die Seiten ausgingen. Höchstens alle drei Stunden ein Eintrag, dann für alle zugleich, damit sich nachrechnen lässt,
-was andere Zahlen im Abgleich (abgleich.py) gebracht hätten. Stündliche Werte für die nächsten zwei Tage (Nowcast: drei
-Stunden, Deutscher Wetterdienst: sieben Tage), für den ganzen Monat etwa 1,6 MB.
+"sonne": […]}}}. „sonne“ (Anteil der Stunde mit Sonnenschein) haben nur die drei Wetterdienste. Name ist eine Quelle oder
+„Angezeigt“; dort stehen auch die Quellen von Vorhersage und Temperatur, die Messung, von der die Seiten ausgingen, und die
+Woche, wie sie zu sehen war („tage“: [Datum, Code, Höchstwert, Tiefstwert, Niederschlag]). Höchstens alle drei Stunden ein
+Eintrag, dann für alle zugleich, damit sich nachrechnen lässt, was andere Zahlen im Abgleich (abgleich.py) gebracht hätten.
+Stündliche Werte für die nächsten zwei Tage (Nowcast: drei Stunden, Deutscher Wetterdienst: sieben Tage), für den ganzen
+Monat etwa 1,7 MB. „sonne“ und „tage“ gibt es seit Ende Dezember 2026.
 
 Die Datei muss in jedem Deploy dabei sein, sonst ist sie weg. Lässt sie sich einmal nicht holen, beginnt sie neu; was davor
 war, steht einen Monat lang im Artefakt „wetter-archiv“ jedes Laufs (snapshots.yml).
@@ -28,7 +29,8 @@ from .quellen.abruf import AbrufFehler, hole_veroeffentlicht
 
 DATEI = "archiv.json"
 STUNDEN = 48
-STUNDEN_LANG = {modell.DWD: 7 * 24}
+TAGE = 7
+STUNDEN_LANG = {modell.DWD: TAGE * 24}
 ABSTAND = timedelta(hours=3)
 AUFHEBEN = timedelta(days=31)
 
@@ -77,10 +79,12 @@ def _eintrag(stand: Stand, jetzt: datetime, stunden: int) -> Optional[dict]:
 
 
 def _ausgangslage(wetter: Wetter) -> dict:
-    """Woraus die gezeigten Stunden entstanden sind."""
+    """Woraus die gezeigten Stunden entstanden sind, dazu die gezeigten Tage."""
     a = wetter.aktuell
     return {"vorhersage": wetter.quelle, "temperatur_von": wetter.temperatur_von or wetter.quelle,
-            "messung": [_schluessel(a.zeit), a.temperatur] if a.gemessen else None}
+            "messung": [_schluessel(a.zeit), a.temperatur] if a.gemessen else None,
+            "tage": [[t.datum.isoformat(), t.code, round(t.max, 1), round(t.min, 1), t.niederschlag]
+                     for t in wetter.tage_ab_heute(TAGE)]}
 
 
 def _noch_aufzuheben(eintraege: object, jetzt: datetime) -> dict:

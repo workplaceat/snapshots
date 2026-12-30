@@ -6,9 +6,12 @@ Verwendet wird MOSMIX_L, die Stationsvorhersage des DWD: stündlich, zehn Tage v
 verbindet die Modelle ICON (DWD) und IFS (ECMWF) und ist an den Messwerten der Station geeicht. Unsere
 Messstation Wien Innere Stadt (11034) ist dabei. Ein Lauf braucht einen Abruf (etwa 17 KB, gezippte KML-Datei).
 
-Bewusst nicht ICON-D2, das feinste Modell des DWD: Es liegt nur als Raster für das ganze Gebiet vor, je Größe und
-Stunde eine Datei (gut 300 Dateien und 200 MB je Lauf, dazu eine eigene Bibliothek für GRIB2). An der Station war es
-am 29.12.2026 auch nicht genauer: mittlerer Fehler der Temperatur 0,6 °C, bei MOSMIX aus denselben Läufen 0,2 bis 0,3 °C.
+Neben der Temperatur zu jeder vollen Stunde nennt sie um 6 und um 18 Uhr UTC den Höchst- und den Tiefstwert der zwölf Stunden
+davor. Am wärmsten ist es meist zwischen zwei vollen Stunden: Ohne diese Angabe stünde der Höchstwert eines Tages im Mittel
+0,8 °C zu tief auf den Seiten, im Juli 1,2 (_abstand()).
+
+Bewusst nicht ICON-D2, das feinste Modell des DWD: Es liegt nur als Raster für das ganze Gebiet vor (GRIB2, je Größe und
+Stunde eine Datei), und im Winter brächte es kaum etwas (CLAUDE.md, „Wetterseiten“).
 """
 
 from __future__ import annotations
@@ -39,6 +42,8 @@ MAX_ALTER = timedelta(hours=24)
 
 _DWD = "{https://opendata.dwd.de/weather/lib/pointforecast_dwd_extension_V1_0.xsd}"
 _NULLPUNKT = 273.15  # Temperaturen kommen in Kelvin
+_ZEITRAUM = 12  # Stunden, für die Höchst- und Tiefstwert gelten
+_MAX_ABSTAND = 8.0  # °C: Weiter liegen sie nie neben den vollen Stunden (Ende Dezember 2026 an 140 Orten höchstens 5)
 
 # Wetterschlüssel `ww` (WMO-Tabelle 4677, der DWD verwendet nur diese) → GeoSphere-Symbolcode (wettercodes.py).
 # 0 bis 3 ist beim DWD die Bewölkung in vier Stufen; Stufe 3 teilt wettercode() noch in „stark bewölkt“ und „bedeckt“.
@@ -105,12 +110,32 @@ def _werte(wurzel: ElementTree.Element, element: str, anzahl: int) -> list[Optio
     raise DatenFehler(f"Element fehlt (dwd.{element})")
 
 
-def _sonnenschein(wurzel: ElementTree.Element, anzahl: int) -> list[Optional[float]]:
-    """Je Stunde der Anteil mit Sonne. Fehlt er, zählt die Bewölkung: kein Grund, auf die Vorhersage zu verzichten."""
+def _werte_oder_nichts(wurzel: ElementTree.Element, element: str, anzahl: int) -> list[Optional[float]]:
+    """Für alles, was die Seiten auch ohne den DWD zeigen können: Fehlt es, ist das kein Grund, auf ihn zu verzichten."""
     try:
-        return [None if s is None else s / 3600 for s in _werte(wurzel, "SunD1", anzahl)]
+        return _werte(wurzel, element, anzahl)
     except DatenFehler:
         return [None] * anzahl
+
+
+def _abstand(temperatur: list[Optional[float]], extreme: list[Optional[float]], richtung: int) -> list[float]:
+    """
+    Je Stunde, um wie viel es in ihrer Nähe noch wärmer (richtung 1) oder kälter (-1) wird. extreme: der Höchst- oder
+    Tiefstwert der letzten zwölf Stunden; er gehört zur wärmsten oder kältesten davon, bei mehreren zur letzten.
+
+    War es eine Stunde vorher noch extremer, lag der Wert davor und nicht hier. Das gilt auch für die erste Stunde der
+    Vorhersage: Am Abend steht darin noch der Höchstwert des Nachmittags.
+    """
+    aus = [0.0] * len(temperatur)
+    for i, extrem in enumerate(extreme):
+        bekannt = [k for k in range(max(0, i - _ZEITRAUM + 1), i + 1) if temperatur[k] is not None]
+        if extrem is None or not bekannt:
+            continue
+        k = max(bekannt, key=lambda k: (richtung * temperatur[k], k))  # type: ignore[operator]
+        davor, abstand = temperatur[k - 1] if k else None, richtung * (extrem - temperatur[k])  # type: ignore[operator]
+        if davor is not None and richtung * (davor - temperatur[k]) <= 0 < abstand <= _MAX_ABSTAND:  # type: ignore[operator]
+            aus[k] = abstand
+    return aus
 
 
 def einlesen(kml: bytes, jetzt: datetime) -> tuple[Stunde, ...]:
@@ -126,10 +151,12 @@ def einlesen(kml: bytes, jetzt: datetime) -> tuple[Stunde, ...]:
 
     temperatur, ww, bewoelkung, menge, wind, boeen = (
         _werte(wurzel, element, len(zeiten)) for element in ("TTT", "ww", "N", "RR1c", "FF", "FX1"))
-    sonnenschein = _sonnenschein(wurzel, len(zeiten))
+    sonnenschein, hoechst, tiefst = (
+        _werte_oder_nichts(wurzel, element, len(zeiten)) for element in ("SunD1", "TX", "TN"))
+    waermer, kaelter = _abstand(temperatur, hoechst, 1), _abstand(temperatur, tiefst, -1)
     stunden = []
     for i, zeit in enumerate(zeiten):
-        kelvin, wetter, regen = temperatur[i], ww[i], menge[i]
+        kelvin, wetter, regen, sonne_s = temperatur[i], ww[i], menge[i], sonnenschein[i]
         if kelvin is None or wetter is None:
             continue  # einzelne Lücken überspringen (in der letzten Stunde fehlt ww immer)
         stunden.append(Stunde(
@@ -140,6 +167,8 @@ def einlesen(kml: bytes, jetzt: datetime) -> tuple[Stunde, ...]:
             niederschlag=None if regen is None else max(regen, 0.0),
             wind=modell.km_h(wind[i]),
             boeen=modell.km_h(boeen[i]),
-            sonne=sonnenschein[i],
+            sonne=None if sonne_s is None else sonne_s / 3600,
+            waermer=round(waermer[i], 2),
+            kaelter=round(kaelter[i], 2),
         ))
     return tuple(stunden)
