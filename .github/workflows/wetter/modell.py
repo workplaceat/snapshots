@@ -241,7 +241,7 @@ def _aktuell(messung: Optional[Messung], stunden: tuple[Stunde, ...], jetzt: dat
             zeit=messung.zeit,
             temperatur=messung.temperatur,
             gefuehlt=gefuehlte_temperatur(messung.temperatur, messung.wind),
-            code=bezug.code,
+            code=wettercodes.zur_temperatur(bezug.code, messung.temperatur),  # type: ignore[arg-type]
             ist_tag=sonne.ist_tag(messung.zeit),
             wind=messung.wind,
             boeen=messung.boeen,
@@ -268,30 +268,30 @@ def _aktuell(messung: Optional[Messung], stunden: tuple[Stunde, ...], jetzt: dat
 
 
 def _tage_aus_stunden(stunden: tuple[Stunde, ...], aktuell: Aktuell, quelle: str) -> list[Tag]:
-    """Tage, die die Vorhersagestunden (ab jetzt) bis mindestens STUNDEN_TAG_BIS abdecken."""
+    """
+    Tage, die die Vorhersagestunden (ab jetzt) bis mindestens STUNDEN_TAG_BIS abdecken.
+
+    Die Temperatur gilt um `zeit`, Symbol und Niederschlag für die Stunde bis dahin: Um 0 Uhr gehören sie noch zum Vortag.
+    """
     heute = aktuell.zeit.date()
-    nach_datum: dict[date, list[Stunde]] = {}
+    nach_datum: dict[date, list[Stunde]] = {heute: []}  # kurz vor Mitternacht bleibt für heute nur der aktuelle Wert
+    bis: dict[date, list[Stunde]] = {}
     for s in stunden:
         if s.zeit > aktuell.zeit:
             nach_datum.setdefault(s.zeit.date(), []).append(s)
+            bis.setdefault((s.zeit - timedelta(hours=1)).date(), []).append(s)
     tage = []
-    if heute not in nach_datum:
-        # Kurz vor Mitternacht gibt es für heute keine Stunden mehr: nur der aktuelle Wert
-        tage.append(Tag(datum=heute, code=aktuell.code, max=aktuell.temperatur, min=aktuell.temperatur,
-                        niederschlag=None, quelle=quelle))
     for datum in sorted(nach_datum):
         teil = nach_datum[datum]
-        letzte = max(s.zeit for s in teil)
-        if letzte.time() < STUNDEN_TAG_BIS and letzte.date() == datum:
+        if teil and max(s.zeit for s in teil).time() < STUNDEN_TAG_BIS:
             break  # Tag nicht abgedeckt → ab hier MET Norway
-        erste = min(s.zeit for s in teil)
-        if datum != heute and erste.time() > time(1, 0):
+        if datum != heute and min(s.zeit for s in teil).time() > time(1, 0):
             break
         temps = [s.temperatur for s in teil]
         if datum == heute:
             temps.append(aktuell.temperatur)  # restlicher Tag inkl. jetzt
-        mengen = [s.niederschlag for s in teil if s.niederschlag is not None]
-        code = tagescode((s.code, s.ist_tag) for s in teil)
+        mengen = [s.niederschlag for s in bis.get(datum, []) if s.niederschlag is not None]
+        code = tagescode((s.code, s.ist_tag) for s in bis.get(datum, []))
         if datum == heute and code is None:
             code = aktuell.code
         tage.append(Tag(

@@ -235,6 +235,34 @@ class ModellTest(unittest.TestCase):
         self.assertEqual(w.stand, datetime(2026, 12, 3, 17, 0, tzinfo=WIEN))
         self.assertIn("Messstation ausgefallen", SEITEN["jetzt"].html(w))
 
+    def test_regen_kurz_vor_mitternacht_zaehlt_noch_zu_diesem_tag(self):
+        # Menge und Symbol gelten für die Stunde bis zur genannten Uhrzeit, „0 Uhr“ also für 23 bis 24 Uhr
+        def tage(stand: datetime, nasse_stunde: datetime) -> list[tuple]:
+            beginn = datetime(2026, 12, 3, 0, 0, tzinfo=WIEN)
+            stunden = tuple(
+                modell.Stunde(z, float(z.hour), 9 if z == nasse_stunde else 3, False, 6.0 if z == nasse_stunde else 0.0)
+                for z in (beginn + timedelta(hours=i) for i in range(73)))
+            w = modell.zusammenfuehren(modell.Messung(stand, 12.0, None, None, None), stunden, (), stand)
+            self.assertIn(f"Niederschlag bis 24 Uhr {fmt.millimeter(w.tage[0].niederschlag)}", SEITEN["jetzt"].html(w))
+            return [(t.niederschlag, t.code, t.min, t.max) for t in w.tage]
+
+        mittag, spaet = datetime(2026, 12, 3, 14, 10, tzinfo=WIEN), datetime(2026, 12, 3, 23, 10, tzinfo=WIEN)
+        vier, fuenf = datetime(2026, 12, 4, 0, 0, tzinfo=WIEN), datetime(2026, 12, 5, 0, 0, tzinfo=WIEN)
+        eins = vier + timedelta(hours=1)
+        # Die Temperatur um 0 Uhr bleibt beim neuen Tag
+        self.assertEqual(tage(mittag, vier), [(6.0, 9, 12, 23), (0.0, 3, 0, 23), (0.0, 3, 0, 23)])
+        self.assertEqual(tage(mittag, eins), [(0.0, 3, 12, 23), (6.0, 9, 0, 23), (0.0, 3, 0, 23)])
+        self.assertEqual(tage(mittag, fuenf), [(0.0, 3, 12, 23), (6.0, 9, 0, 23), (0.0, 3, 0, 23)])
+        # Auch in der letzten Stunde des Tages, wenn für heute keine Temperatur mehr kommt
+        self.assertEqual(tage(spaet, vier), [(6.0, 9, 12, 12), (0.0, 3, 0, 23), (0.0, 3, 0, 23)])
+
+    def test_kein_schnee_wenn_zu_warm_gemessen(self):
+        # Die Stunde davor war noch kalt genug, der Messwert ist es nicht mehr
+        stunden = tuple(replace(s, code=15, temperatur=2.8) for s in geosphere.einlesen(roh("vorhersage")))
+        for gemessen, code in ((2.9, 15), (3.0, 9)):
+            w = modell.zusammenfuehren(modell.Messung(JETZT, gemessen, None, None, None), stunden, (), JETZT)
+            self.assertEqual(w.aktuell.code, code)
+
     def test_tagescode(self):
         self.assertEqual(modell.tagescode([(5, False), (1, True), (2, True), (3, True)]), 2)
         self.assertEqual(modell.tagescode([(1, True), (9, False)]), 9)
@@ -843,7 +871,8 @@ class ErsatzTest(unittest.TestCase):
         self.erzeugen()
         # 23 und 24 Uhr; für 22 Uhr kennt der Nowcast nicht mehr die ganze Menge
         self.assertEqual(self.seite("stunden").count("1,2 mm"), 2)
-        self.assertEqual(self.seite("uebersicht").count("1,2 mm"), 4)  # dazu heute (23 Uhr) und morgen (0 Uhr)
+        self.assertEqual(self.seite("uebersicht").count("1,2 mm"), 2)
+        self.assertEqual(self.seite("uebersicht").count("2,4 mm"), 1)  # heute: beide Stunden bis Mitternacht
         self.assertEqual(self.neue_ablage().staende[modell.DWD], neu.staende[modell.DWD])
 
     def test_ohne_nowcast_keine_warnung(self):
@@ -941,8 +970,7 @@ class AbgleichTest(unittest.TestCase):
     def test_die_abweichung_der_messung_klingt_ab(self):
         s, r = self.stunden(*[5.0] * 30), abgleich.ABKLINGEN
         t = [s.temperatur for s in abgleich.abstimmen(s, (), self.messung(7.0))]
-        self.assertEqual(t[0], 5.0)  # die Stunde der Messung selbst zeigt keine Seite
-        for i in (1, 2, 3, 10):
+        for i in (0, 1, 2, 3, 10):
             self.assertAlmostEqual(t[i], 5 + 2 * r ** i)
         self.assertLess(t[24] - 5, 0.05)  # nach einem Tag gilt die Vorhersage
 
@@ -952,7 +980,7 @@ class AbgleichTest(unittest.TestCase):
         self.assertEqual(self.temperaturen(s, (), self.messung(4.0, 30)), [5, 3, 3])
         r = abgleich.ABKLINGEN
         self.assertEqual(self.temperaturen(s, (), self.messung(3.0, 30)),
-                         [5, round(3 - r ** 0.5, 3), round(3 - r ** 1.5, 3)])
+                         [4, round(3 - r ** 0.5, 3), round(3 - r ** 1.5, 3)])  # davor gilt der Unterschied ganz
 
     def test_vorhersage_beginnt_erst_nach_der_messung(self):
         t = self.temperaturen(self.stunden(5, 5, ab=1), (), self.messung(7.0, 30))
@@ -990,13 +1018,26 @@ class AbgleichTest(unittest.TestCase):
         s, andere = self.stunden(1, 1, 1, code=15, menge=1.0), self.stunden(9, 2.9, 3, 4, code=1)
         tag = modell.Tag(self.UM_ACHT.date(), 15, 1.0, -1.0, 2.0, modell.METNO)
         neu, tage = abgleich.mit_temperatur(s, (tag,), andere, self.UM_ACHT)
-        # Schnee nur, wo es dafür kalt genug ist; Menge und Zeit bleiben
-        self.assertEqual([(x.temperatur, x.code, x.niederschlag) for x in neu], [(9, 9, 1.0), (2.9, 15, 1.0), (3, 9, 1.0)])
+        # Symbol, Menge und Zeit bleiben; ob es für Schnee zu warm ist, entscheidet erst die abgestimmte Temperatur
+        self.assertEqual([(x.temperatur, x.code, x.niederschlag) for x in neu],
+                         [(9, 15, 1.0), (2.9, 15, 1.0), (3, 15, 1.0)])
         self.assertEqual(tage, (tag,))  # von diesem Tag kennt die andere Quelle nur vier Stunden
         # Fehlt eine kommende Stunde, gilt sie gar nicht; eine vergangene fällt weg
         self.assertIsNone(abgleich.mit_temperatur(s, (), andere[:2], self.UM_ACHT))
         neu, _ = abgleich.mit_temperatur(s, (), andere[1:], self.UM_ACHT)
         self.assertEqual([x.temperatur for x in neu], [2.9, 3])
+
+    def test_schnee_nur_wenn_es_am_ende_kalt_genug_ist(self):
+        def codes(temperatur, messung=None, nowcast=()):
+            return [s.code for s in abgleich.abstimmen(self.stunden(*[temperatur] * 4, code=15, menge=1.0), nowcast, messung)]
+
+        self.assertEqual(codes(2.9), [15] * 4)
+        self.assertEqual(codes(3.0), [9] * 4)
+        # Der Messwert hebt den Verlauf über die Grenze (4,6; 4,3; 4,0; 3,8 °C) oder drückt ihn darunter (2,9 bis 3,02 °C)
+        self.assertEqual(codes(2.5, self.messung(4.6)), [9] * 4)
+        self.assertEqual(codes(3.2, self.messung(2.9)), [15, 15, 15, 9])
+        # Auch, wenn erst der Nowcast den Schnee bringt oder seine Menge zählt
+        self.assertEqual(codes(2.5, self.messung(4.6), self.stunden(5, 5, code=None, menge=2.0)), [9] * 4)
 
     def test_tage_einer_anderen_quelle(self):
         # Auch der kürzeste Tag (Beginn der Sommerzeit, 23 Stunden) zählt als ganzer. Schnee bleibt, wenn es kalt genug wird
