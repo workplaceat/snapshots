@@ -675,8 +675,8 @@ class ErsatzTest(unittest.TestCase):
         self.assertEqual(gezeigt["code"], geo["code"])
         self.assertEqual((gezeigt["vorhersage"], gezeigt["temperatur_von"]), (modell.GEOSPHERE, modell.DWD))
         for name in SEITEN:
-            self.assertIn("Datenquelle: GeoSphere Austria – data.hub.geosphere.at · Temperatur: Deutscher Wetterdienst – "
-                          "opendata.dwd.de · MET Norway", self.seite(name))
+            self.assertIn("Datenquelle: GeoSphere Austria – data.hub.geosphere.at · Deutscher Wetterdienst – "
+                          "opendata.dwd.de · MET Norway – api.met.no (CC BY 4.0", self.seite(name))
 
     def test_auch_die_spaeteren_tage(self):
         self.mit_geosphere()
@@ -705,7 +705,7 @@ class ErsatzTest(unittest.TestCase):
                 (self.daten / "ablage.json").write_text(json.dumps(a), encoding="utf-8")
                 self.assertEqual(warnung in self.erzeugen(), von == modell.GEOSPHERE)
                 self.assertEqual(self.angezeigt()["temperatur_von"], von)
-                self.assertEqual("Temperatur: Deutscher" in self.seite("jetzt"), von == modell.DWD)
+                self.assertEqual("Deutscher Wetterdienst" in self.seite("jetzt"), von == modell.DWD)
 
     def test_temperatur_mit_luecke_gilt_nicht(self):
         self.mit_geosphere()

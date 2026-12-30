@@ -627,6 +627,8 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
     Wetterlage; für die späteren Tage der Woche und für den Niederschlag gibt es noch keine Zahlen.
   - Vermutlicher Grund: MOSMIX ist eine statistisch nachbearbeitete Vorhersage für genau diese Station, GeoSphere und
     MET Norway liefern den Wert einer Rasterzelle ihres Modells.
+  - In der Fußzeile steht er nur als eine der Datenquellen, ohne „Temperatur:“ davor (Nutzer, 30.12.2026: „Die Angabe der
+    Datenquellen genügt.“).
   - Fällt er aus, gilt seine letzte abgelegte Vorhersage noch 24 Stunden (`MAX_ALTER_TEMPERATUR`), danach die Temperatur der
     übrigen Vorhersage (`::warning::`); ebenso, wenn ihm eine kommende Stunde fehlt (sonst gäbe es einen Sprung).
   - Schnee und Schneeregen werden ab 3 °C zu gleich starkem Regen (`wettercodes.zur_temperatur()`): Die GeoSphere kann es für
