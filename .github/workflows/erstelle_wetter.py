@@ -13,8 +13,8 @@ Datenquellen (frei, CC BY 4.0, auch kommerziell nutzbar):
   GeoSphere Austria – Messstation Wien Innere Stadt (aktuell) und Modell mit 1 km
   Auflösung (Stunden, die nächsten etwa 2,5 Tage)
   Deutscher Wetterdienst – die Temperatur
-  MET Norway – die weiteren Tage der 7-Tage-Vorschau und davor die zweite Meinung zu
-  Regen und Bewölkung
+  MET Norway – die weiteren Tage der 7-Tage-Vorschau
+  Über Regen und Bewölkung der nächsten Tage stimmen alle drei ab.
 Fallen Messstation oder MET Norway aus, entstehen die Seiten trotzdem (mit Warnung).
 Ohne GeoSphere-Vorhersage springt der Deutsche Wetterdienst ein, dann MET Norway, zuletzt die abgelegte Vorhersage
 (BASE_URL/wetter/vorhersage.json; Reihenfolge in wetter/auswahl.py). Ist nichts davon zu gebrauchen, scheitert der

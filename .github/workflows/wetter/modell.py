@@ -5,7 +5,8 @@ Alle Zeiten sind zeitzonenbewusst in Wiener Ortszeit (Europe/Vienna).
 
 - Aktuell: Messwerte der Station (GeoSphere), Wettersymbol aus der Vorhersage
 - Stunden: Vorhersagemodell der GeoSphere (etwa 2,5 Tage), bei einem Ausfall eine Ersatzquelle; die Temperatur vom
-  Deutschen Wetterdienst, Regen und Bewölkung gemeinsam mit MET Norway (auswahl.py). Die nächsten Stunden abgestimmt mit Messwert und Nowcast (abgleich.py)
+  Deutschen Wetterdienst, Regen und Bewölkung nach der Mehrheit der drei Wetterdienste (auswahl.py). Die nächsten Stunden
+  abgestimmt mit Messwert und Nowcast (abgleich.py)
 - Tage: aus diesen Stunden, solange sie den Tag abdecken, danach MET Norway
 
 Fehlt Wesentliches oder sind Werte unplausibel, wird DatenFehler ausgelöst: Dann
@@ -30,7 +31,7 @@ DWD = "Deutscher Wetterdienst"
 METNO = "MET Norway"
 QUELLEN = (GEOSPHERE, DWD, METNO)  # in der Reihenfolge, in der sie gelten (auswahl.py)
 TEMPERATUR = DWD  # von ihr kommt die Temperatur, gleich welche Quelle sonst gilt
-ZWEITE_MEINUNG = METNO  # Regen und Sonne der GeoSphere gelten nur, wenn sie zustimmt (abgleich.py)
+STIMMEN = (DWD, METNO)  # stimmen mit der GeoSphere über Regen und Bewölkung ab (abgleich.py)
 NOWCAST = "GeoSphere-Nowcast"  # nur drei Stunden, ohne Wettersymbol: allein keine Vorhersage für die Seiten
 ABGELEGT = QUELLEN + (NOWCAST,)  # was jeder Lauf holt und ablegt (ablage.py)
 STATION = "Messstation"
@@ -50,8 +51,8 @@ MAX_ALTER_MESSUNG = timedelta(hours=2)
 
 # So lange nach dem Abruf ergänzt eine Quelle noch die Vorhersage einer anderen (der Nowcast reicht nur drei Stunden)
 MAX_ALTER_ERGAENZUNG = {
-    TEMPERATUR: timedelta(hours=24),
-    ZWEITE_MEINUNG: timedelta(hours=24),
+    DWD: timedelta(hours=24),
+    METNO: timedelta(hours=24),
     NOWCAST: timedelta(hours=1),
 }
 

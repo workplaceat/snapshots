@@ -595,8 +595,8 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
   - GeoSphere Austria: aktuelle Werte von der Messstation Wien Innere Stadt (11034, Ersatz Hohe Warte 11035),
     Stunden und die ersten Tage aus dem Modell `nwp-v2-1h-1km` (1 km, etwa 61 h ab Modelllauf). Ein Tag kommt
     von GeoSphere, solange die Stunden ihn bis 18 Uhr abdecken (meist heute bis übermorgen).
-  - MET Norway (`locationforecast/2.0/complete`): 6-Stunden-Blöcke für die restlichen Tage der Woche, Stundenwerte als zweite
-    Meinung zu Regen und Bewölkung (siehe „Regen und Sonne nur, wenn zwei Quellen sich einig sind“).
+  - MET Norway (`locationforecast/2.0/complete`): 6-Stunden-Blöcke für die restlichen Tage der Woche, Stundenwerte als eine der
+    drei Stimmen bei Regen und Bewölkung (siehe „Über Regen und Sonne entscheidet die Mehrheit“).
     Verlangt einen User-Agent mit Kontakt: nur die Repo-Adresse, keine Personendaten. Und dieselbe Vorhersage darf man erst
     wieder abrufen, wenn die Zeit in der Kopfzeile `Expires` vorbei ist (am 30.12.2026 zwischen 3 und 32 Minuten nach dem Abruf,
     manchmal also mehr als der Abstand zweier Läufe). Sie steht deshalb als `gueltig_bis` in der Ablage, und bis dahin fragt
@@ -629,8 +629,10 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
     der DWD besser. Mit 10 Stunden alten Läufen ebenso. MET Norway in der Nacht 2,0 °C (12 Stunden). Das ist nur eine
     Wetterlage, aber die GeoSphere lag in der Inneren Stadt auch im ganzen November und Dezember 2026 daneben (1,3 °C, meist
     zu kalt), MET Norway noch mehr (1,8 °C). Für die späteren Tage gibt es noch keine Zahlen.
-  - Eine Mischung lohnt sich nicht (30.12.2026): Der DWD zur Hälfte, GeoSphere und MET Norway zu je einem Viertel wären in Wien
-    höchstens 0,07 °C genauer, und das nur, wenn man deren Fehler laufend herausrechnet; ohne das wird es schlechter.
+  - Eine Mischung lohnt sich nicht: Der DWD zur Hälfte, GeoSphere und MET Norway zu je einem Viertel wären in Wien höchstens
+    0,07 °C genauer, und das nur, wenn man deren Fehler laufend herausrechnet. Ohne das lag diese Mischung vom 27. bis 30.12.2026
+    in der Inneren Stadt für die Stunden 7 bis 24 um 0,76 °C daneben, der DWD allein um 0,50 °C. Am Abend des 30.12. allein war sie
+    besser: Es wurde schneller kühl als vorhergesagt, der DWD lag um 1 bis 2 °C zu hoch, die GeoSphere um 2 bis 3 °C zu tief.
   - Vermutlicher Grund: MOSMIX ist eine statistisch nachbearbeitete Vorhersage für genau diese Station, GeoSphere und
     MET Norway liefern den Wert einer Rasterzelle ihres Modells.
   - In der Fußzeile steht er nur als eine der Datenquellen, ohne „Temperatur:“ davor (Nutzer, 30.12.2026: „Die Angabe der
@@ -643,34 +645,49 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
     zählt sie zu der Zeit, für die MET Norway den Schnee nennt: Jeder seiner 6-Stunden-Blöcke wird für sich geprüft, mit dem
     Mittel seiner Stunden (`Tag.bloecke`). Bis 30.12.2026 zählte der kälteste Wert des Tages; so stand für den 3.1.2027
     Schneeregen bei 3 bis 5 °C auf den Seiten, weil es erst um 23 Uhr unter 3 °C hatte.
-- **Regen und Sonne nur, wenn zwei Quellen sich einig sind** (`abgleich.mit_zweiter_meinung()`, seit 30.12.2026; Wunsch des
-  Nutzers: „Finde den Sweetspot bei der Kombination der Quellen“). GeoSphere und MET Norway kündigen allein beide zu oft Regen
-  an. Sehen ihn beide (ab 0,1 mm in der Stunde), gilt das Mittel ihrer Mengen mit dem Symbol der GeoSphere, sonst bleibt es
-  trocken. Ohne Regen gilt das trübere der beiden Symbole.
-  - Gemessen mit allen Läufen vom 1.11. bis 30.12.2026 an den vier Wiener Stationen, Blick jeweils um 7 Uhr auf heute und
-    morgen (rund 220 Fälle je Tag), vorher (nur GeoSphere) → nachher: Tage mit falschem Symbol (Regen angesagt und trocken
-    oder umgekehrt) 37 → 24 und 41 → 28, davon Regen angesagt und trocken 22 → 7 und 24 → 5. Tagesmenge daneben 0,61 → 0,56
-    und 0,90 → 0,78 mm. Auch das Sonnensymbol passt besser zur gemessenen Sonnenscheindauer (Fehler 7 und 14 % kleiner). An
-    39 Stationen in Österreich 303 → 251 und 291 → 275 von rund 2170 Tagen falsch.
-  - Der Preis: Etwas mehr Regentage fehlen (15 → 17 und 17 → 23 von 82 und 88; ab 1 mm 3 → 4 und 1 → 4, ab 3 mm keiner).
-    In ganz Österreich fehlen für morgen 54 statt 22 von 626 Tagen ab 1 mm.
-  - **Die Mengen sind im Schnitt zu klein** (30.12.2026 nachgerechnet, gleiche Fälle): In Wien zeigen die Seiten 75 % der
-    gemessenen Menge für heute und 88 % für morgen, die GeoSphere allein 91 und 105 %. Und nur für heute ist der Gewinn bei den
-    falschen Symbolen statistisch gesichert, für morgen noch nicht (56 Kalendertage). Beides Ende Jänner neu bewerten.
-  - Was die GeoSphere allein ansagen darf: ab 1 mm in der Stunde (dann regnete es in mehr als der Hälfte der Fälle; gezeigt
-    wird die halbe Menge) und Gewitter, weil das Modell hinter MET Norway dafür zu grob ist. **Für Sommer und Gewitter gibt es
-    noch keine Zahlen**; ab Mai nachrechnen.
-  - MET Norway zählt aus der Ablage noch 24 Stunden (`MAX_ALTER_ERGAENZUNG`), auch so alt noch besser als die GeoSphere allein.
-    Danach oder ohne seine Stundenwerte gilt die GeoSphere allein (`::warning::`).
-  - Bei einem Ersatz der GeoSphere gibt es keine zweite Meinung. Der Regen des DWD war in den drei Tagen, für die es Zahlen
-    gibt, ähnlich gut; ob er als dritte Stimme hilft, zeigt das Archiv Ende Jänner.
-  - Verworfen: „Mittel ab 0,2 mm“ (gleich gut, aber mehr falsche Regentage), dazu die vorigen Läufe der GeoSphere mitteln
-    (kaum besser). An den späteren Tagen ist nichts zu tun: MET Norway zeigt Regen dort erst ab 0,5 mm in sechs Stunden.
-- **Alte Vorhersagen zum Nachrechnen:** Jeder Lauf beider Modelle seit 1.11.2026 liegt im offenen Archiv von Open-Meteo
+- **Über Regen und Sonne entscheidet die Mehrheit** (`abgleich.nach_mehrheit()`, seit 30.12.2026; Wünsche des Nutzers: „Finde
+  den Sweetspot bei der Kombination der Quellen“, „Prüfe, ob du den Sweetspot … gefunden hast“). GeoSphere, DWD und MET Norway
+  (`modell.STIMMEN`) sagen allein alle zu oft Regen voraus. Regen steht nur da, wenn ihn zwei von ihnen sehen (ab 0,1 mm in der
+  Stunde) und das Mittel aller Mengen mindestens 0,15 mm ist (`EINIG_AB`; zwischen 0,10 und 0,20 kaum Unterschied). Gezeigt wird
+  dieses Mittel, mit dem Symbol der GeoSphere, wenn sie Regen sieht. Bei den Wolken gilt die mittlere Meinung, bei zweien die
+  trübere. Zuerst (PR 65, ebenfalls 30.12.2026) stimmten nur GeoSphere und MET Norway ab: Das zeigte zu wenig Regen.
+  - Nachgerechnet mit dem echten Code und allen Läufen vom 1.11. bis 30.12.2026, Blick jeweils um 7 Uhr auf heute und morgen
+    (`GeoSphere allein → zwei Stimmen → Mehrheit`). „Falsch“: Regen angesagt und trocken oder umgekehrt.
+
+    | | Wien heute | Wien morgen | Österreich heute | Österreich morgen |
+    | --- | --- | --- | --- | --- |
+    | Fälle (4 und 39 Stationen) | 229 | 223 | 2245 | 2203 |
+    | Tage falsch | 42 → 28 → 28 | 43 → 30 → 27 | 329 → 276 → 242 | 302 → 283 → 264 |
+    | Tage ab 1 mm, die fehlen | 4 → 5 → 4 | 1 → 4 → 1 | 20 → 35 → 21 | 22 → 54 → 40 |
+    | Tagesmenge daneben (mm) | 0,60 → 0,56 → 0,50 | 0,88 → 0,77 → 0,68 | 0,75 → 0,64 → 0,62 | 1,08 → 0,96 → 0,94 |
+    | gezeigte Menge zur gemessenen | 90 → 75 → 90 % | 104 → 88 → 93 % | 100 → 92 → 103 % | 106 → 93 → 102 % |
+    | Sonnenanteil daneben (Prozentpunkte) | 16 → 15 → 13 | 19 → 17 → 17 | 19 → 17 → 16 | 21 → 19 → 18 |
+
+  - **Einschränkung:** Alte Vorhersagen des DWD gibt es nur für die letzten drei Tage. Für die zwei Monate steht deshalb sein Modell
+    ICON-EU, das in MOSMIX steckt. Mit der echten Vorhersage (27. bis 30.12.2026) lag die Mehrheit in Wien gleichauf mit zwei
+    Stimmen, in Österreich bei 166 → 163 und 192 → 207 falschen Tagen, der Sonnenanteil war überall besser: zu wenig für ein
+    Urteil. MOSMIX enthält auch das Modell hinter MET Norway, die beiden sind sich also öfter einig als hier angenommen; auch
+    mit einem so gemischten Ersatz passten die Mengen (89 bis 103 %). Ende Jänner mit dem Archiv prüfen, dabei auch
+    die Grenze von 0,15 mm.
+  - **Viel mehr geben diese Quellen nicht her:** Ein lernendes Verfahren mit allen drei Vorhersagen samt Nachbarstunden, an
+    anderen Tagen trainiert, lag in Österreich bei 11,1 und 12,5 falschen Tagen von 100 (diese Regel 10,5 und 12,3), in Wien bei
+    12,0 und 10,3 (12,4 und 12,1).
+  - Was die GeoSphere allein ansagen darf: ab 1 mm in der Stunde (gezeigt wird das Mittel) und Gewitter, weil die anderen
+    Modelle dafür zu grob sind. **Für Sommer und Gewitter gibt es noch keine Zahlen**; ab Mai nachrechnen.
+  - DWD und MET Norway zählen aus der Ablage noch 24 Stunden (`MAX_ALTER_ERGAENZUNG`). Danach oder ohne Stundenwerte stimmen nur
+    die übrigen ab (`::warning::`); sind es zwei, müssen beide Regen sehen.
+  - Ein Ersatz der GeoSphere gilt allein: Der DWD traf ohne MET Norway mindestens so gut wie mit ihm (drei Tage).
+  - Verworfen: ein Spielraum von ein bis drei Stunden, in denen die anderen den Regen sehen dürfen (hilft nur bei zwei Stimmen),
+    und die vorigen Läufe der GeoSphere mitteln (kaum besser). An den späteren Tagen ist nichts zu tun: MET Norway zeigt Regen
+    dort erst ab 0,5 mm in sechs Stunden.
+  - Idee für Ende Jänner: MOSMIX nennt auch eine Regenwahrscheinlichkeit (`R101`) und die sichtbare Bewölkung (`Neff`). Beide
+    waren an den drei Tagen etwas besser als Menge und Bewölkung, abgelegt werden sie noch nicht.
+- **Alte Vorhersagen zum Nachrechnen:** Jeder Lauf der Modelle seit 1.11.2026 liegt im offenen Archiv von Open-Meteo
   (`https://openmeteo.s3.amazonaws.com/data_run/<modell>/…/<variable>.om`, CC BY 4.0, Python-Paket `omfiles`):
-  `geosphere_claef_austria` ist das Modell der GeoSphere, `ecmwf_ifs` das hinter MET Norway (auf 1 % Bewölkung gleich). Nur für
+  `geosphere_claef_austria` ist das Modell der GeoSphere, `ecmwf_ifs` das hinter MET Norway (auf 1 % Bewölkung gleich),
+  `dwd_icon_eu_native` und `dwd_icon_d2_native` sind zwei des DWD. Nur für
   Auswertungen, keine Quelle der Seiten. Mengen sind dort auf 0,1 mm gerundet, aus 0,05 wird also „nass“: Bei der GeoSphere
-  zählt deshalb ihr Symbol. Vom DWD und vom Nowcast gibt es kein Archiv außer unserem.
+  zählt deshalb ihr Symbol. Von MOSMIX und vom Nowcast gibt es kein Archiv außer unserem.
 - **Ausfall der GeoSphere-Vorhersage** (`auswahl.py`, Wunsch des Nutzers, 29.12.2026: „DWD Open Data (opendata.dwd.de) als Failover“).
   Antwortet sie nicht oder unbrauchbar, gilt der Reihe nach (`::warning::`, in der Fußzeile steht die Quelle):
   1. Deutscher Wetterdienst (`quellen/dwd.py`): MOSMIX_L, die Stationsvorhersage für Wien Innere Stadt (11034), also
