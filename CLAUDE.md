@@ -47,11 +47,13 @@ statt `gap`, kein `min()`/`clamp()`, kein `aspect-ratio`; Grid ohne Not meiden.
   `takt`, `dienstseite`, `ablauf`). „Kalender“ meint in diesen Namen die ICS-Quelle; eine Kalenderseite gibt es nicht mehr. Daneben
   `kalender/meldungen.txt`: die festen Meldungen, die davon ins öffentliche Log dürfen (siehe „Sperre vor dem Log“)
 - `.github/workflows/melde_ausfaelle.py` – Einstieg für die Meldung von Ausfällen als GitHub-Issue, Paket `ausfall/` daneben
-- `.github/workflows/wetter-archiv.yml` – jede Nacht: hebt die Wettervorhersagen im Branch `wetter-archiv` für immer auf (siehe
+- `.github/workflows/wetter-archiv.yml` – jede Nacht: hebt die Wettervorhersagen in `wetter-archiv/` für immer auf (siehe
   „Für immer aufgehoben“ unter „Wetterseiten“); seine Schritte stehen in `wetterarchiv_schritt.sh`, die Arbeit macht
   `sichere_wetterarchiv.py`
+- `wetter-archiv/` – die aufgehobenen Vorhersagen, je Monat ein Ordner, je Tag eine Datei; hinein schreibt nur dieser Workflow
 - `.github/workflows/repo-keepalive.yml` – wöchentlich; leerer Commit, wenn `main` ≥ 45 Tage still ist
-  (GitHub deaktiviert geplante Workflows nach 60 Tagen ohne Aktivität)
+  (GitHub deaktiviert geplante Workflows nach 60 Tagen ohne Aktivität). Seit das Wetter-Archiv jede Nacht dazuschreibt, nur
+  noch Reserve
 - `.github/workflows/tests.yml` – führt die Regressionstests bei jedem PR und Push auf `main` aus; scheitert
   auch, wenn Tests übersprungen wurden (dann fehlt dem Runner eine Voraussetzung)
 - `.github/dependabot.yml` – monatlicher Sammel-PR für die per Commit-SHA gepinnten Actions
@@ -865,20 +867,24 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
   neben 2 mm Regen. Feuchte und Wind zeigen die Seiten nur als Messwert.
   Kleine Unterschiede sagen nichts: Die GeoSphere sagt für den Hauptbahnhof vorher, gemessen wird 1,6 km weiter (am
   29.12.2026 um 20 Uhr war es am Hauptbahnhof laut Analyse der GeoSphere rund 0,3 °C kühler).
-- **Für immer aufgehoben** wird das Archiv im Branch `wetter-archiv` (Frage des Nutzers, 30.12.2026: „Sollten wir mehr als nur ein
-  Monat aufheben? Vielleicht ein Jahr oder sogar noch mehr?“): je Tag eine Datei, etwa `2027/2027-01-15.json`, rund 55 KB, gepackt
-  7 KB, also etwa 2,5 MB im Jahr. Ein Monat zeigt nur eine Jahreszeit, und die Woche des DWD, den Nowcast und das, was die Seiten
-  zeigten, hebt sonst niemand auf.
-  - Der Workflow „Wetter-Archiv“ schreibt jede Nacht die abgeschlossenen Tage hinein, die dort noch fehlen (`tagesarchiv.py`), und
-    fasst keine vorhandene Datei an. Fällt er aus, holt er alles nach, was noch im Archiv der Seiten steht. Er installiert keine
-    Pakete, und nur sein letzter Schritt hat ein Token. Kam eine Woche lang nichts dazu, gibt es ein Issue (siehe „Ausfälle melden“).
-  - Den Branch nie löschen und nie nach `main` übernehmen. Das Archiv der Seiten bleibt bei 31 Tagen: Jeder Lauf holt es und lädt
-    es wieder hoch, und geht es einmal verloren, ist nur der laufende Tag betroffen.
-  - Auswerten (mit einem nachgestellten Jahr erprobt):
+- **Für immer aufgehoben** wird das Archiv in `wetter-archiv/` (Frage des Nutzers, 30.12.2026: „Sollten wir mehr als nur ein
+  Monat aufheben? Vielleicht ein Jahr oder sogar noch mehr?“). Ein Monat zeigt nur eine Jahreszeit, und die Woche des DWD, den
+  Nowcast und das, was die Seiten zeigten, hebt sonst niemand auf.
+  - Aufbau nach seinem Wunsch vom selben Abend: „einen einfachen Unterordner für das Archiv auf main“, „modular. Jedes Monat zB für
+    sich“. Jeder Monat hat also seinen Ordner und jeder Tag seine Datei, etwa `wetter-archiv/2027-01/2027-01-15.json` mit rund
+    55 KB, gepackt 7 KB; ein Jahr sind gepackt etwa 2,5 MB. Kein eigener Branch: Den gab es nur an diesem Abend (PR 71).
+  - Der Workflow „Wetter-Archiv“ ergänzt jede Nacht mit einem Commit auf `main` die abgeschlossenen Tage, die noch fehlen
+    (`tagesarchiv.py`), und fasst keine vorhandene Datei an. Fällt er aus oder kommt ihm ein Merge dazwischen, holt der nächste Lauf
+    alles nach, was noch im Archiv der Seiten steht. Er installiert keine Pakete, und nur sein letzter Schritt hat ein Token. Kam
+    eine Woche lang nichts dazu, gibt es ein Issue (siehe „Ausfälle melden“).
+  - Auf die Seiten kommt der Ordner nicht. Deren Archiv bleibt bei 31 Tagen: Jeder Lauf holt es und lädt es wieder hoch, und geht
+    es einmal verloren, ist nur der laufende Tag betroffen. Jeder Checkout holt den Ordner mit; stört das in ein paar Jahren, hilft
+    `sparse-checkout` in den Workflows.
+  - Auswerten, einen Monat oder alles (mit einem nachgestellten Jahr erprobt):
 
     ```bash
-    git clone --depth 1 --branch wetter-archiv https://github.com/workplaceat/snapshots archiv
-    python .github/workflows/vergleiche_wetter.py --datei archiv/*/*.json
+    python .github/workflows/vergleiche_wetter.py --datei wetter-archiv/2027-01/*.json
+    python .github/workflows/vergleiche_wetter.py --datei wetter-archiv/*/*.json
     ```
 
     Die Messwerte dazu kommen aus dem Klimadatensatz der GeoSphere (`klima-v2-10min`, seit 1994). Bis 30.12.2026 kamen sie aus
@@ -997,9 +1003,8 @@ Workflow ein Issue an und weist es Michael zu (`ZUSTAENDIG` am Schritt M2); GitH
   (`frische.py`), und zählt in `public/ausfaelle.json` weiter; die Datei muss in jedem Deploy dabei sein, sonst beginnt die
   Zählung neu. Der Job `melden` schreibt die Issues; nur er hat `issues: write`, ohne Deploy-Rechte und ohne Secrets.
   Scheitert er, wird der Lauf rot, obwohl alles online ist: Eine still ausfallende Überwachung wäre keine.
-- **Wetter-Archiv:** Liegt der letzte Commit im Branch `wetter-archiv` mindestens 7 Tage zurück, gibt es ebenfalls ein Issue
-  (`SICHERUNG` in `bereiche.py`). Den TVs fehlt dann nichts, aber nach einem Monat gingen Vorhersagen verloren. Gibt es den Branch
-  gar nicht, kommt keine Meldung.
+- **Wetter-Archiv:** Kam in `wetter-archiv/` mindestens 7 Tage lang nichts dazu (letzter Commit dort), gibt es ebenfalls ein Issue
+  (`SICHERUNG` in `bereiche.py`). Den TVs fehlt dann nichts, aber nach einem Monat gingen Vorhersagen verloren.
 - Issues sind öffentlich: nur Seite und Zeiten, nie Quelladressen, Fehlertexte oder Termine. Es zählen nur Issues von
   `github-actions[bot]`, denn in einem öffentlichen Repo kann jeder eines eröffnen.
 - Neue Snapshot-Seite: auch in `SNAPSHOTS` in `ausfall/bereiche.py` eintragen (Test). Neuer Wetterdienst, der eine Vorhersage

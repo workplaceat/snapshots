@@ -49,8 +49,8 @@ def melden(env: dict[str, str], jetzt: datetime) -> None:
     if env["ERGEBNIS"] == "success":
         bereiche = {**BEREICHE, VEROEFFENTLICHUNG: LAUF, ARCHIV: SICHERUNG}
         stand = verlauf.auspacken(env["AUSFAELLE"])
-        gesichert = github.letzter_commit(ARCHIV)
-        if gesichert and jetzt - gesichert >= SICHERUNG.ab:
+        gesichert = github.zuletzt_ergaenzt(ARCHIV)
+        if jetzt - gesichert >= SICHERUNG.ab:
             stand[ARCHIV] = Ausfall(gesichert, MIN_LAEUFE)
     else:
         # Nichts wurde veröffentlicht: Über die einzelnen Quellen sagt dieser Lauf nichts

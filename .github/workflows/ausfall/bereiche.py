@@ -44,7 +44,7 @@ BEREICHE = {
 }
 
 # Der Workflow „Wetter-Archiv“ sichert täglich. Einen Monat lang lässt sich alles nachholen, eine Woche davon ist unbedenklich.
-ARCHIV = "wetter-archiv"  # so heißt auch der Branch
+ARCHIV = "wetter-archiv"  # so heißt auch der Ordner im Repo
 SICHERUNG = Bereich(
     "Wetter-Archiv: wird nicht mehr gesichert",
     "Der Workflow „Wetter-Archiv“ hat seit über einer Woche nichts mehr gesichert. Den TVs fehlt nichts, aber Vorhersagen, die "

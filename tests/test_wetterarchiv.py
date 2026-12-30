@@ -57,10 +57,9 @@ class Tage(unittest.TestCase):
                   modell.ANGEZEIGT: eintraege("2026-12-31T00:16+01:00"), modell.METNO: {}}
         self.assertEqual(tagesarchiv.sichern(archiv, self.ordner, self.HEUTE), [date(2026, 12, 30), date(2026, 12, 31)])
         self.assertEqual(self.dateien(), {
-            "2026/2026-12-30.json": {modell.DWD: eintraege("2026-12-30T22:16+01:00")},
-            "2026/2026-12-31.json": {modell.DWD: eintraege("2026-12-31T00:16+01:00"),
-                                     modell.ANGEZEIGT: eintraege("2026-12-31T00:16+01:00")}})
-        self.assertIn("CC BY 4.0", (self.ordner / "README.md").read_text(encoding="utf-8"))
+            "2026-12/2026-12-30.json": {modell.DWD: eintraege("2026-12-30T22:16+01:00")},
+            "2026-12/2026-12-31.json": {modell.DWD: eintraege("2026-12-31T00:16+01:00"),
+                                        modell.ANGEZEIGT: eintraege("2026-12-31T00:16+01:00")}})
 
     def test_was_da_ist_bleibt_unveraendert(self):
         # Das veröffentlichte Archiv begann neu: Vom 30. ist darin nur noch der Abend da
@@ -68,7 +67,7 @@ class Tage(unittest.TestCase):
         vorher = self.dateien()
         neu = {modell.DWD: eintraege("2026-12-30T22:16+01:00", "2027-01-01T01:16+01:00")}
         self.assertEqual(tagesarchiv.sichern(neu, self.ordner, date(2027, 1, 2)), [date(2027, 1, 1)])
-        self.assertEqual({**vorher, "2027/2027-01-01.json": {modell.DWD: eintraege("2027-01-01T01:16+01:00")}}, self.dateien())
+        self.assertEqual({**vorher, "2027-01/2027-01-01.json": {modell.DWD: eintraege("2027-01-01T01:16+01:00")}}, self.dateien())
 
     def test_die_tage_ergeben_zusammen_wieder_das_archiv(self):
         zeiten = [(datetime(2026, 12, 20, 1, 16, tzinfo=modell.WIEN) + timedelta(hours=3 * i)).isoformat(timespec="minutes")
@@ -95,93 +94,107 @@ class Schritte(unittest.TestCase):
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         self.basis = f"http://127.0.0.1:{server.server_port}"
-        # An Stelle von GitHub, mit einem Branch main
+        # An Stelle von GitHub: ein Repo mit dem, was der Workflow braucht
         self.github = self.tmp / "github.git"
         self.git("init", "--quiet", "--bare", "--initial-branch", "main", str(self.github))
-        code = self.tmp / "code"
-        self.git("clone", "--quiet", str(self.github), str(code))
-        self.git("-C", str(code), "-c", "user.name=x", "-c", "user.email=x@example.org", "commit", "--quiet", "--allow-empty",
-                 "-m", "Code")
-        self.git("-C", str(code), "push", "--quiet", "origin", "HEAD:main")
+        self.git("clone", "--quiet", str(self.github), str(self.tmp / "code"))
+        for name in (".github/workflows/wetterarchiv_schritt.sh", ".github/workflows/sichere_wetterarchiv.py",
+                     ".github/workflows/wetter/__init__.py", ".github/workflows/wetter/tagesarchiv.py", "wetter-archiv/README.md"):
+            (self.tmp / "code" / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(WURZEL / name, self.tmp / "code" / name)
+        self.aendern("Code")
         # Weit genug weg von Mitternacht: Der jüngste Tag ist nie abgeschlossen, der älteste immer
         heute = datetime.now(modell.WIEN).replace(hour=12, minute=0, second=0, microsecond=0)
         self.tage = [heute + timedelta(days=i) for i in (-4, -3, -2, 1)]
+        self.namen = [f"wetter-archiv/{t:%Y-%m}/{t:%Y-%m-%d}.json" for t in self.tage]
 
     def git(self, *befehl: str) -> str:
         return subprocess.run(["git", *befehl], check=True, capture_output=True, text=True,
                               env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull}).stdout
 
+    def aendern(self, meldung: str) -> None:
+        """Jemand anderes ändert etwas auf main."""
+        code = str(self.tmp / "code")
+        self.git("-C", code, "add", "--all")
+        self.git("-C", code, "-c", "user.name=x", "-c", "user.email=x@example.org", "commit", "--quiet", "--allow-empty",
+                 "-m", meldung)
+        self.git("-C", code, "push", "--quiet", "origin", "HEAD:main")
+
     def veroeffentlichen(self, *tage: datetime) -> None:
         self.archiv.write_text(json.dumps({modell.DWD: eintraege(*(t.isoformat(timespec="minutes") for t in tage))}),
                                encoding="utf-8")
 
-    def lauf(self, **env) -> tuple[int, str]:
-        """Ein Lauf des Workflows: die beiden Aufrufe aus wetter-archiv.yml, jeder nur mit seiner Umgebung."""
-        rest = self.tmp / "runner"
-        shutil.rmtree(rest, ignore_errors=True)
-        rest.mkdir()
+    def lauf(self, dazwischen=lambda: None, **env) -> tuple[int, str]:
+        """Ein Lauf des Workflows: auschecken, dann die beiden Aufrufe aus wetter-archiv.yml, jeder nur mit seiner Umgebung."""
+        runner = self.tmp / "runner"
+        shutil.rmtree(runner, ignore_errors=True)
+        (runner / "temp").mkdir(parents=True)
+        self.git("clone", "--quiet", "--depth", "1", self.github.as_uri(), str(runner / "repo"))
         ausgabe = ""
         for zugang in ({}, {"GH_TOKEN": TOKEN}):
-            p = subprocess.run(["bash", str(WORKFLOWS / "wetterarchiv_schritt.sh"), "hochladen" if zugang else "sichern"],
-                               cwd=WURZEL, capture_output=True, text=True, timeout=60,
-                               env={"PATH": os.environ["PATH"], "GIT_CONFIG_GLOBAL": os.devnull, "RUNNER_TEMP": str(rest),
+            p = subprocess.run(["bash", ".github/workflows/wetterarchiv_schritt.sh", "hochladen" if zugang else "sichern"],
+                               cwd=runner / "repo", capture_output=True, text=True, timeout=60,
+                               env={"PATH": os.environ["PATH"], "GIT_CONFIG_GLOBAL": os.devnull, "RUNNER_TEMP": str(runner / "temp"),
                                     "GITHUB_REPOSITORY": "Konto/snapshots", "GITHUB_REPOSITORY_OWNER": "Konto",
-                                    "GITHUB_SERVER_URL": "https://github.invalid", "BASE_URL": self.basis,
-                                    "REPO_URL": self.github.as_uri(), **zugang, **env})
+                                    "GITHUB_REF": "refs/heads/main", "BASE_URL": self.basis, **zugang, **env})
             ausgabe += p.stdout + p.stderr
             if p.returncode:
                 return p.returncode, ausgabe
-        self.assertNotIn(TOKEN, ausgabe + "".join(p.read_text("utf-8", "replace") for p in rest.rglob("*") if p.is_file()))
+            dazwischen()
+        self.assertNotIn(TOKEN, ausgabe + "".join(p.read_text("utf-8", "replace") for p in runner.rglob("*") if p.is_file()))
         return 0, ausgabe
 
-    def dateien(self) -> set[str]:
-        return set(self.git("-C", str(self.github), "ls-tree", "-r", "--name-only", "wetter-archiv").split())
+    def archiviert(self) -> list[str]:
+        namen = self.git("-C", str(self.github), "ls-tree", "-r", "--name-only", "main", "wetter-archiv").split()
+        return [n for n in namen if n != "wetter-archiv/README.md"]
 
-    def commits(self) -> int:
-        return int(self.git("-C", str(self.github), "rev-list", "--count", "wetter-archiv"))
+    def commits(self) -> list[str]:
+        return self.git("-C", str(self.github), "log", "--format=%an|%s", "main").splitlines()
 
     def test_erster_lauf_und_die_naechsten(self):
         a, b, c, morgen = self.tage
-        namen = [f"{t:%Y}/{t:%Y-%m-%d}.json" for t in (a, b, c)]
         self.veroeffentlichen(a, b, morgen)
-        code, ausgabe = self.lauf()
-        self.assertEqual((code, ausgabe), (0, f"Wetter-Archiv: {a:%d.%m.%Y}, {b:%d.%m.%Y}.\n"))
-        self.assertEqual(self.dateien(), {"README.md", *namen[:2]})
-        self.assertEqual(self.commits(), 1)  # ohne die Vorgeschichte von main
+        self.assertEqual(self.lauf(), (0, f"Wetter-Archiv: {a:%d.%m.%Y}, {b:%d.%m.%Y}.\n"))
+        self.assertEqual(self.archiviert(), self.namen[:2])
+        erster = f"github-actions[bot]|Wetter-Archiv: {a:%d.%m.%Y}, {b:%d.%m.%Y}."
+        self.assertEqual(self.commits(), [erster, "x|Code"])
         # Nichts Neues: kein Commit
         self.assertEqual(self.lauf(), (0, "Wetter-Archiv: nichts Neues.\n"))
-        self.assertEqual(self.commits(), 1)
-        # Der älteste Tag ist nicht mehr veröffentlicht, im Branch bleibt er
+        self.assertEqual(self.commits(), [erster, "x|Code"])
+        # Der älteste Tag ist nicht mehr veröffentlicht, im Ordner bleibt er
         self.veroeffentlichen(b, c, morgen)
         self.assertEqual(self.lauf(), (0, f"Wetter-Archiv: {c:%d.%m.%Y}.\n"))
-        self.assertEqual(self.dateien(), {"README.md", *namen})
-        self.assertEqual(self.commits(), 2)
-        self.assertEqual(self.git("-C", str(self.github), "log", "-1", "--format=%an|%s", "wetter-archiv").strip(),
-                         f"github-actions[bot]|Wetter-Archiv: {c:%d.%m.%Y}.")
-        self.assertEqual(self.git("-C", str(self.github), "rev-list", "--count", "main").strip(), "1")
+        self.assertEqual(self.archiviert(), self.namen[:3])
+        self.assertEqual(self.commits(), [f"github-actions[bot]|Wetter-Archiv: {c:%d.%m.%Y}.", erster, "x|Code"])
+        # Geändert hat sich nur der Ordner
+        geaendert = self.git("-C", str(self.github), "diff", "--name-status", "main~2", "main").split("\n")
+        self.assertEqual(geaendert, [*(f"A\t{n}" for n in self.namen[:3]), ""])
 
     def test_stoerung_aendert_nichts(self):
         self.veroeffentlichen(*self.tage[:2])
         self.assertEqual(self.lauf()[0], 0)
+        vorher = self.commits()
         # Archiv unbrauchbar
         for inhalt in ("{", "[]", '{"x": {"keine Zeit": {}}}', '{"x": 1}'):
             self.archiv.write_text(inhalt, encoding="utf-8")
             code, ausgabe = self.lauf()
             self.assertEqual(code, 1, inhalt)
             self.assertRegex(ausgabe, r"^::error::Wetter-Archiv: veröffentlichtes Archiv unbrauchbar \(\w+\)\.\n$")
-        # Repo nicht erreichbar: Das heißt nicht, dass es den Branch nicht gibt
-        self.veroeffentlichen(*self.tage)
-        code, ausgabe = self.lauf(REPO_URL=(self.tmp / "gibt-es-nicht.git").as_uri())
-        self.assertEqual(code, 1)
-        self.assertIn("::error::Wetter-Archiv: Branch wetter-archiv nicht abrufbar.", ausgabe)
         # Seiten nicht erreichbar
         self.archiv.unlink()
         self.assertNotEqual(self.lauf(BASE_URL=f"{self.basis}/weg")[0], 0)
-        self.assertEqual(self.commits(), 1)
-        # Der nächste Lauf holt es nach
+        self.assertEqual(self.commits(), vorher)
+        # Während des Laufs hat jemand etwas anderes auf main geändert: Das geht vor
         self.veroeffentlichen(*self.tage)
+        self.assertNotEqual(self.lauf(dazwischen=lambda: self.aendern_nach_stand("Neuer Code"))[0], 0)
+        self.assertEqual(self.commits(), ["x|Neuer Code", *vorher])
+        # Der nächste Lauf holt alles nach
         self.assertEqual(self.lauf()[0], 0)
-        self.assertEqual(self.commits(), 2)
+        self.assertEqual(self.archiviert(), self.namen[:3])
+
+    def aendern_nach_stand(self, meldung: str) -> None:
+        self.git("-C", str(self.tmp / "code"), "pull", "--quiet", "origin", "main")
+        self.aendern(meldung)
 
     def test_adressen_und_zugang(self):
         # Ein Ersatz-„git“ und ein Ersatz-„curl“ zeigen, womit die Schritte sie auf GitHub aufrufen
@@ -192,13 +205,12 @@ class Schritte(unittest.TestCase):
             (ersatz / name).chmod(0o755)
         self.veroeffentlichen(*self.tage)
         umgebung = {"PATH": f"{ersatz}{os.pathsep}{os.environ['PATH']}", "RUNNER_TEMP": str(self.tmp / "web/wetter"),
-                    "GITHUB_REPOSITORY": "Konto/snapshots", "GITHUB_REPOSITORY_OWNER": "Konto",
-                    "GITHUB_SERVER_URL": "https://github.example"}
-        (self.tmp / "web/wetter/wetter-archiv").mkdir()
-        ausgabe = subprocess.run(["bash", str(WORKFLOWS / "wetterarchiv_schritt.sh"), "sichern"], cwd=WURZEL, env=umgebung,
-                                 capture_output=True, text=True, timeout=60).stdout
-        self.assertIn(" https://konto.github.io/snapshots/wetter/archiv.json ", ausgabe)
-        self.assertIn(" --branch wetter-archiv https://github.example/Konto/snapshots ", ausgabe)
+                    "GITHUB_REPOSITORY": "Konto/snapshots", "GITHUB_REPOSITORY_OWNER": "Konto", "GITHUB_REF": "refs/heads/main"}
+        holen, hochladen = (
+            subprocess.run(["bash", ".github/workflows/wetterarchiv_schritt.sh", schritt], cwd=self.tmp / "code", env=umgebung,
+                           capture_output=True, text=True, timeout=60).stdout for schritt in ("sichern", "hochladen"))
+        self.assertIn(" https://konto.github.io/snapshots/wetter/archiv.json ", holen)
+        self.assertTrue(hochladen.endswith(" push --quiet origin HEAD:refs/heads/main\n"), hochladen)
         # Der Zugang, den git beim Hochladen abfragt
         helfer = re.search(r"credential\.helper='!(.+)' \\\n", (WORKFLOWS / "wetterarchiv_schritt.sh").read_text(encoding="utf-8"))
         zugang = subprocess.run(["git", "-c", "credential.helper=", "-c", f"credential.helper=!{helfer[1]}", "credential", "fill"],
@@ -209,13 +221,18 @@ class Schritte(unittest.TestCase):
 
     def test_falscher_aufruf(self):
         p = subprocess.run(["bash", str(WORKFLOWS / "wetterarchiv_schritt.sh")], capture_output=True, text=True,
-                           env={"PATH": os.environ["PATH"], "RUNNER_TEMP": "x", "GITHUB_REPOSITORY": "a/b",
-                                "GITHUB_REPOSITORY_OWNER": "a", "GITHUB_SERVER_URL": "x"})
+                           env={"PATH": os.environ["PATH"]})
         self.assertEqual((p.returncode, p.stdout), (2, ""))
 
 
 class Workflow(unittest.TestCase):
     TEXT = DATEI.read_text(encoding="utf-8")
+
+    def test_quellen_sind_genannt(self):
+        # Die Lizenz aller drei Wetterdienste verlangt es
+        text = (WURZEL / "wetter-archiv/README.md").read_text(encoding="utf-8").partition("Datenquellen:")[2]
+        for angabe in (modell.GEOSPHERE, modell.DWD, modell.METNO, "CC BY 4.0", "bearbeitet"):
+            self.assertIn(angabe, text)
 
     def test_schreiben_darf_nur_der_job_und_nur_ins_repo(self):
         self.assertIn("\npermissions: {}\n", self.TEXT)
@@ -226,6 +243,7 @@ class Workflow(unittest.TestCase):
         self.assertEqual([s.partition(".")[0] for s in schritte], ["A1", "A2", "A3"])
         self.assertEqual([i for i, s in enumerate([kopf, *schritte]) if "github.token" in s], [3])
         self.assertIn("persist-credentials: false", schritte[0])
+        self.assertIn("ref: ${{ github.ref }}", schritte[0])  # der neueste Stand, sonst scheitert das Hochladen
         self.assertIn("run: bash .github/workflows/wetterarchiv_schritt.sh sichern\n", schritte[1])
         self.assertIn("run: bash .github/workflows/wetterarchiv_schritt.sh hochladen\n", schritte[2])
 

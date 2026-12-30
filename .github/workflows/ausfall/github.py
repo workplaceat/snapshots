@@ -65,15 +65,10 @@ class GitHub:
     def schliessen(self, nummer: int, text: str) -> None:
         self._anfrage("PATCH", f"/issues/{nummer}", {"body": text, "state": "closed", "state_reason": "completed"})
 
-    def letzter_commit(self, branch: str) -> Optional[datetime]:
-        """Wann der Branch zuletzt ergänzt wurde; None, wenn es ihn (noch) nicht gibt."""
-        try:
-            antwort = self._anfrage("GET", f"/branches/{branch}")
-        except urllib.error.HTTPError as e:
-            if e.code == 404:
-                return None
-            raise
-        return datetime.fromisoformat(antwort["commit"]["commit"]["committer"]["date"].replace("Z", "+00:00"))
+    def zuletzt_ergaenzt(self, ordner: str) -> datetime:
+        """Zeit des letzten Commits auf main, der an diesem Ordner etwas geändert hat."""
+        commit = self._anfrage("GET", f"/commits?path={ordner}&per_page=1")[0]
+        return datetime.fromisoformat(commit["commit"]["committer"]["date"].replace("Z", "+00:00"))
 
     def gescheiterte_laeufe(self) -> list[datetime]:
         """

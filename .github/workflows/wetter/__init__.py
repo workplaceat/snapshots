@@ -10,7 +10,7 @@ Aufbau:
 - bewoelkung.py   Wie bewölkt eine trockene Stunde aussieht: bei Tag nach dem Sonnenschein
 - himmel.py       Was gerade zu sehen ist → Symbol für „Jetzt“ und Bewölkung der nächsten Stunden
 - archiv.py       Was im letzten Monat vorhergesagt und gezeigt wurde (wetter/archiv.json)
-- tagesarchiv.py  Dasselbe für immer, je Tag eine Datei (Branch wetter-archiv; nur für sichere_wetterarchiv.py)
+- tagesarchiv.py  Dasselbe für immer, je Tag eine Datei (Ordner wetter-archiv; nur für sichere_wetterarchiv.py)
 - vergleich.py    Archiv gegen Messwerte (nur für vergleiche_wetter.py)
 - modell.py       Datenobjekte, Prüfen der Werte und Zusammenführen von Messung, Stunden und Tagen
 - wettercodes.py  GeoSphere-Symbolcodes 1–32 → deutscher Text, Symbol-Art und Stärke

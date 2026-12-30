@@ -6,8 +6,9 @@ Vergleicht die archivierten Vorhersagen der Wetterseiten mit den Messwerten der 
 Läuft nicht im Workflow, sondern von Hand, wenn zu entscheiden ist, welche Quelle in Wien besser trifft:
 
   vergleiche_wetter.py [--basis ADRESSE]     Archiv von den veröffentlichten Seiten, Messwerte von der GeoSphere
-  vergleiche_wetter.py --datei A.json …      Archiv aus Dateien, mehrere werden zusammengelegt: die Tage aus dem Branch
-                                             wetter-archiv (seit 30.12.2026) oder die Artefakte „wetter-archiv“ der Läufe
+  vergleiche_wetter.py --datei A.json …      Archiv aus Dateien, mehrere werden zusammengelegt: die Tage im Repo
+                                             (wetter-archiv/2027-01/*.json, seit 30.12.2026) oder die Artefakte
+                                             „wetter-archiv“ der Läufe
 
 „Angezeigt“ steht für das, was die Seiten nach dem Abgleich (wetter/abgleich.py) gezeigt haben. Ausgabe je Größe und
 Vorlaufzeit: verglichene Stunden, mittlerer Fehler und Verzerrung (positiv: zu hoch) je Quelle.
