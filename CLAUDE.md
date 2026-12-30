@@ -530,7 +530,7 @@ dem Riverty-Styleguide. Zuerst war sie eine Alternative zum Kalender, seit 22.12
   `test_nur_der_kuechendienst_wird_veroeffentlicht`); damit sind auch die Dienste des nächsten Jahres öffentlich abrufbar,
   soweit sie im Kalender stehen.
 - **Abruf nur zweimal täglich** (`takt.py`, Nutzer, 29.12.2026: „Es genügt, wenn das täglich zweimal gemacht wird“): Der
-  erste Lauf ab 7 und der erste ab 13 Uhr rufen den Kalender ab (`ABRUF_AB`; an Werktagen 7:15 und 13:15), alle anderen
+  erste Lauf ab 7 und der erste ab 13 Uhr rufen den Kalender ab (`ABRUF_AB`; meist 7:15 und 13:15), alle anderen
   erstellen die Seite aus dem veröffentlichten Plan. Scheitert ein Abruf, versucht es jeder Lauf wieder, bis er gelingt.
   „Zuletzt aktualisiert“ nennt immer die Zeit des letzten guten Abrufs, nicht die des Laufs (Nutzer, 29.12.2026: „die
   tatsächliche Aktualisierung bevorzugen“): Nachmittags steht dort also 13:15. Muss eine Änderung sofort auf die
@@ -547,10 +547,14 @@ Geplante GitHub-Läufe sind unzuverlässig (vor dem Umbau ~3/Tag statt 48/Tag, L
 Cron steht deshalb auf `7,22,37,52 * * * *`, also abseits der vollen/halben Stunde.
 Wirklich zuverlässig nur mit externem Auslöser. **Seit 02.12.2026 eingerichtet:** cron-job.org-Job „Snapshots“
 → `POST /repos/workplaceat/snapshots/actions/workflows/snapshots.yml/dispatches` mit `{"ref":"main"}`,
-Zeitplan `15,45 7-18 * * 1-5` (Europe/Vienna, also Mo–Fr 7:15–18:45; seit 03.12.2026, vorher `*/30`,
-damit :00/:30 für einen zweiten Auslöser frei bleibt). Token: fine-grained
+Zeitplan `15,45 * * * *` (Europe/Vienna), also rund um die Uhr alle 30 Minuten; :00/:30 bleibt für einen zweiten
+Auslöser frei. Vom 03. bis 30.12.2026 galt `15,45 7-18 * * 1-5` (Mo–Fr 7:15–18:45): Nachts und am Wochenende lief nur der
+GitHub-Cron, vier- bis sechsmal am Tag mit Lücken bis zu sieben Stunden. Umgestellt hat der Nutzer das für das
+Wetter-Archiv, das alle drei Stunden einen Eintrag bekommen soll. Ein Auslöser genau alle drei Stunden wäre zu knapp:
+Läuft Schritt 5b ein paar Sekunden früher als beim vorigen Mal, sind die drei Stunden (`ABSTAND` in `archiv.py`) noch nicht
+um, und der Eintrag entfällt. Token: fine-grained
 `snapshots-cron-job-org` (nur dieses Repo, Actions: Read & Write). Läufe dieses Auslösers erscheinen als
-`workflow_dispatch`. Außerhalb dieser Zeiten (Nacht, Wochenende) läuft nur der GitHub-Cron.
+`workflow_dispatch`. Scheitert ein Aufruf, schickt cron-job.org eine Mail (schon nach dem ersten Fehlschlag; Stand 30.12.2026).
 Läuft das Token ab oder wird es neu erzeugt, muss es in cron-job.org im Header `Authorization` ersetzt werden.
 Die neuen Cron-Zeiten sind seit 02.12.2026, 17:11 UTC auf `main`; ihre Wirkung ist noch nicht bewertet.
 Dafür nur geplante Läufe ab diesem Zeitpunkt zählen (mindestens eine Woche abwarten):
@@ -769,8 +773,8 @@ Workflow ein Issue an und weist es Michael zu (`ZUSTAENDIG` am Schritt M2); GitH
 - **Gemeldet wird**, wenn eine Seite über mindestens 3 Läufe in Folge und so lange keine frischen Daten bekam
   (`bereiche.py`): Wetter 3 Stunden (vom Nutzer bestätigt), gezählt erst, wenn auch DWD und MET Norway nichts liefern;
   Störungen und Snapshots ebenfalls 3 Stunden, Küchendienst 24 Stunden (der Plan reicht ein Jahr voraus). Die 3 Läufe
-  verhindern, dass die seltenen Läufe nachts und am Wochenende allein eine Meldung auslösen. Der Feed der Störungen gilt ab
-  90 Minuten Alter als nicht frisch, der Küchendienst, wenn ein fälliger Abruf scheiterte (`kalender/takt.py`). Ein einziger guter Lauf beendet den Ausfall.
+  verhindern, dass zwei gescheiterte Läufe mit Stunden dazwischen eine Meldung auslösen, falls der externe Auslöser
+  ausfällt. Der Feed der Störungen gilt ab 90 Minuten Alter als nicht frisch, der Küchendienst, wenn ein fälliger Abruf scheiterte (`kalender/takt.py`). Ein einziger guter Lauf beendet den Ausfall.
 - **Eine Meldung je Ausfall:** höchstens ein offenes Issue je Bereich (alle vier Snapshots teilen sich eines). Es schließt
   sich, sobald alle Seiten des Bereichs wieder frisch sind. Von Hand geschlossen kommt zum selben Ausfall kein neues.
 - **Bricht der Lauf ab** oder scheitert der Deploy, meldet das ein eigenes Issue nach denselben Regeln, gezählt an den
