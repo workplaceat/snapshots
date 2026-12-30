@@ -6,10 +6,10 @@ Nachträglich gibt es alte Vorhersagen nirgends: Die GeoSphere liefert nur die l
 lassen sich jederzeit nachholen, sie stehen deshalb nicht hier; vergleich.py stellt beides gegenüber.
 
 Aufbau: {Name: {Zeit des Abrufs: {"ab": erste Stunde, "temperatur": […], "niederschlag": […], "code": […], "wind": […]}}}.
-Name ist eine Quelle oder „Angezeigt“; dort stehen auch die Quellen von Vorhersage und Temperatur und die Messung, von der die Seiten
-ausgingen. Höchstens alle drei Stunden ein Eintrag, dann für alle zugleich, damit sich nachrechnen lässt, was andere Zahlen
-im Abgleich (abgleich.py) gebracht hätten. Stündliche Werte für die nächsten zwei Tage (Nowcast: drei Stunden), für den
-ganzen Monat etwa 1 MB.
+Name ist eine Quelle oder „Angezeigt“; dort stehen auch die Quellen von Vorhersage und Temperatur und die Messung, von
+der die Seiten ausgingen. Höchstens alle drei Stunden ein Eintrag, dann für alle zugleich, damit sich nachrechnen lässt,
+was andere Zahlen im Abgleich (abgleich.py) gebracht hätten. Stündliche Werte für die nächsten zwei Tage (Nowcast: drei
+Stunden), für den ganzen Monat etwa 1 MB.
 
 Die Datei muss in jedem Deploy dabei sein, sonst ist sie weg. Lässt sie sich einmal nicht holen, beginnt sie neu; was davor
 war, steht einen Monat lang im Artefakt „wetter-archiv“ jedes Laufs (snapshots.yml).
