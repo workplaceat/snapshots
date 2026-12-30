@@ -7,6 +7,7 @@ Verlauf beim gemessenen Wert, gleich von welcher Quelle die Vorhersage kommt, un
 zählt hier nicht: Am 29.12.2026 nachgemessen, machte er jede Vorhersage schlechter.
 
 Kommt die Temperatur von einer anderen Quelle als die übrige Vorhersage (auswahl.py), ersetzt mit_temperatur() sie vorher.
+Erst wenn sie feststeht, entscheidet abstimmen(), ob es für Schnee zu warm ist (wettercodes.zur_temperatur()).
 
 Niederschlag: die Menge vom Nowcast, soweit er reicht. Er hat kein Wettersymbol; widerspricht ihm das der Vorhersage, wird
 es angepasst (wettercodes.zur_menge()). Nur ein Gewitter bleibt samt Menge stehen: Neue sieht der Nowcast nicht kommen.
@@ -38,8 +39,7 @@ def mit_temperatur(stunden: tuple[Stunde, ...], tage: tuple[Tag, ...], andere: t
     werte = {s.zeit.timestamp(): s.temperatur for s in andere}
     if any(s.zeit > jetzt and s.zeit.timestamp() not in werte for s in stunden):
         return None
-    neue = tuple(replace(s, temperatur=t, code=wettercodes.zur_temperatur(s.code, t))
-                 for s in stunden if (t := werte.get(s.zeit.timestamp())) is not None)
+    neue = tuple(replace(s, temperatur=t) for s in stunden if (t := werte.get(s.zeit.timestamp())) is not None)
     je_tag: dict[date, list[float]] = {}
     for s in andere:
         je_tag.setdefault(s.zeit.date(), []).append(s.temperatur)
@@ -60,12 +60,13 @@ def _temperatur_um(stunden: tuple[Stunde, ...], zeit: datetime) -> Optional[floa
 
 
 def _temperatur_ab_messwert(stunden: tuple[Stunde, ...], messung: Messung) -> tuple[Stunde, ...]:
+    """Bis zur Messung gilt der Unterschied ganz (die Stunde davor liefert das Symbol zum Messwert), danach klingt er ab."""
     erwartet = _temperatur_um(stunden, messung.zeit)
     if erwartet is None:
         return stunden
     unterschied = messung.temperatur - erwartet
-    return tuple(replace(s, temperatur=s.temperatur + unterschied * ABKLINGEN ** ((s.zeit - messung.zeit) / _STUNDE))
-                 if s.zeit > messung.zeit else s for s in stunden)
+    return tuple(replace(s, temperatur=s.temperatur
+                         + unterschied * ABKLINGEN ** max(0.0, (s.zeit - messung.zeit) / _STUNDE)) for s in stunden)
 
 
 def _niederschlag(s: Stunde, nowcast: Optional[Stunde]) -> Stunde:
@@ -81,4 +82,5 @@ def abstimmen(stunden: tuple[Stunde, ...], nowcast: tuple[Stunde, ...],
     bald = {n.zeit.timestamp(): n for n in nowcast}  # Sekunden: So bleiben bei der Zeitumstellung beide Stunden getrennt
     if messung:
         stunden = _temperatur_ab_messwert(stunden, messung)
-    return tuple(_niederschlag(s, bald.get(s.zeit.timestamp())) for s in stunden)
+    stunden = tuple(_niederschlag(s, bald.get(s.zeit.timestamp())) for s in stunden)
+    return tuple(replace(s, code=wettercodes.zur_temperatur(s.code, s.temperatur)) for s in stunden)

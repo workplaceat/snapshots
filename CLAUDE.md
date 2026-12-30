@@ -617,6 +617,8 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
 - „Heute“ umfasst nur die Zeit vom Stand bis Mitternacht: Die Vorhersage beginnt jetzt, gefallene Mengen
   liefert keine Quelle. Deshalb heißt die Zeile auf der Seite „Jetzt“ „Niederschlag bis 24 Uhr“; Min/Max von
   „Heute“ gelten ebenso nur für den Rest des Tages.
+- Menge und Symbol gelten für die Stunde bis zur genannten Uhrzeit. Der Wert von 0 Uhr zählt deshalb noch zum Vortag, nur die
+  Temperatur zum neuen Tag (`modell._tage_aus_stunden()`; bis 30.12.2026 zählte alles zum neuen Tag).
 - **Temperatur vom Deutschen Wetterdienst** (`modell.TEMPERATUR`, seit 30.12.2026; Idee des Nutzers vom 29.12.: „wir zeigen
   immer den besseren Wert“ je Größe): alle Stunden und Tage, auch die von MET Norway (`abgleich.mit_temperatur()`). Symbol
   und Niederschlag bleiben zusammen bei GeoSphere und MET Norway.
@@ -630,7 +632,8 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
   - Fällt er aus, gilt seine letzte abgelegte Vorhersage noch 24 Stunden (`MAX_ALTER_TEMPERATUR`), danach die Temperatur der
     übrigen Vorhersage (`::warning::`); ebenso, wenn ihm eine kommende Stunde fehlt (sonst gäbe es einen Sprung).
   - Schnee und Schneeregen werden ab 3 °C zu gleich starkem Regen (`wettercodes.zur_temperatur()`): Die GeoSphere kann es für
-    kälter halten, und „Schnee, 4 °C“ passt nicht zusammen. Umgekehrt (Regen bei Frost) wird nichts geändert.
+    kälter halten, und „Schnee, 4 °C“ passt nicht zusammen. Umgekehrt (Regen bei Frost) wird nichts geändert. Es zählt die
+    gezeigte Temperatur, also nach dem Abgleich mit dem Messwert, gleich von welcher Quelle sie kommt.
 - **Ausfall der GeoSphere-Vorhersage** (`auswahl.py`, Wunsch des Nutzers, 29.12.2026: „DWD Open Data (opendata.dwd.de) als Failover“).
   Antwortet sie nicht oder unbrauchbar, gilt der Reihe nach (`::warning::`, in der Fußzeile steht die Quelle):
   1. Deutscher Wetterdienst (`quellen/dwd.py`): MOSMIX_L, die Stationsvorhersage für Wien Innere Stadt (11034), also

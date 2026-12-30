@@ -129,7 +129,7 @@ _ALS_REGEN = {
 
 
 def zur_temperatur(code: int, temperatur: float) -> int:
-    """Der Code, der zur Temperatur einer anderen Quelle passt: Ist es für Schnee zu warm, gleich starker Regen."""
+    """Der Code, der zur gezeigten Temperatur passt: Ist es für Schnee zu warm, gleich starker Regen."""
     return _ALS_REGEN.get(code, code) if temperatur >= KEIN_SCHNEE_AB else code
 
 
