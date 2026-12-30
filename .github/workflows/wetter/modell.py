@@ -103,6 +103,18 @@ class Stunde:
     # Anteil der Stunde bis `zeit`, in dem nach der Vorhersage die Sonne scheint (0 bis 1); für die Seiten steckt er im
     # Code (bewoelkung.py)
     sonne: Optional[float] = None
+    # Am wärmsten und am kältesten ist es selten genau zur vollen Stunde. So viele Grad kommen an der wärmsten und an der
+    # kältesten Stunde eines halben Tages dazu (nur Deutscher Wetterdienst, siehe dwd.py)
+    waermer: float = 0.0
+    kaelter: float = 0.0
+
+    @property
+    def hoechst(self) -> float:
+        return self.temperatur + self.waermer
+
+    @property
+    def tiefst(self) -> float:
+        return self.temperatur - self.kaelter
 
 
 @dataclass(frozen=True)
@@ -332,15 +344,14 @@ def _tage_aus_stunden(stunden: tuple[Stunde, ...], aktuell: Aktuell, quelle: str
             break  # Tag nicht abgedeckt → ab hier MET Norway
         if datum != heute and min(s.zeit for s in teil).time() > time(1, 0):
             break
-        temps = [s.temperatur for s in teil]
-        if datum == heute:
-            temps.append(aktuell.temperatur)  # restlicher Tag inkl. jetzt
+        jetzt = [aktuell.temperatur] if datum == heute else []  # heute: der restliche Tag samt jetzt
         mengen = [s.niederschlag for s in bis.get(datum, []) if s.niederschlag is not None]
         code = tagescode((s.code, s.ist_tag) for s in bis.get(datum, []))
         if datum == heute and code is None:
             code = aktuell.code
         tage.append(Tag(
-            datum=datum, code=code, max=max(temps), min=min(temps),  # type: ignore[arg-type]
+            datum=datum, code=code,  # type: ignore[arg-type]
+            max=max([s.hoechst for s in teil] + jetzt), min=min([s.tiefst for s in teil] + jetzt),
             niederschlag=round(sum(mengen), 1) if mengen else None, quelle=quelle,
         ))
     return tage

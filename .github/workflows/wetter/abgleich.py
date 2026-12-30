@@ -33,25 +33,26 @@ from typing import Iterable, Optional
 from . import bewoelkung, modell, wettercodes
 from .modell import Block, Messung, Stunde, Tag
 
-ABKLINGEN = 0.85  # so viel von einem Unterschied zur Vorhersage ist eine Stunde später noch übrig
+ABKLINGEN = 0.75  # so viel von einem Unterschied zur Vorhersage ist eine Stunde später noch übrig
 EINIG_AB = 0.15  # mm in der Stunde: So viel muss es im Mittel aller Quellen sein, damit Regen dasteht
 
 _STUNDE = timedelta(hours=1)
 _GANZER_TAG = 23  # Stunden; so viele hat der kürzeste Tag (Beginn der Sommerzeit)
 
 
-def _tag_mit_temperatur(t: Tag, werte: dict[float, float], tageswerte: list[float]) -> Tag:
+def _tag_mit_temperatur(t: Tag, werte: dict[float, Stunde], stunden: list[Stunde]) -> Tag:
     """
     Zu warm für Schnee? Das entscheidet das Mittel der sechs Stunden, für die das Symbol gilt, nicht der kälteste Wert des
     Tages: Schneeregen am Morgen bei 4 °C wird zu Regen, auch wenn es am Abend noch 2 °C hat.
     """
     def zu_temperatur(b: Block) -> Block:
-        w = [werte[z] for i in range(1, 7) if (z := b.beginn.timestamp() + 3600 * i) in werte]
+        w = [werte[z].temperatur for i in range(1, 7) if (z := b.beginn.timestamp() + 3600 * i) in werte]
         return replace(b, code=wettercodes.zur_temperatur(b.code, sum(w) / len(w))) if w else b
 
     bloecke = tuple(zu_temperatur(b) for b in t.bloecke)
     code = modell.code_aus_bloecken(bloecke)
-    return replace(t, max=max(tageswerte), min=min(tageswerte), code=t.code if code is None else code, bloecke=bloecke)
+    return replace(t, max=max(s.hoechst for s in stunden), min=min(s.tiefst for s in stunden),
+                   code=t.code if code is None else code, bloecke=bloecke)
 
 
 def mit_temperatur(stunden: tuple[Stunde, ...], tage: tuple[Tag, ...], andere: tuple[Stunde, ...], jetzt: datetime
@@ -60,13 +61,14 @@ def mit_temperatur(stunden: tuple[Stunde, ...], tage: tuple[Tag, ...], andere: t
     Stunden und Tage mit der Temperatur einer anderen Quelle. Fehlt ihr eine der kommenden Stunden, None: Mitten im
     Verlauf die Quelle zu wechseln, gäbe einen Sprung. Tage, die sie nicht ganz abdeckt, bleiben, wie sie sind.
     """
-    werte = {s.zeit.timestamp(): s.temperatur for s in andere}
+    werte = {s.zeit.timestamp(): s for s in andere}
     if any(s.zeit > jetzt and s.zeit.timestamp() not in werte for s in stunden):
         return None
-    neue = tuple(replace(s, temperatur=t) for s in stunden if (t := werte.get(s.zeit.timestamp())) is not None)
-    je_tag: dict[date, list[float]] = {}
+    neue = tuple(replace(s, temperatur=a.temperatur, waermer=a.waermer, kaelter=a.kaelter)
+                 for s in stunden if (a := werte.get(s.zeit.timestamp())))
+    je_tag: dict[date, list[Stunde]] = {}
     for s in andere:
-        je_tag.setdefault(s.zeit.date(), []).append(s.temperatur)
+        je_tag.setdefault(s.zeit.date(), []).append(s)
     return neue, tuple(_tag_mit_temperatur(t, werte, w) if len(w := je_tag.get(t.datum, [])) >= _GANZER_TAG else t
                        for t in tage)
 
