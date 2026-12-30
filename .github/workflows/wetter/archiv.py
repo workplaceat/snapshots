@@ -1,7 +1,7 @@
 """
 Archiv: was jede Quelle im letzten Monat vorhergesagt hat und was die Seiten daraus gemacht haben, mitveröffentlicht als
 wetter/archiv.json (Wunsch des Nutzers, 29.12.2026: „merke dir einen Monat, damit wir später nachbessern können“). Für immer
-aufgehoben wird es im Branch „wetter-archiv“ (tagesarchiv.py).
+aufgehoben wird es im Ordner wetter-archiv des Repos (tagesarchiv.py).
 
 Die Messwerte lassen sich jederzeit nachholen, sie stehen deshalb nicht hier; vergleich.py stellt beides gegenüber. Alte
 Läufe der GeoSphere und des Modells hinter MET Norway gibt es auch anderswo (CLAUDE.md, „Wetterseiten“), vom Deutschen
@@ -16,7 +16,7 @@ Zahlen im Abgleich (abgleich.py) gebracht hätten. Stündliche Werte für die n�
 Wetterdienst: sieben Tage), für den ganzen Monat etwa 2 MB. „sonne“, „tage“ und „regenchance“ gibt es seit Ende Dezember 2026.
 
 Die Datei muss in jedem Deploy dabei sein, sonst ist sie weg. Lässt sie sich einmal nicht holen, beginnt sie neu; was davor
-war, steht im Branch, die letzten Stunden auch im Artefakt „wetter-archiv“ jedes Laufs (snapshots.yml).
+war, steht im Ordner wetter-archiv, der laufende Tag nur im Artefakt „wetter-archiv“ jedes Laufs (snapshots.yml).
 """
 
 from __future__ import annotations

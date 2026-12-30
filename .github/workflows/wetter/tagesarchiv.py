@@ -1,11 +1,12 @@
 """
-Dauerhaftes Archiv: teilt das veröffentlichte Archiv (archiv.py, ein Monat) in eine Datei je Tag. Sie liegen im Branch
-„wetter-archiv“ und bleiben für immer (Wunsch des Nutzers, 30.12.2026: „Vielleicht ein Jahr oder sogar noch mehr?“).
+Dauerhaftes Archiv: teilt das veröffentlichte Archiv (archiv.py, ein Monat) in eine Datei je Tag. Sie liegen im Repo unter
+wetter-archiv, jeder Monat in einem eigenen Ordner, und bleiben für immer (Wünsche des Nutzers, 30.12.2026: „Vielleicht ein Jahr
+oder sogar noch mehr?“, „Jedes Monat zB für sich“).
 
 Auf den Seiten wäre dafür kein guter Platz: Jeder Lauf müsste alles holen und wieder hochladen, und ließe es sich einmal nicht
-holen, wäre alles weg. Eine Datei im Branch wird einmal geschrieben und nie wieder angefasst.
+holen, wäre alles weg. Hier wird jede Datei einmal geschrieben und nie wieder angefasst.
 
-Geschrieben werden nur abgeschlossene Tage, und zwar alle, die im Branch noch fehlen: Fällt das Sichern aus, holt es der nächste
+Geschrieben werden nur abgeschlossene Tage, und zwar alle, die noch fehlen: Fällt das Sichern aus, holt es der nächste
 Lauf nach, solange der Tag im veröffentlichten Archiv steht. Jede Datei ist aufgebaut wie das Archiv, vergleiche_wetter.py liest
 also beide.
 
@@ -17,19 +18,6 @@ from __future__ import annotations
 import json
 from datetime import date, datetime
 from pathlib import Path
-
-LIESMICH = """\
-# Wetter-Archiv
-
-Was GeoSphere Austria, Deutscher Wetterdienst und MET Norway für Wien vorhergesagt haben und was die Wetterseiten daraus
-gemacht haben („Angezeigt“), alle drei Stunden, je Tag eine Datei. Damit lässt sich nachrechnen, welche Quelle besser trifft.
-
-Der Workflow „Wetter-Archiv“ ergänzt jede Nacht den Vortag. Den Aufbau beschreibt `.github/workflows/wetter/archiv.py` auf `main`.
-Auswerten: `python .github/workflows/vergleiche_wetter.py --datei …/2027/*.json`.
-
-Datenquellen: GeoSphere Austria (data.hub.geosphere.at), Deutscher Wetterdienst (opendata.dwd.de), MET Norway (api.met.no),
-CC BY 4.0, Daten bearbeitet.
-"""
 
 
 def je_tag(archiv: dict, heute: date) -> dict[date, dict]:
@@ -45,12 +33,9 @@ def je_tag(archiv: dict, heute: date) -> dict[date, dict]:
 
 def sichern(archiv: dict, ordner: Path, heute: date) -> list[date]:
     """Schreibt, was in ordner noch fehlt, und gibt die neuen Tage zurück."""
-    liesmich = ordner / "README.md"
-    if not liesmich.exists():
-        liesmich.write_text(LIESMICH, encoding="utf-8")
     neu = []
     for tag, inhalt in sorted(je_tag(archiv, heute).items()):
-        datei = ordner / f"{tag:%Y}" / f"{tag:%Y-%m-%d}.json"
+        datei = ordner / f"{tag:%Y-%m}" / f"{tag:%Y-%m-%d}.json"
         if datei.exists():
             continue
         datei.parent.mkdir(exist_ok=True)
