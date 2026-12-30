@@ -639,7 +639,10 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
     übrigen Vorhersage (`::warning::`); ebenso, wenn ihm eine kommende Stunde fehlt (sonst gäbe es einen Sprung).
   - Schnee und Schneeregen werden ab 3 °C zu gleich starkem Regen (`wettercodes.zur_temperatur()`): Die GeoSphere kann es für
     kälter halten, und „Schnee, 4 °C“ passt nicht zusammen. Umgekehrt (Regen bei Frost) wird nichts geändert. Es zählt die
-    gezeigte Temperatur, also nach dem Abgleich mit dem Messwert, gleich von welcher Quelle sie kommt.
+    gezeigte Temperatur, also nach dem Abgleich mit dem Messwert, gleich von welcher Quelle sie kommt. An den späteren Tagen
+    zählt sie zu der Zeit, für die MET Norway den Schnee nennt: Jeder seiner 6-Stunden-Blöcke wird für sich geprüft, mit dem
+    Mittel seiner Stunden (`Tag.bloecke`). Bis 30.12.2026 zählte der kälteste Wert des Tages; so stand für den 3.1.2027
+    Schneeregen bei 3 bis 5 °C auf den Seiten, weil es erst um 23 Uhr unter 3 °C hatte.
 - **Regen und Sonne nur, wenn zwei Quellen sich einig sind** (`abgleich.mit_zweiter_meinung()`, seit 30.12.2026; Wunsch des
   Nutzers: „Finde den Sweetspot bei der Kombination der Quellen“). GeoSphere und MET Norway kündigen allein beide zu oft Regen
   an. Sehen ihn beide (ab 0,1 mm in der Stunde), gilt das Mittel ihrer Mengen mit dem Symbol der GeoSphere, sonst bleibt es
@@ -650,11 +653,15 @@ durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächst
     und 0,90 → 0,78 mm. Auch das Sonnensymbol passt besser zur gemessenen Sonnenscheindauer (Fehler 7 und 14 % kleiner). An
     39 Stationen in Österreich 303 → 251 und 291 → 275 von rund 2170 Tagen falsch.
   - Der Preis: Etwas mehr Regentage fehlen (15 → 17 und 17 → 23 von 82 und 88; ab 1 mm 3 → 4 und 1 → 4, ab 3 mm keiner).
+    In ganz Österreich fehlen für morgen 54 statt 22 von 626 Tagen ab 1 mm.
+  - **Die Mengen sind im Schnitt zu klein** (30.12.2026 nachgerechnet, gleiche Fälle): In Wien zeigen die Seiten 75 % der
+    gemessenen Menge für heute und 88 % für morgen, die GeoSphere allein 91 und 105 %. Und nur für heute ist der Gewinn bei den
+    falschen Symbolen statistisch gesichert, für morgen noch nicht (56 Kalendertage). Beides Ende Jänner neu bewerten.
   - Was die GeoSphere allein ansagen darf: ab 1 mm in der Stunde (dann regnete es in mehr als der Hälfte der Fälle; gezeigt
     wird die halbe Menge) und Gewitter, weil das Modell hinter MET Norway dafür zu grob ist. **Für Sommer und Gewitter gibt es
     noch keine Zahlen**; ab Mai nachrechnen.
   - MET Norway zählt aus der Ablage noch 24 Stunden (`MAX_ALTER_ERGAENZUNG`), auch so alt noch besser als die GeoSphere allein.
-    Danach oder ohne seine Stundenwerte gilt die GeoSphere allein.
+    Danach oder ohne seine Stundenwerte gilt die GeoSphere allein (`::warning::`).
   - Bei einem Ersatz der GeoSphere gibt es keine zweite Meinung. Der Regen des DWD war in den drei Tagen, für die es Zahlen
     gibt, ähnlich gut; ob er als dritte Stimme hilft, zeigt das Archiv Ende Jänner.
   - Verworfen: „Mittel ab 0,2 mm“ (gleich gut, aber mehr falsche Regentage), dazu die vorigen Läufe der GeoSphere mitteln

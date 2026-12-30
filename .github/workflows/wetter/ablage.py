@@ -16,7 +16,7 @@ from datetime import date
 from typing import Callable, Optional
 
 from . import modell, sonne
-from .modell import DatenFehler, Messung, Stand, Stunde, Tag
+from .modell import Block, DatenFehler, Messung, Stand, Stunde, Tag
 from .quellen.abruf import AbrufFehler, hole_veroeffentlicht
 
 DATEI = "vorhersage.json"
@@ -45,7 +45,8 @@ def packen(ablage: Ablage) -> dict:
                 "abgerufen": s.abgerufen.isoformat(timespec="seconds"),
                 "stunden": [[x.zeit.isoformat(timespec="minutes"), _rund(x.temperatur), x.code, _rund(x.niederschlag),
                              _rund(x.wind), _rund(x.boeen)] for x in s.stunden],
-                "tage": [[t.datum.isoformat(), t.code, t.max, t.min, t.niederschlag] for t in s.tage],
+                "tage": [[t.datum.isoformat(), t.code, t.max, t.min, t.niederschlag,
+                          [[b.beginn.isoformat(timespec="minutes"), b.code] for b in t.bloecke]] for t in s.tage],
                 **({"gueltig_bis": s.gueltig_bis.isoformat(timespec="seconds")} if s.gueltig_bis else {}),
             } for name, s in ablage.staende.items()
         },
@@ -70,7 +71,7 @@ def _stunde(werte: list, quelle: str) -> Stunde:
 
 
 def _tag(werte: list, quelle: str) -> Tag:
-    datum, code, hoch, tief, menge = werte
+    datum, code, hoch, tief, menge, *rest = werte  # Blöcke gibt es erst seit 30.12.2026
     return Tag(
         datum=date.fromisoformat(datum),
         code=int(modell.zahl(code, "ablage.code", pflicht=True)),  # type: ignore[arg-type]
@@ -78,6 +79,8 @@ def _tag(werte: list, quelle: str) -> Tag:
         min=modell.temperatur(tief, "ablage.min"),  # type: ignore[arg-type]
         niederschlag=modell.zahl(menge, "ablage.niederschlag"),
         quelle=quelle,
+        bloecke=tuple(Block(modell.zeitpunkt(beginn, "ablage.block"), int(modell.zahl(c, "ablage.code", pflicht=True)))
+                      for beginn, c in (rest[0] if rest else ())),  # type: ignore[arg-type]
     )
 
 

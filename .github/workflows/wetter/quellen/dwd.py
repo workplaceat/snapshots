@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import io
 import zipfile
+import zlib
 from datetime import datetime, timedelta
 from typing import Optional
 from xml.etree import ElementTree
@@ -66,7 +67,7 @@ def entpacken(kmz: bytes) -> bytes:
             if len(dateien) != 1 or dateien[0].file_size > MAX_BYTES:
                 raise ValueError("unerwarteter Inhalt")
             return archiv.read(dateien[0])
-    except (zipfile.BadZipFile, NotImplementedError, RuntimeError, EOFError):
+    except (zipfile.BadZipFile, zlib.error, NotImplementedError, RuntimeError, EOFError, OSError):  # auch beschädigt
         raise ValueError("kein lesbares Archiv") from None
 
 
