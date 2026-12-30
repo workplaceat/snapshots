@@ -40,7 +40,7 @@ def hole(name: str, url: str, params: dict[str, str], auswerten: Callable[[reque
     raise AbrufFehler(f"{name} konnte nicht geladen werden.")
 
 
-def _json_objekt(antwort: requests.Response) -> dict:
+def json_objekt(antwort: requests.Response) -> dict:
     daten = antwort.json()
     if not isinstance(daten, dict):
         raise ValueError("kein JSON-Objekt")
@@ -48,7 +48,7 @@ def _json_objekt(antwort: requests.Response) -> dict:
 
 
 def hole_json(name: str, url: str, params: dict[str, str], versuche: int = 3, pause: float = 5.0) -> dict:
-    return hole(name, url, params, _json_objekt, versuche, pause)
+    return hole(name, url, params, json_objekt, versuche, pause)
 
 
 def hole_veroeffentlicht(name: str, basis: str, datei: str, versuche: int = 3, pause: float = 2.0) -> dict:
@@ -58,4 +58,4 @@ def hole_veroeffentlicht(name: str, basis: str, datei: str, versuche: int = 3, p
     """
     if not basis:
         raise AbrufFehler("Adresse der veröffentlichten Seiten fehlt.")
-    return hole(name, f"{basis}/wetter/{datei}", {}, _json_objekt, versuche, pause, nochmal_bei_404=False)
+    return hole(name, f"{basis}/wetter/{datei}", {}, json_objekt, versuche, pause, nochmal_bei_404=False)

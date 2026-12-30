@@ -5,8 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import timedelta
 
-# Erst nach mehreren Läufen in Folge: Nachts und am Wochenende liegen Stunden zwischen zwei Läufen, da wäre sonst schon
-# der zweite gescheiterte Abruf ein „Ausfall seit Stunden“.
+# Erst nach mehreren Läufen in Folge: Fällt der externe Auslöser aus, liegen Stunden zwischen zwei Läufen, da wäre sonst
+# schon der zweite gescheiterte Abruf ein „Ausfall seit Stunden“.
 MIN_LAEUFE = 3
 
 EINIGE_STUNDEN = timedelta(hours=3)

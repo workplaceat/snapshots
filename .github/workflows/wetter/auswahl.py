@@ -47,7 +47,7 @@ def _quelle(ablage: Ablage, ausfaelle: Mapping[str, Exception], jetzt: datetime)
 def _spaetere_tage(ablage: Ablage, ausfaelle: Mapping[str, Exception], jetzt: datetime, quelle: str) -> tuple[Tag, ...]:
     stand = ablage.staende.get(modell.METNO)
     tage = tuple(t for t in stand.tage if t.datum >= jetzt.date()) if stand else ()
-    if stand is None or stand.abgerufen < jetzt:
+    if stand is None or not stand.aktuell(jetzt):
         _warnen(f"MET Norway nicht verfügbar ({type(ausfaelle[modell.METNO]).__name__}) – "
                 + ("spätere Tage vom letzten Abruf." if tage else f"Vorschau nur so weit wie {quelle}."))
     return tage

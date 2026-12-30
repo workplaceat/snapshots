@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 
 WIEN = ZoneInfo("Europe/Vienna")
 
-# Der erste Lauf ab diesen Zeiten (Wien) ruft ab: morgens, bevor die TVs gebraucht werden, und zu Mittag. An Werktagen ist
+# Der erste Lauf ab diesen Zeiten (Wien) ruft ab: morgens, bevor die TVs gebraucht werden, und zu Mittag. Meist ist
 # das 7:15 und 13:15 Uhr (siehe CLAUDE.md, „Bekanntes Problem“).
 ABRUF_AB = (time(7), time(13))
 
