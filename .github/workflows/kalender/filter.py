@@ -2,8 +2,8 @@
 """
 Filter: Welche Termine der ICS-Datei werden veröffentlicht (Entscheidung des Nutzers, siehe CLAUDE.md)?
 
-Nur Küchendienste, also Termine, deren Titel mit einem der Begriffe aus ANZUZEIGENDE_BEGRIFFE beginnt; als privat
-oder vertraulich markierte Termine nie, auch nicht deren geänderte Einzeltermine (sie erben die Klasse über die UID).
+Nur Küchendienste, also Termine, deren Titel mit einem der Begriffe aus ANZUZEIGENDE_BEGRIFFE beginnt; als privat,
+persönlich oder vertraulich markierte Termine nie, auch nicht deren geänderte Einzeltermine (sie erben die Klasse über die UID).
 """
 
 from __future__ import annotations
@@ -16,8 +16,9 @@ import unicodedata
 # nur ein Leerzeichen folgen, davor höchstens ein Satzzeichen („Küchendienst: …“, „Küchendienst- …“), oder nichts mehr.
 ANZUZEIGENDE_BEGRIFFE = ("Küchendienst",)
 
-# Termine mit dieser Klassifizierung werden nie angezeigt.
-AUSGEBLENDETE_KLASSEN = {"PRIVATE", "CONFIDENTIAL"}
+# Angezeigt wird nur, was keine Klassifizierung (CLASS) trägt oder diese. Eine unbekannte zählt laut RFC 5545 wie PRIVATE;
+# Outlook schreibt für „Persönlich“ zum Beispiel X-PERSONAL.
+OEFFENTLICHE_KLASSE = "PUBLIC"
 
 
 def _normalisieren(text: str) -> str:
@@ -28,15 +29,17 @@ _TITELANFANG_RE = re.compile("|".join(rf"{re.escape(_normalisieren(b))}(?=[:;,�
 
 
 def ist_ausgeblendete_klasse(component) -> bool:
-    klasse = str(component.get("class") or "").strip().upper()
-    return klasse in AUSGEBLENDETE_KLASSEN
+    """Trägt der Termin eine andere Klasse als PUBLIC? Bei mehreren Angaben genügt eine."""
+    angaben = component.get("class")
+    klassen = {str(k).strip().upper() for k in (angaben if isinstance(angaben, list) else [angaben or ""])}
+    return not klassen <= {"", OEFFENTLICHE_KLASSE}
 
 
 def soll_angezeigt_werden(component, ausgeblendete_uids: set[str] | frozenset[str] = frozenset()) -> bool:
     """
     Filter: nur gewünschte Titel, nie private/vertrauliche Termine.
 
-    ausgeblendete_uids: UIDs von Serien mit CLASS:PRIVATE/CONFIDENTIAL. Geänderte
+    ausgeblendete_uids: UIDs von Serien mit einer nicht öffentlichen Klasse. Geänderte
     Einzeltermine (RECURRENCE-ID) tragen oft kein eigenes CLASS und erben die Klasse
     der Serie über die UID.
     """

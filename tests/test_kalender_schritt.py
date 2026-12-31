@@ -7,7 +7,8 @@ Das Skript läuft so, wie der Workflow es aufruft, in einem eigenen Arbeitsverze
 HTTP-Server spielt die veröffentlichte Seite (BASE_URL) und die ICS-Quelle. Geprüft wird zweierlei:
 
 - das Fehlerverhalten, wenn sich die Seite nicht neu erstellen lässt (ohne ICS_URL): aus dem veröffentlichten Plan
-  der nächsten Wochen (kuechendienst/plan.json), sonst veröffentlichten Stand übernehmen (nur mit class="kuechendienst"), beim echten Erstlauf (404) ein Platzhalter, sonst Abbruch des Laufs;
+  der nächsten Wochen (kuechendienst/plan.json), sonst veröffentlichten Stand übernehmen (nur mit class="kuechendienst"),
+  beim echten Erstlauf (404) ein Platzhalter, sonst Abbruch des Laufs; ebenso Abbruch, wenn der Plan verloren ginge;
 - was nach außen gelangt: Die ICS-Adresse und fremde Termine stehen weder im Log noch in den veröffentlichten
   Dateien, auch wenn das Kalender-Skript sie einmal ausgäbe.
 
@@ -16,16 +17,19 @@ Benötigt bash und curl.
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import http.server
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import textwrap
 import threading
+import time
 import unittest
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -35,6 +39,11 @@ WORKFLOW = REPO / ".github" / "workflows" / "snapshots.yml"
 SCHRITT = WORKFLOW.parent / "kalender_schritt.sh"
 # Das Merkmal steht wie in der echten Seite vorn: Auch eine abgeschnittene Seite enthält es.
 GUELTIG = '<!DOCTYPE html><html><body class="kuechendienst">alter Stand' + "x" * 4000 + "</body></html>"
+# Eine ICS-Datei mit einem Küchendienst jede Woche, seit jeher
+KALENDER = "\r\n".join((
+    "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//snapshots//test//DE", "BEGIN:VEVENT", "UID:quelle@test",
+    "DTSTART;VALUE=DATE:20260105", "DTEND;VALUE=DATE:20260110", "RRULE:FREQ=WEEKLY",
+    "SUMMARY:Küchendienst Nord- Team aus der Quelle", "END:VEVENT", "END:VCALENDAR", ""))
 
 
 def schritt_aus_workflow() -> tuple[list[str], dict[str, str]]:
@@ -49,28 +58,34 @@ def schritt_aus_workflow() -> tuple[list[str], dict[str, str]]:
 
 
 class _Handler(http.server.SimpleHTTPRequestHandler):
-    fehler = False
-    halb = 0      # so oft bricht die Übertragung der Seite noch mittendrin ab
-    plan_halb = False   # die des Plans immer
+    # Was beim Abruf einer Datei noch der Reihe nach schiefgeht (Dateiname → Störungen), danach kommt sie richtig an:
+    # „500“ (Serverfehler), „halb“ (die Übertragung bricht mittendrin ab) oder „tröpfelt“ (sie dauert 20 Sekunden)
+    stoerungen: dict[str, list[str]] = {}
     abrufe: list[str] = []
 
     def do_GET(self):  # noqa: N802
         _Handler.abrufe.append(self.path)
-        if self.fehler:
+        offen = _Handler.stoerungen.get(self.path.rsplit("/", 1)[-1])
+        stoerung = offen.pop(0) if offen else ""
+        if not stoerung:
+            super().do_GET()
+        elif stoerung == "500":
             self.send_error(500)
-            return
-        plan = self.path.endswith("plan.json")
-        if _Handler.plan_halb if plan else _Handler.halb > 0:
-            # Status 200 und die volle Länge im Kopf, dann nur die halbe Datei
-            _Handler.halb -= not plan
+        else:
+            # Status 200 und die volle Länge im Kopf, dann nur die halbe Datei oder alles in kleinen Stücken
             inhalt = Path(self.translate_path(self.path)).read_bytes()
             self.send_response(200)
             self.send_header("Content-Type", "text/html")
             self.send_header("Content-Length", str(len(inhalt)))
             self.end_headers()
-            self.wfile.write(inhalt[:len(inhalt) // 2])
-            return
-        super().do_GET()
+            if stoerung == "halb":
+                self.wfile.write(inhalt[:len(inhalt) // 2])
+                return
+            stueck = len(inhalt) // 100 + 1
+            with contextlib.suppress(OSError):   # die Gegenseite hat aufgelegt
+                for i in range(0, len(inhalt), stueck):
+                    self.wfile.write(inhalt[i:i + stueck])
+                    time.sleep(0.2)
 
     def log_message(self, *args):
         pass
@@ -87,7 +102,7 @@ class KalenderSchrittTest(unittest.TestCase):
         shutil.copytree(REPO / "assets", self.arbeit / "assets")
         self.web = tmp / "web"
         (self.web / "base").mkdir(parents=True)
-        _Handler.fehler, _Handler.halb, _Handler.plan_halb, _Handler.abrufe = False, 0, False, []
+        _Handler.stoerungen, _Handler.abrufe = {}, []
         handler = functools.partial(_Handler, directory=str(self.web))
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -108,17 +123,19 @@ class KalenderSchrittTest(unittest.TestCase):
         pfad.parent.mkdir(parents=True, exist_ok=True)
         pfad.write_text(inhalt, encoding="utf-8")
 
-    def ausfuehren(self, ics_url: str | None = None, zurueckgehalten: int = 0, neu: str = "") -> subprocess.CompletedProcess:
+    def ausfuehren(self, ics_url: str | None = None, zurueckgehalten: int = 0, neu: str = "",
+                   **umgebung: str) -> subprocess.CompletedProcess:
         """
         Führt den Schritt aus. Ohne ics_url kann das Skript den Kalender nicht abrufen. neu: Schalter „kalender_neu“ (leer,
         wenn GitHub den Lauf nach Zeitplan startet).
         zurueckgehalten: so viele Zeilen darf die Sperre vor dem Log zurückhalten (0: Jede ist eine feste Meldung).
         """
         befehl, _ = schritt_aus_workflow()
-        env = {k: v for k, v in os.environ.items() if k != "ICS_URL"}
+        env = {k: v for k, v in os.environ.items() if k not in ("ICS_URL", "KALENDER_ZEITLIMIT")}
         # no_proxy: Der lokale Server ist auch hinter einem Proxy direkt zu erreichen
         env.update(BASE_URL=self.base, KALENDER_NEU=neu, PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}",
                    no_proxy="127.0.0.1", NO_PROXY="127.0.0.1")
+        env.update(umgebung)
         if ics_url is not None:
             env["ICS_URL"] = ics_url
         r = subprocess.run(befehl, cwd=self.arbeit, env=env, capture_output=True, text=True, timeout=120)
@@ -168,7 +185,7 @@ class KalenderSchrittTest(unittest.TestCase):
     def test_abgebrochene_uebertragung_wird_wiederholt(self):
         # Früher kein zweiter Versuch: Der Lauf brach ab, obwohl die Seite beim nächsten Abruf ganz kam
         self.veroeffentlichen(GUELTIG)
-        _Handler.halb = 1
+        _Handler.stoerungen = {"index.html": ["halb"]}
         r = self.ausfuehren()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.seite().read_text(encoding="utf-8"), GUELTIG)
@@ -176,7 +193,7 @@ class KalenderSchrittTest(unittest.TestCase):
 
     def test_dauerhaft_abgebrochene_uebertragung_bricht_ab(self):
         self.veroeffentlichen(GUELTIG)
-        _Handler.halb = 99
+        _Handler.stoerungen = {"index.html": ["halb"] * 9}
         r = self.ausfuehren()
         self.assertEqual(r.returncode, 1)
         self.assertIn("::error::Küchendienst-Seite weder neu erstellt", r.stdout)
@@ -197,7 +214,7 @@ class KalenderSchrittTest(unittest.TestCase):
         # Platzhalter wäre schlechter als die veröffentlichte Seite
         for fall in ("serverfehler", "fremd"):
             with self.subTest(fall=fall):
-                _Handler.fehler = fall == "serverfehler"
+                _Handler.stoerungen = {"index.html": ["500"] * 9 if fall == "serverfehler" else []}
                 self.veroeffentlichen("<html><body>Irgendetwas</body></html>")
                 r = self.ausfuehren()
                 self.assertEqual(r.returncode, 1)
@@ -211,7 +228,7 @@ class KalenderSchrittTest(unittest.TestCase):
             os.makedirs('public/kuechendienst', exist_ok=True)
             open('public/kuechendienst/index.html', 'w').write('neu')
         """)
-        _Handler.fehler = True
+        _Handler.stoerungen = {"plan.json": ["500"] * 9}   # auch der alte Plan ist dann nicht nötig
         r = self.ausfuehren()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.seite().read_text(encoding="utf-8"), "neu")
@@ -255,7 +272,7 @@ class KalenderSchrittTest(unittest.TestCase):
         # Zweimal täglich reicht (Nutzer, 29.12.2026). Eine Stunde voraus, damit der Test zu jeder Uhrzeit stimmt
         gerade = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat(timespec="seconds")
         inhalt = self.plan_veroeffentlichen(wochen_alt=0, abgerufen=gerade)
-        adresse = self.ics_quelle("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//snapshots//test//DE\r\nEND:VCALENDAR\r\n")
+        adresse = self.ics_quelle(KALENDER)
         r = self.ausfuehren(ics_url=adresse, neu="false")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.kalender_abrufe(), 0)
@@ -266,13 +283,12 @@ class KalenderSchrittTest(unittest.TestCase):
         r = self.ausfuehren(ics_url=adresse, neu="true")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.kalender_abrufe(), 1)
-        self.assertIn("kein Küchendienst eingetragen", self.seite().read_text(encoding="utf-8"))
+        self.assertIn("Team aus der Quelle<", self.seite().read_text(encoding="utf-8"))
         self.assertNotEqual(self.plan().read_text(encoding="utf-8"), inhalt)
 
     def test_alter_plan_wird_erneuert(self):
         inhalt = self.plan_veroeffentlichen(wochen_alt=1)
-        r = self.ausfuehren(ics_url=self.ics_quelle(
-            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//snapshots//test//DE\r\nEND:VCALENDAR\r\n"))
+        r = self.ausfuehren(ics_url=self.ics_quelle(KALENDER))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.kalender_abrufe(), 1)
         self.assertNotEqual(self.plan().read_text(encoding="utf-8"), inhalt)
@@ -287,14 +303,67 @@ class KalenderSchrittTest(unittest.TestCase):
         self.assertEqual(self.seite().read_text(encoding="utf-8"), GUELTIG)
         self.assertEqual(self.plan().read_text(encoding="utf-8"), inhalt)
 
-    def test_halber_plan_zaehlt_nicht(self):
+    def test_kalender_ohne_kuechendienst_laesst_den_plan_stehen(self):
+        # Eine leere oder falsch kodierte Quelle ist ein Ausfall, kein Jahr ohne Dienst: Der Abruf bleibt fällig
+        inhalt = self.plan_veroeffentlichen(wochen_alt=1)
+        r = self.ausfuehren(ics_url=self.ics_quelle(KALENDER.replace("Küchendienst", "Gebucht")))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("kein einziger Küchendienst im Kalender", r.stdout)
+        self.assertIn("::warning::Küchendienst-Seite: Quelle nicht verfügbar", r.stdout)
+        self.assertRegex(self.seite().read_text(encoding="utf-8"), "Team [12]<")
+        self.assertEqual(self.plan().read_text(encoding="utf-8"), inhalt)
+
+    def test_unklarer_plan_bricht_ab_wenn_auch_die_quelle_fehlt(self):
+        # Ein Deploy ohne plan.json löschte den Plan für das ganze Jahr. Die Seite allein ersetzt ihn nicht.
         self.veroeffentlichen(GUELTIG)
         self.plan_veroeffentlichen(wochen_alt=0)
-        _Handler.plan_halb = True
+        for stoerung in ("500", "halb"):
+            with self.subTest(stoerung=stoerung):
+                _Handler.stoerungen, _Handler.abrufe = {"plan.json": [stoerung] * 9}, []
+                r = self.ausfuehren()
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertEqual([z for z in r.stdout.splitlines() if z.startswith("::")],
+                                 ["::error::Küchendienst-Seite: Quelle nicht verfügbar und veröffentlichter Plan nicht abrufbar – "
+                                  "Lauf abgebrochen, veröffentlichte Seite und Plan bleiben unverändert."])
+                self.assertEqual(self.dateien(), [])
+                self.assertEqual(_Handler.abrufe, ["/base/kuechendienst/plan.json"] * 4)   # zweimal geholt, je zwei Versuche
+
+    def test_plan_kommt_erst_beim_zweiten_holen(self):
+        self.veroeffentlichen(GUELTIG)
+        inhalt = self.plan_veroeffentlichen(wochen_alt=0)
+        _Handler.stoerungen = {"plan.json": ["500", "halb"]}
         r = self.ausfuehren()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual(self.seite().read_text(encoding="utf-8"), GUELTIG)
-        self.assertEqual(self.dateien(), ["kuechendienst/index.html"])
+        self.assertRegex(self.seite().read_text(encoding="utf-8"), "Team [01]<")
+        self.assertEqual(self.plan().read_text(encoding="utf-8"), inhalt)
+
+    def test_unklarer_plan_stoert_nicht_wenn_die_quelle_da_ist(self):
+        self.plan_veroeffentlichen(wochen_alt=0)
+        _Handler.stoerungen = {"plan.json": ["500"] * 9}
+        r = self.ausfuehren(ics_url=self.ics_quelle(KALENDER))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("::", r.stdout)
+        self.assertIn("Team aus der Quelle<", self.seite().read_text(encoding="utf-8"))
+        self.assertIn("Team aus der Quelle", self.plan().read_text(encoding="utf-8"))
+
+    def test_troepfelnde_quelle_haelt_den_lauf_nicht_auf(self):
+        # Die Zeitlimits von requests gelten je Lesevorgang: Kommt immer wieder ein bisschen, greift keines davon
+        inhalt = self.plan_veroeffentlichen(wochen_alt=1)
+        _Handler.stoerungen = {"kalender.ics": ["tröpfelt"]}
+        r = self.ausfuehren(ics_url=self.ics_quelle(KALENDER), KALENDER_ZEITLIMIT="6")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("::warning::Kalender: Skript nach 6 Sekunden beendet (Zeitlimit).", r.stdout)
+        self.assertIn("::warning::Küchendienst-Seite: Quelle nicht verfügbar", r.stdout)
+        self.assertRegex(self.seite().read_text(encoding="utf-8"), "Team [12]<")
+        self.assertEqual(self.plan().read_text(encoding="utf-8"), inhalt)
+        self.assertEqual(self.kalender_abrufe(), 1)
+
+    def test_zeitlimit_laesst_drei_versuche_zu(self):
+        # Vorgabe ohne die Variable der Tests: mehr als drei Versuche ohne Antwort brauchen (je 10 + 30 s, Pausen 5 + 10 s)
+        (sekunden,) = re.findall(r'^ZEITLIMIT="\$\{KALENDER_ZEITLIMIT:-(\d+)\}"', SCHRITT.read_text(encoding="utf-8"), re.M)
+        self.assertGreater(int(sekunden), 3 * (10 + 30) + 5 + 10)
+        self.assertLessEqual(int(sekunden), 300)
+        self.assertNotIn("KALENDER_ZEITLIMIT", WORKFLOW.read_text(encoding="utf-8"))
 
     # ---- Was nach außen gelangt ----
 
@@ -367,7 +436,7 @@ class KalenderSchrittTest(unittest.TestCase):
         # Auch der Aufruf für den Platzhalter läuft durch skript(): Nur dort startet Python
         aufrufe = [z.strip() for z in SCHRITT.read_text(encoding="utf-8").splitlines()
                    if "python" in z and not z.startswith("#")]
-        self.assertEqual(aufrufe, ['ausgabe="$(python "${SKRIPT}" "$@" 2>&1)" || code=$?'])
+        self.assertEqual(aufrufe, ['ausgabe="$(timeout "${ZEITLIMIT}" python "${SKRIPT}" "$@" 2>&1)" || code=$?'])
 
 
 if __name__ == "__main__":

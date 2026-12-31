@@ -6,7 +6,8 @@ Quelle → Ablage → Anzeige: lade_ics() → parse_ics() → WochenSammler(...)
 auspacken() → render_dienstseite(). Die Ablage ist der Plan dieser und der nächsten Wochen (plan.py). Die Seite entsteht immer
 aus ihm, auch wenn die ICS-Quelle da ist: So prüft jeder Lauf den Weg mit, auf den es bei einem Ausfall ankommt (Wunsch
 des Nutzers, 29.12.2026). Abgerufen wird nur zweimal täglich (takt.py), dazwischen gilt der zuletzt veröffentlichte Plan;
-kalender_schritt.sh legt ihn vorher an seinen Platz (PLAN_DATEI). Scheitert mehr als die Hälfte der Termine, endet das Skript mit Code 3.
+kalender_schritt.sh legt ihn vorher an seinen Platz (PLAN_DATEI). Scheitert mehr als die Hälfte der Termine (oder der
+Küchendienste), oder steht im ganzen Plan kein einziger Dienst, endet das Skript mit Code 3: Dann gilt der bisherige Plan.
 
 Weitere Aufrufe für den Fehlerfall (siehe kalender_schritt.sh):
   --aus-plan      die Seite aus dem zuletzt veröffentlichten Plan erstellen, auch wenn ein Abruf fällig wäre
@@ -20,8 +21,9 @@ import sys
 import warnings
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from typing import NoReturn
 
-from .dienste import kuechendienste
+from .dienste import kuechendienste, titel_zerlegen
 from .dienstseite import platzhalter, render_dienstseite
 from .plan import WOCHEN, PlanFehler, auspacken, packen
 from .quelle import lade_ics, parse_ics
@@ -31,25 +33,32 @@ from .takt import WIEN, abruf_faellig
 OUTPUT_HTML_FILE = "public/kuechendienst/index.html"
 PLAN_DATEI = "public/kuechendienst/plan.json"
 
-# Können mehr als dieser Anteil der Termine nicht verarbeitet werden, bricht das Skript ab.
-# Der Workflow behält dann die zuletzt veröffentlichte Seite, statt eine leere oder
-# lückenhafte zu veröffentlichen (z. B. nach einer Formatänderung beim Kalenderanbieter).
+# Können mehr als dieser Anteil der Termine oder der Küchendienste nicht verarbeitet werden, bricht das Skript ab.
+# Der Workflow nimmt dann den bisherigen Plan, statt eine leere oder lückenhafte Seite zu
+# veröffentlichen (z. B. nach einer Formatänderung beim Kalenderanbieter).
 MAX_FEHLERANTEIL = 0.5
 
 
-def pruefe_fehler(fehlerhafte: int, gesamt: int) -> None:
-    """Meldet fehlerhafte Termine als Warnung im Workflow; bricht bei zu vielen ab."""
+def _keine_seite(grund: str) -> NoReturn:
+    print(f"Fehler: {grund} – Küchendienst-Seite wird nicht erstellt.", file=sys.stderr)
+    sys.exit(3)
+
+
+def pruefe_fehler(vevents: list, fehlerhafte: set[int]) -> None:
+    """
+    Meldet fehlerhafte Termine (laufende Nummern ab 1) als Warnung im Workflow; bricht bei zu vielen ab. Die
+    Küchendienste zählen noch einmal für sich: Unter vielen fremden Terminen fiele nicht auf, dass sie fehlen.
+    """
     if not fehlerhafte:
         return
     # Workflow-Befehl auf stdout: erscheint als Warnung in der Lauf-Übersicht
-    print(f"::warning::Kalender: {fehlerhafte} von {gesamt} Terminen konnten nicht verarbeitet werden.")
-    if fehlerhafte > gesamt * MAX_FEHLERANTEIL:
-        print(
-            f"Fehler: Zu viele Termine nicht verarbeitbar ({fehlerhafte} von {gesamt}) – "
-            "Küchendienst-Seite wird nicht erstellt.",
-            file=sys.stderr,
-        )
-        sys.exit(3)
+    print(f"::warning::Kalender: {len(fehlerhafte)} von {len(vevents)} Terminen konnten nicht verarbeitet werden.")
+    alle = set(range(1, len(vevents) + 1))
+    dienste = {nr for nr in alle if titel_zerlegen(str(vevents[nr - 1].get("summary") or "")) is not None}
+    for name, nummern in (("Termine", alle), ("Küchendienste", dienste)):
+        gescheitert = len(fehlerhafte & nummern)
+        if gescheitert > len(nummern) * MAX_FEHLERANTEIL:
+            _keine_seite(f"Zu viele {name} nicht verarbeitbar ({gescheitert} von {len(nummern)})")
 
 
 def _woche(jetzt: datetime | None) -> tuple[datetime, datetime]:
@@ -89,11 +98,14 @@ def _plan_aus_quelle(now_local: datetime, woche_start: datetime) -> str:
     vevents = list(cal.walk("VEVENT"))
     sammler = WochenSammler(vevents, woche_start, WIEN, wochen=WOCHEN)
     termine = sammler.sammeln()
-    pruefe_fehler(len(sammler.fehlerhafte), len(vevents))
+    pruefe_fehler(vevents, sammler.fehlerhafte)
 
     diese_woche = woche_start.date()
     plan = {montag: kuechendienste({tag: termine[tag] for tag in _werktage(montag)})
             for montag in (diese_woche + timedelta(weeks=i) for i in range(WOCHEN))}
+    if not any(plan.values()):
+        # Eine Woche ohne Dienst kommt vor, ein ganzes Jahr nicht: Die Quelle ist leer oder unlesbar (z. B. falsch kodiert)
+        _keine_seite(f"In den nächsten {WOCHEN} Wochen steht kein einziger Küchendienst im Kalender")
     return packen(plan, now_local)
 
 

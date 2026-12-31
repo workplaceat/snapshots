@@ -11,5 +11,6 @@ Fehler: ICS-Datei konnte nicht geladen werden\.
 Fehler beim Parsen der ICS-Datei \([A-Za-z0-9_]{1,60}\)
 Fehler beim Verarbeiten von Termin Nr\. ([0-9]+|\?) \((geänderter Einzeltermin, )?[A-Za-z0-9_]{1,60}\)
 ::warning::Kalender: [0-9]+ von [0-9]+ Terminen konnten nicht verarbeitet werden\.
-Fehler: Zu viele Termine nicht verarbeitbar \([0-9]+ von [0-9]+\) – Küchendienst-Seite wird nicht erstellt\.
+Fehler: Zu viele (Termine|Küchendienste) nicht verarbeitbar \([0-9]+ von [0-9]+\) – Küchendienst-Seite wird nicht erstellt\.
+Fehler: In den nächsten [0-9]+ Wochen steht kein einziger Küchendienst im Kalender – Küchendienst-Seite wird nicht erstellt\.
 Fehler: Küchendienst-Seite konnte nicht erstellt werden \([A-Za-z0-9_]{1,60}\)
