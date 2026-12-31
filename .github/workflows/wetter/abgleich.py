@@ -21,7 +21,7 @@ samt Menge stehen: Neue sieht er nicht kommen.
 
 Wie aus der beobachteten Bewölkung die der nächsten Stunden wird, steht in himmel.py.
 
-Woher die Zahlen kommen, steht in CLAUDE.md, Abschnitt „Wetterseiten“.
+Woher die Zahlen kommen, steht in docs/wetter-auswertungen.md.
 """
 
 from __future__ import annotations

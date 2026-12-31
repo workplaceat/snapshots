@@ -8,15 +8,15 @@ geantwortet hat:
 4. hat keine geantwortet: von der zuletzt abgerufenen, solange sie weit genug reicht
 
 Die Temperatur kommt immer vom Deutschen Wetterdienst (modell.TEMPERATUR), notfalls vom letzten Abruf: Er sagt für die
-Station vorher, an der auch gemessen wird, und lag dort viel näher als die GeoSphere (CLAUDE.md, „Wetterseiten“).
+Station vorher, an der auch gemessen wird, und lag dort viel näher als die GeoSphere (docs/wetter-auswertungen.md).
 
 Symbol und Niederschlag gehören zusammen, sonst stünde eine Sonne neben 2 mm Regen. Über beides stimmen alle drei
 Wetterdienste ab, notfalls mit ihrem letzten Abruf. Das gilt auch, wenn die GeoSphere ausfällt: Selbst einen Tag alt
 hilft ihre Vorhersage den anderen beiden noch.
 
-Die späteren Tage kommen von MET Norway, die aktuellen Werte von der Messstation; beide notfalls vom letzten Abruf. Das
-Symbol für „Jetzt“ und die Bewölkung der nächsten Stunden richten sich nach dem, was gerade zu sehen ist (himmel.py).
-Weicht etwas vom Normalfall ab, gibt es eine Warnung am Lauf.
+Die Tage nach übermorgen kommen von MET Norway, gleich welche Quelle führt (modell.TAGE_AUS_STUNDEN), die aktuellen Werte
+von der Messstation; beide notfalls vom letzten Abruf. Das Symbol für „Jetzt“ und die Bewölkung der nächsten Stunden
+richten sich nach dem, was gerade zu sehen ist (himmel.py). Weicht etwas vom Normalfall ab, gibt es eine Warnung am Lauf.
 
 Wie Messwert, Nowcast und Vorhersage ineinander übergehen, steht in abgleich.py. Welche Quelle in Wien je Größe am besten
 trifft, zeigt vergleiche_wetter.py.
@@ -92,13 +92,15 @@ def zeigen(ablage: Ablage, ausfaelle: Mapping[str, Exception], jetzt: datetime) 
     stand = ablage.staende[quelle]
     messung = _messung(ablage, ausfaelle, jetzt)
     stunden, tage = stand.stunden, _spaetere_tage(ablage, ausfaelle, jetzt, quelle)
+    # Führt der Deutsche Wetterdienst selbst, geht es nur noch um die Tage von MET Norway
+    temperaturen = stunden if quelle == modell.TEMPERATUR else _ergaenzung(ablage, modell.TEMPERATUR, jetzt)
     temperatur_von = None
-    if quelle != modell.TEMPERATUR:
-        if ersetzt := abgleich.mit_temperatur(stunden, tage, _ergaenzung(ablage, modell.TEMPERATUR, jetzt), jetzt):
-            (stunden, tage), temperatur_von = ersetzt, modell.TEMPERATUR
-        else:
-            grund = type(ausfaelle[modell.TEMPERATUR]).__name__ if modell.TEMPERATUR in ausfaelle else "Lücken"
-            _warnen(f"{modell.TEMPERATUR} nicht verfügbar ({grund}) – Temperatur von {quelle}.")
+    if ersetzt := abgleich.mit_temperatur(stunden, tage, temperaturen, jetzt):
+        stunden, tage = ersetzt
+        temperatur_von = modell.TEMPERATUR
+    else:
+        grund = type(ausfaelle[modell.TEMPERATUR]).__name__ if modell.TEMPERATUR in ausfaelle else "Lücken"
+        _warnen(f"{modell.TEMPERATUR} nicht verfügbar ({grund}) – Temperatur von {quelle}.")
     stimmen = {name: _ergaenzung(ablage, name, jetzt) for name in modell.QUELLEN if name != quelle}
     for name, andere in stimmen.items():
         # Auch, wenn nur die stündlichen Werte fehlen. Den Ausfall der GeoSphere meldet schon _quelle()
