@@ -70,20 +70,24 @@ class GitHub:
         commit = self._anfrage("GET", f"/commits?path={ordner}&per_page=1")[0]
         return datetime.fromisoformat(commit["commit"]["committer"]["date"].replace("Z", "+00:00"))
 
-    def gescheiterte_laeufe(self) -> list[datetime]:
+    def gescheiterte_laeufe(self) -> tuple[list[datetime], bool]:
         """
         Beginn der letzten Läufe in Folge, die nichts veröffentlicht haben, der neueste zuerst (ohne den laufenden). Es zählt
         der Build-Job: Ein Lauf gilt auch dann als gescheitert, wenn nur das Rendern scheiterte und alles online ging.
+        Dazu, ob davor einer gelang. Wenn nicht, begann der Ausfall vor den 100 Läufen (etwa zwei Tage), die GitHub auf einmal
+        nennt.
         """
-        zeiten = []
-        laeufe = self._anfrage("GET", f"/actions/workflows/{WORKFLOW}/runs?branch=main&status=completed&per_page=50")
+        zeiten: list[datetime] = []
+        laeufe = self._anfrage("GET", f"/actions/workflows/{WORKFLOW}/runs?branch=main&status=completed&per_page=100")
         for lauf in laeufe["workflow_runs"]:
             if lauf["conclusion"] in ("cancelled", "skipped"):
-                continue  # sagt nichts aus: etwa ein wartender Lauf, den ein neuerer verdrängt hat
+                # Sagt nichts aus: etwa ein wartender Lauf, den ein neuerer verdrängt hat. Ein hängender zählt mit: Er scheitert
+                # am Zeitlimit eines Schritts (snapshots.yml).
+                continue
             if lauf["conclusion"] == "success":
-                break
+                return zeiten, True
             jobs = self._anfrage("GET", f"/actions/runs/{lauf['id']}/jobs")["jobs"]
             if any(j["name"] == BUILD_JOB and j["conclusion"] == "success" for j in jobs):
-                break
+                return zeiten, True
             zeiten.append(datetime.fromisoformat(lauf["created_at"].replace("Z", "+00:00")))
-        return zeiten
+        return zeiten, False

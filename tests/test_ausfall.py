@@ -16,15 +16,18 @@ import sys
 import tempfile
 import threading
 import unittest
+import urllib.error
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
+from urllib.parse import parse_qs
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from hilfen import KENNUNGEN, WORKFLOWS  # noqa: E402
 
 sys.path.insert(0, str(WORKFLOWS))
-from ausfall import bereiche, frische, verlauf  # noqa: E402
+from ausfall import bereiche, frische, github, meldung, verlauf  # noqa: E402
 from ausfall.verlauf import Ausfall  # noqa: E402
 from wetter import modell  # noqa: E402
 
@@ -94,8 +97,10 @@ class Frische(unittest.TestCase):
                 self.assertEqual(self.ohne(), erwartet)
 
     def test_feed_steht_still(self):
-        self.ablegen("stoerungen/geplant.json", {"stand": iso(JETZT - 2 * STUNDE)})
-        self.assertEqual(self.ohne(), {"stoerungen"})
+        for minuten, erwartet in ((90, set()), (91, {"stoerungen"})):
+            with self.subTest(minuten=minuten):
+                self.ablegen("stoerungen/geplant.json", {"stand": iso(JETZT - timedelta(minutes=minuten))})
+                self.assertEqual(self.ohne(), erwartet)
 
     def test_fehlende_oder_unlesbare_ablage_ist_nicht_frisch(self):
         (self.public / "wetter/vorhersage.json").unlink()
@@ -134,7 +139,10 @@ class Verlauf(unittest.TestCase):
 
 
 class Dienst(BaseHTTPRequestHandler):
-    """Spielt GitHub Pages (/seiten/…) und die GitHub-Schnittstelle (/api/…). Der Zustand liegt am Server."""
+    """
+    Spielt GitHub Pages (/seiten/…) und die GitHub-Schnittstelle (/api/…). Der Zustand liegt am Server. Listen kommen wie bei
+    GitHub: das Neueste zuerst, gefiltert nach der Abfrage, ohne Angabe nur offene Issues und 30 Einträge.
+    """
 
     def log_message(self, *a):
         pass
@@ -146,12 +154,23 @@ class Dienst(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(inhalt)
 
+    @staticmethod
+    def _auswahl(eintraege: list[dict], frage: dict[str, str], **felder: str | None) -> list[dict]:
+        """felder: Name in der Abfrage → Wert, der ohne Angabe gilt (None: jeder)"""
+        for name, vorgabe in felder.items():
+            wert = frage.get(name, vorgabe)
+            eintraege = [e for e in eintraege if wert in (None, "all", e["filter"][name])]
+        eintraege = sorted(eintraege, key=lambda e: datetime.fromisoformat(e["created_at"]), reverse=True)
+        return eintraege[:min(int(frage.get("per_page", 30)), 100)]
+
     def _bearbeiten(self) -> None:
         s = self.server
         daten = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"null")
-        pfad, _, frage = self.path.partition("?")
+        pfad, _, abfrage = self.path.partition("?")
+        frage = {name: werte[-1] for name, werte in parse_qs(abfrage).items()}
         if pfad == "/seiten/ausfaelle.json":
             return self._antwort(200, s.verlauf) if s.verlauf is not None else self._antwort(404, {})
+        s.anfragen.append(self.command)
         if self.headers.get("Authorization") != "Bearer token" or s.stoerung:
             return self._antwort(s.stoerung or 401, {})
         if self.command != "GET":
@@ -163,16 +182,18 @@ class Dienst(BaseHTTPRequestHandler):
             s.issues.append(neu)
             return self._antwort(201, neu)
         if rumpf == "/issues":
-            return self._antwort(200, s.issues)
+            issues = [{**i, "filter": {"state": i["state"], "creator": i["user"]["login"]}} for i in s.issues]
+            return self._antwort(200, self._auswahl(issues, frage, state="open", creator=None))
         if m := re.fullmatch(r"/issues/(\d+)", rumpf):
             s.issues[int(m[1]) - 1].update(daten)
             return self._antwort(200, s.issues[int(m[1]) - 1])
-        if rumpf == "/commits" and frage == "path=wetter-archiv&per_page=1":
+        if rumpf == "/commits" and frage == {"path": "wetter-archiv", "per_page": "1"}:
             return self._antwort(200, [{"commit": {"committer": {"date": s.gesichert}}}])
         if rumpf == "/actions/workflows/snapshots.yml/runs":
-            return self._antwort(200, {"workflow_runs": s.laeufe})
+            laeufe = [{**r, "filter": {"branch": r["head_branch"], "status": r["status"]}} for r in s.laeufe]
+            return self._antwort(200, {"workflow_runs": self._auswahl(laeufe, frage, branch=None, status=None)})
         if m := re.fullmatch(r"/actions/runs/(\d+)/jobs", rumpf):
-            return self._antwort(200, {"jobs": [{"name": "build-and-publish", "conclusion": s.jobs[int(m[1])]}]})
+            return self._antwort(200, {"jobs": [{"name": n, "conclusion": e} for n, e in s.jobs[int(m[1])].items()]})
         return self._antwort(404, {})
 
     do_GET = do_POST = do_PATCH = _bearbeiten
@@ -183,7 +204,8 @@ class Aufruf(unittest.TestCase):
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Dienst)
         self.server.verlauf, self.server.stoerung = None, None
         self.server.gesichert = iso(datetime.now(timezone.utc))
-        self.server.issues, self.server.geschrieben, self.server.laeufe, self.server.jobs = [], [], [], {}
+        self.server.issues, self.server.geschrieben, self.server.anfragen = [], [], []
+        self.server.laeufe, self.server.jobs = [], {}
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
@@ -191,6 +213,7 @@ class Aufruf(unittest.TestCase):
         self.ordner = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.ordner, True)
         self.jetzt = datetime.now(timezone.utc).replace(microsecond=0)
+        self.lauf(0, 0, None, build="failure")   # der laufende: Der Build-Job ist fertig, der Job „melden“ fragt gerade
 
     def starte(self, aufruf: str, **env) -> tuple[int, str]:
         p = subprocess.run([sys.executable, str(WORKFLOWS / "melde_ausfaelle.py"), aufruf], cwd=self.ordner, env=env,
@@ -253,6 +276,34 @@ class Aufruf(unittest.TestCase):
         self.melde({"wetter": (4, 7)})
         self.assertEqual(len(self.server.issues), 2)
 
+    def test_von_hand_geschlossen_gilt_nur_fuer_die_seiten_darin(self):
+        a, b = KENNUNGEN[:2]
+        self.melde({a: (4, 7), b: (1, 2)})
+        self.server.issues[0]["state"] = "closed"
+        self.melde({a: (5, 9), b: (2, 4)})
+        self.assertEqual(len(self.server.issues), 1)   # b noch zu kurz
+        # Von b stand in dem geschlossenen Issue nichts, auch wenn der Ausfall damals schon lief
+        self.melde({a: (7, 13), b: (4, 8)})
+        self.assertEqual(len(self.server.issues), 2)
+        self.assertIn(b, self.server.issues[1]["body"])
+        self.server.issues[1]["state"] = "closed"
+        self.melde({a: (8, 15), b: (5, 10)})
+        self.assertEqual(len(self.server.issues), 2)
+
+    def test_notiz_ueber_dem_text(self):
+        a, b = KENNUNGEN[:2]
+        self.melde({a: (4, 7)})
+        self.server.issues[0]["body"] = "Ist gemeldet.\r\n\r\n" + self.server.issues[0]["body"]
+        self.melde({a: (4, 8)})
+        self.assertEqual([m for m, _, _ in self.server.geschrieben], ["POST"])
+        self.melde({a: (4, 9), b: (4, 7)})
+        self.assertEqual([m for m, _, _ in self.server.geschrieben], ["POST", "PATCH"])
+        self.assertTrue(self.server.issues[0]["body"].startswith("Ist gemeldet."))
+        self.assertIn(b, self.server.issues[0]["body"])
+        self.assertEqual(self.server.issues[0]["body"].count(a), 2)   # Text und Adresse des Links: nicht doppelt angehängt
+        self.melde({})
+        self.assertEqual(self.server.issues[0]["state"], "closed")
+
     def test_kuechendienst_eilt_nicht(self):
         self.melde({"kuechendienst": (12, 20)})
         self.assertEqual(self.server.issues, [])
@@ -279,23 +330,57 @@ class Aufruf(unittest.TestCase):
         self.melde({"wetter": (4, 7)})
         self.assertEqual([m for m, _, _ in self.server.geschrieben], ["POST"])
 
-    def lauf(self, nummer: int, vor: float, ergebnis: str, build: str | None = None) -> None:
-        self.server.laeufe.append({"id": nummer, "conclusion": ergebnis, "created_at": iso(self.jetzt - vor * STUNDE)})
-        self.server.jobs[nummer] = build or ergebnis
+    def lauf(self, nummer: int, vor: float, ergebnis: str | None, build: str | None = None, zweig: str = "main") -> None:
+        """Ein Lauf vor so vielen Stunden; ergebnis None: läuft noch. Ging nur das Rendern schief, ist build „success“."""
+        self.server.laeufe.append({"id": nummer, "status": "completed" if ergebnis else "in_progress", "conclusion": ergebnis,
+                                   "head_branch": zweig, "created_at": iso(self.jetzt - vor * STUNDE)})
+        build = build or ergebnis
+        self.server.jobs[nummer] = {"Snapshots rendern": ergebnis if build == "success" else "success",
+                                    "build-and-publish": build, "Ausfälle melden": "success" if ergebnis else None}
 
     def test_lauf_bricht_immer_wieder_ab(self):
-        self.lauf(3, 1, "failure")
-        self.lauf(2, 2, "cancelled")
-        self.lauf(1, 5, "failure", build="success")   # nur das Rendern scheiterte
-        self.melde(ergebnis="failure")
+        self.lauf(6, 0.5, "success", zweig="arbeit")   # sagt nichts über die veröffentlichten Seiten
+        self.lauf(5, 3.2, "failure")
+        self.lauf(4, 3.5, "cancelled")                 # zählt nicht
+        self.lauf(3, 4, "failure", build="success")    # nur das Rendern scheiterte
+        self.lauf(2, 5, "failure")
+        self.lauf(1, 6, "success")
+        self.assertEqual(self.melde(ergebnis="failure"), (0, ""))
         self.assertEqual(self.server.issues, [])
-        self.server.laeufe[2:] = []
-        self.lauf(1, 4, "failure")
+        self.server.jobs[3]["build-and-publish"] = "failure"
         code, log = self.melde(ergebnis="failure")
         self.assertEqual(code, 0, log)
         self.assertIn("alle Seiten", self.server.issues[0]["title"])
+        self.assertIn(f"seit dem Lauf vom {meldung._zeit(self.jetzt - 5 * STUNDE)}\n", self.server.issues[0]["body"])
         self.melde({})
         self.assertEqual(self.server.issues[0]["state"], "closed")
+        # Das Issue eines früheren Ausfalls verhindert die nächste Meldung nicht
+        self.server.issues[0]["created_at"] = iso(self.jetzt - 7 * STUNDE)
+        self.melde(ergebnis="failure")
+        self.assertEqual(len(self.server.issues), 2)
+
+    def test_veroeffentlichung_scheitert_tagelang(self):
+        # Alle halben Stunden ein Lauf; nach dem sechsten kam das Issue. GitHub nennt höchstens 100 Läufe auf einmal: Beim
+        # dritten Fall ist der Beginn des Ausfalls nicht mehr dabei.
+        for laeufe in (6, 90, 120):
+            for zustand in ("open", "closed"):
+                with self.subTest(laeufe=laeufe, zustand=zustand):
+                    self.server.issues, self.server.geschrieben, self.server.laeufe = [], [], []
+                    self.lauf(0, laeufe / 2 + 0.5, "success")
+                    for i in range(laeufe, 0, -1):
+                        self.lauf(i, i / 2, "failure")
+                        if i == laeufe - 5:
+                            self.melde(ergebnis="failure")
+                            self.server.issues[0].update(state=zustand, created_at=iso(self.jetzt - i / 2 * STUNDE))
+                    text = self.server.issues[0]["body"]
+                    self.assertIn(f"seit dem Lauf vom {meldung._zeit(self.jetzt - laeufe / 2 * STUNDE)}\n", text)
+                    self.assertEqual(self.melde(ergebnis="failure"), (0, ""))
+                    self.assertEqual(len(self.server.geschrieben), 1)
+                    self.assertEqual(self.server.issues[0]["body"], text)
+            # Ließ sich das Issue nie anlegen, kommt es auch jetzt noch
+            self.server.issues = []
+            self.melde(ergebnis="failure")
+            self.assertIn(meldung._zeit(self.jetzt - min(laeufe, 100) / 2 * STUNDE), self.server.issues[0]["body"])
 
     def test_abgebrochener_lauf_schliesst_kein_anderes_issue(self):
         self.melde({"wetter": (4, 7)})
@@ -327,6 +412,18 @@ class Aufruf(unittest.TestCase):
     def test_name_des_ordners(self):
         self.assertIn(f"\nORDNER={bereiche.ARCHIV}\n", (WORKFLOWS / "wetterarchiv_schritt.sh").read_text(encoding="utf-8"))
         self.assertTrue((WORKFLOWS.parent.parent / bereiche.ARCHIV).is_dir())
+
+    def test_wiederholt_wird_alles_ausser_dem_anlegen(self):
+        # Ein zweites Anlegen wäre ein zweites Issue samt Mail
+        zugang = github.GitHub(f"{self.adresse}/api", "Konto/snapshots", "token")
+        for stoerung, aufruf, erwartet in (
+                (502, zugang.issues, ["GET"] * 3), (429, zugang.issues, ["GET"] * 3), (403, zugang.issues, ["GET"]),
+                (502, lambda: zugang.aendern(1, "x"), ["PATCH"] * 3), (502, lambda: zugang.anlegen("x", "x", "x"), ["POST"])):
+            with self.subTest(stoerung=stoerung, erwartet=erwartet), mock.patch.object(github.time, "sleep"):
+                self.server.stoerung, self.server.anfragen = stoerung, []
+                with self.assertRaises(urllib.error.HTTPError):
+                    aufruf()
+                self.assertEqual(self.server.anfragen, erwartet)
 
     def test_stoerung_ist_sichtbar_und_verraet_nichts(self):
         self.server.stoerung = 403

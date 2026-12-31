@@ -88,7 +88,7 @@ jobs:
             || CODE=$?
           # Code 1 = einzelne Seiten gescheitert (dort schon als Warnung gemeldet)
           if [ "${CODE}" -gt 1 ]; then
-            echo "::warning::Snapshots: Rendern abgebrochen (Code ${CODE}) – veröffentlichte Bilder bleiben."
+            echo "::warning::Snapshots: Rendern abgebrochen (Code ${CODE}) – für noch nicht gerenderte Seiten bleibt das veröffentlichte Bild."
           fi
           exit 0
 
@@ -108,7 +108,10 @@ jobs:
     needs: rendern
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # Auch hier hat jeder Schritt ein eigenes Zeitlimit, zusammen weniger als das Limit des Jobs. Ein Schritt am Limit
+    # scheitert, und das zählt der Job „melden“. Ein Job am Limit gälte als abgebrochen, und das meldete niemand.
+    # Üblich sind zwei Minuten; so lange wie das Limit dauert es nur, wenn fast jeder Schritt hängt.
+    timeout-minutes: 120
     permissions:
       contents: read
       pages: write
@@ -125,12 +128,14 @@ jobs:
 
     steps:
       - name: 1. Repository auschecken
+        timeout-minutes: 5
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Kein Zugangstoken im Arbeitsverzeichnis hinterlegen: Der Lauf braucht es nicht.
           persist-credentials: false
 
       - name: 2. Python-Umgebung einrichten
+        timeout-minutes: 5
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.11'
@@ -139,6 +144,7 @@ jobs:
         # Feste, im Betrieb erprobte Versionen (requirements.txt), ohne Playwright: Das braucht nur der Job
         # „rendern“. --no-deps: nur, was dort steht, nie ungeprüfte neue Fassungen indirekter Pakete.
         # Scheitert die Installation, bricht der Lauf ab; die veröffentlichte Seite bleibt.
+        timeout-minutes: 5
         shell: bash
         run: |
           set -euo pipefail
@@ -146,6 +152,7 @@ jobs:
           pip install --no-deps -r "${RUNNER_TEMP}/requirements-bauen.txt"
 
       - name: 4. Verzeichnisse vorbereiten und BASE_URL setzen
+        timeout-minutes: 1
         shell: bash
         run: |
           set -euo pipefail
@@ -161,10 +168,13 @@ jobs:
             echo "BASE_URL=https://${OWNER_LOWER}.github.io/${REPO_NAME}" >> "$GITHUB_ENV"
           fi
 
+      # Die Skripte in den Schritten 5 bis 5c hören bei einer hängenden Quelle nach wenigen Minuten auf (ZEITLIMIT). Ihr Limit
+      # liegt so weit darüber, dass danach noch jeder Abruf für den Ersatz Zeit hat (nachgerechnet in tests/test_workflow.py).
       - name: 5. Küchendienst-Seite erstellen
         # Aus dem Kalender (ICS-Quelle), veröffentlicht werden daraus nur die Küchendienste. Abgerufen wird er zweimal
         # täglich, dazwischen und bei einem Ausfall gilt der abgelegte Plan; sonst veröffentlichten Stand übernehmen,
         # sonst Abbruch (siehe kalender_schritt.sh)
+        timeout-minutes: 12
         env:
           ICS_URL: ${{ secrets.ICS_CALENDAR_URL }}
           KALENDER_NEU: ${{ inputs.kalender_neu }}
@@ -173,11 +183,13 @@ jobs:
       - name: 5b. Wetterseiten erstellen
         # Daten von GeoSphere Austria, Deutschem Wetterdienst und MET Norway (frei, ohne Schlüssel); Ersatz siehe
         # wetter_schritt.sh
+        timeout-minutes: 19
         run: bash .github/workflows/wetter_schritt.sh
 
       - name: 5c. Störungsseiten erstellen
         # Meldungen aus dem öffentlichen RSS-Feed „ÖPNV Störungen Wien & Pendler“ (ohne Schlüssel), je Meldung eine
         # Seite; Ersatz siehe stoerungen_schritt.sh
+        timeout-minutes: 22
         run: bash .github/workflows/stoerungen_schritt.sh
 
       - name: 5d. Archiv der Wettervorhersagen sichern
@@ -205,18 +217,23 @@ jobs:
           path: ${{ runner.temp }}/snapshots
 
       - name: 7. Snapshot 470-842-351 aktualisieren
+        timeout-minutes: 2
         run: bash .github/workflows/safe_fetch.sh "470-842-351" "$BASE_URL" "$TS" "${RUNNER_TEMP}/snapshots/470-842-351.png"
 
       - name: 8. Snapshot 287-953-334 aktualisieren
+        timeout-minutes: 2
         run: bash .github/workflows/safe_fetch.sh "287-953-334" "$BASE_URL" "$TS" "${RUNNER_TEMP}/snapshots/287-953-334.png"
 
       - name: 9. Snapshot 166-544-332 aktualisieren
+        timeout-minutes: 2
         run: bash .github/workflows/safe_fetch.sh "166-544-332" "$BASE_URL" "$TS" "${RUNNER_TEMP}/snapshots/166-544-332.png"
 
       - name: 10. Snapshot 715-733-686 aktualisieren
+        timeout-minutes: 2
         run: bash .github/workflows/safe_fetch.sh "715-733-686" "$BASE_URL" "$TS" "${RUNNER_TEMP}/snapshots/715-733-686.png"
 
       - name: 11. Haupt-Indexseite erstellen
+        timeout-minutes: 1
         shell: bash
         run: |
           set -euo pipefail
@@ -246,24 +263,30 @@ jobs:
         run: python .github/workflows/melde_ausfaelle.py pruefen
 
       - name: 12. Artefakt hochladen
+        timeout-minutes: 5
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: public
 
       - name: 13. Auf GitHub Pages deployen
+        # Einen hängenden Deploy bricht die Action nach 10 Minuten selbst ab. Das Limit liegt darüber, damit sie ihn auch auf
+        # GitHub noch zurücknimmt, bevor Schritt 15 ihn wiederholt. Am Limit gilt der Schritt als gescheitert (outcome).
         id: deployment
         continue-on-error: true
+        timeout-minutes: 12
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
       # Der Deploy scheitert gelegentlich an vorübergehenden GitHub-Störungen
       # ("Fetching artifact metadata failed"). Dann einmal nach kurzer Pause wiederholen.
       - name: 14. Kurz warten vor erneutem Deploy
         if: steps.deployment.outcome == 'failure'
+        timeout-minutes: 2
         run: sleep 60
 
       - name: 15. Deploy wiederholen
         id: deployment_retry
         if: steps.deployment.outcome == 'failure'
+        timeout-minutes: 12
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
   # Meldet Ausfälle, die Stunden dauern, als Issue (siehe Paket ausfall/). Eigener Job: Nur er darf in Issues schreiben, und
@@ -273,7 +296,8 @@ jobs:
     needs: build-and-publish
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # Mehr als die Limits der Schritte zusammen, wie im Build-Job
+    timeout-minutes: 10
     permissions:
       contents: read
       actions: read
@@ -281,11 +305,13 @@ jobs:
 
     steps:
       - name: M1. Repository auschecken
+        timeout-minutes: 3
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: M2. Issues anlegen, ergänzen oder schließen
+        timeout-minutes: 5
         env:
           GH_TOKEN: ${{ github.token }}
           ERGEBNIS: ${{ needs.build-and-publish.result }}
