@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
-Geplant: was von den abgelegten Meldungen noch gilt, wenn der Feed an keiner Adresse zu haben ist (Baustellen, verlegte
-Haltestellen, Veranstaltungen …).
+Geplant: was von den abgelegten Meldungen noch gilt, wenn der Feed an keiner Adresse zu haben ist oder seit Stunden nicht mehr
+erneuert wurde (Baustellen, verlegte Haltestellen, Veranstaltungen …).
 
 Dann zeigen die Seiten nur Geplantes (Wunsch des Nutzers, 29.12.2026): Es gilt noch Tage oder Monate, eine
 Fahrtbehinderung von vorhin dagegen ist wahrscheinlich längst vorbei.

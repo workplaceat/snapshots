@@ -7,6 +7,7 @@ Das Skript läuft so, wie der Workflow es aufruft. Ein lokaler HTTP-Server spiel
 veröffentlichten Seiten (BASE_URL). Geprüft wird der ganze Weg vom Feed bis zu den Dateien und das Fehlerverhalten:
 nur noch die geplanten Meldungen zeigen (stoerungen/geplant.json), sonst
 veröffentlichten Stand übernehmen (nur vollständig angekommen), Platzhalter nur beim Erstlauf (404), sonst Abbruch.
+Das Skript hat hier die echte Uhr: Ein Feed, der als aktuell gelten soll, braucht einen frischen Stand (stand_vor()).
 Benötigt bash und curl.
 """
 
@@ -20,12 +21,14 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
+from datetime import timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # die Hilfsmodule liegen neben den Tests
 from hilfen import WORKFLOW, WORKFLOWS  # noqa: E402
-from stoerungsfeed import AKTUELLE, GEPLANTE, feed_xml, zehn  # noqa: E402
+from stoerungsfeed import AKTUELLE, GEPLANTE, feed_xml, stand_vor, zehn  # noqa: E402
 
 # Die beiden Adressen des Feeds und die Pfade, unter denen der lokale Server sie spielt
 ADRESSEN = {
@@ -34,6 +37,11 @@ ADRESSEN = {
 }
 GUELTIG = '<!DOCTYPE html><html><body class="stoerung">alt {nummer}</body></html>'
 NUMMERN = range(1, 11)
+
+
+def frisch(*meldungen) -> bytes:
+    """Der Feed mit diesen Meldungen, eben erst erstellt."""
+    return feed_xml(*meldungen, stand=stand_vor())
 
 
 def schritt_aus_workflow() -> list[str]:
@@ -48,6 +56,7 @@ def schritt_aus_workflow() -> list[str]:
 class _Handler(http.server.SimpleHTTPRequestHandler):
     fehler: set[str] = set()    # Pfadteile, die mit HTTP 500 antworten
     halb: dict[str, int] = {}   # Pfadteil → wie oft die Übertragung dort noch mittendrin abbricht
+    troepfelt: set[str] = set()   # Pfadteile, bei denen die Antwort nie fertig wird: alle 0,1 s ein Byte
     abrufe: list[str] = []      # alle angefragten Pfade
 
     def do_GET(self):  # noqa: N802
@@ -55,6 +64,15 @@ class _Handler(http.server.SimpleHTTPRequestHandler):
         if any(teil in self.path for teil in self.fehler):
             self.send_error(500)
             return
+        if any(teil in self.path for teil in self.troepfelt):
+            self.send_response(200)
+            self.end_headers()
+            try:
+                while True:
+                    self.wfile.write(b" ")
+                    time.sleep(0.1)
+            except OSError:   # der Aufrufer hat aufgegeben
+                return
         teil = next((t for t, rest in self.halb.items() if t in self.path and rest > 0), None)
         if teil:
             # Status 200 und die volle Länge im Kopf, dann nur die halbe Datei
@@ -79,7 +97,7 @@ class StoerungenSchrittTest(unittest.TestCase):
         ordner = Path(tmp.name)
         self.web = ordner / "web"
         self.web.mkdir()
-        _Handler.fehler, _Handler.halb, _Handler.abrufe = set(), {}, []
+        _Handler.fehler, _Handler.halb, _Handler.troepfelt, _Handler.abrufe = set(), {}, set(), []
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(_Handler, directory=str(self.web)))
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
@@ -115,10 +133,10 @@ class StoerungenSchrittTest(unittest.TestCase):
             pfad.parent.mkdir(parents=True, exist_ok=True)
             pfad.write_text(vorlage.format(nummer=nummer), encoding="utf-8")
 
-    def ausfuehren(self) -> subprocess.CompletedProcess:
+    def ausfuehren(self, **umgebung: str) -> subprocess.CompletedProcess:
         # no_proxy: Der lokale Server ist auch hinter einem Proxy direkt zu erreichen
         env = dict(os.environ, BASE_URL=self.base, PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}",
-                   no_proxy="127.0.0.1", NO_PROXY="127.0.0.1")
+                   no_proxy="127.0.0.1", NO_PROXY="127.0.0.1", **umgebung)
         return subprocess.run(schritt_aus_workflow(), cwd=self.arbeit, env=env,
                               capture_output=True, text=True, timeout=120)
 
@@ -131,7 +149,7 @@ class StoerungenSchrittTest(unittest.TestCase):
     # ---- der Feed ist da ----
 
     def test_neu_erstellt(self):
-        self.feed(feed_xml(*zehn()))
+        self.feed(frisch(*zehn()))
         self.veroeffentlichen()
         r = self.ausfuehren()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -145,33 +163,45 @@ class StoerungenSchrittTest(unittest.TestCase):
 
     def test_neuere_fassung_aus_dem_repo(self):
         # GitHub Pages hinkt hinterher (so am 22.12.2026 um 12:46): Es zählt, was schon im Repo des Feeds liegt
-        self.feed(feed_xml(*zehn(), stand="Tue, 22 Dec 2026 12:32:17 +0100"), ["/repo/feed.xml"])
-        self.feed(feed_xml(("U6: Alte Meldung", "[Heute]", ""), stand="Tue, 22 Dec 2026 12:00:53 +0100"), ["/pages/feed.xml"])
+        self.feed(frisch(*zehn()), ["/repo/feed.xml"])
+        self.feed(feed_xml(("U6: Alte Meldung", "[Heute]", ""), stand=stand_vor(timedelta(minutes=32))), ["/pages/feed.xml"])
         r = self.ausfuehren()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("Stand 22.12.2026, 12:32 Uhr", self.seite(1))
+        self.assertRegex(r.stdout, r"Störungs-Feed: Repo \d\d\.\d\d\. \d\d:\d\d, GitHub Pages \d\d\.\d\d\. \d\d:\d\d\n")
         self.assertIn("Meldung Nummer 1", self.seite(1))
 
     def test_ohne_repo_zaehlt_github_pages(self):
-        self.feed(feed_xml(*zehn()), ["/pages/feed.xml"])
+        self.feed(frisch(*zehn()), ["/pages/feed.xml"])
         r = self.ausfuehren()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("Meldung 10 von 10", self.seite(10))
         self.assertIn("::notice::Störungen: Feed (Repo) nicht verwendbar (nicht abrufbar, HTTP 404).", r.stdout)
 
     def test_feed_kommt_erst_beim_zweiten_mal_ganz_an(self):
-        self.feed(feed_xml(*zehn()), ["/repo/feed.xml"])
+        self.feed(frisch(*zehn()), ["/repo/feed.xml"])
         _Handler.halb = {"/repo/feed.xml": 1}
         r = self.ausfuehren()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.abrufe("/repo/feed.xml"), 2)
         self.assertIn("Meldung 10 von 10", self.seite(10))
 
+    def test_stillstehender_feed_zeigt_nur_geplantes(self):
+        # Erreichbar, aber seit fünf Stunden nicht erneuert: Das ist kein Ausfall, die Ablage wird aus ihm neu geschrieben
+        self.feed(feed_xml(*AKTUELLE, GEPLANTE[0], stand=stand_vor(timedelta(hours=5, minutes=10))))
+        r = self.ausfuehren()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        for nummer in NUMMERN:
+            self.assertIn("Meldung 1 von 1 (nur Geplantes)", self.seite(nummer))
+            self.assertNotIn("Polizeieinsatz", self.seite(nummer))
+        self.assertIn("::warning::Störungen: Der Feed ist seit 5 Stunden nicht mehr aktualisiert worden", r.stdout)
+        self.assertIn("Polizeieinsatz", (self.arbeit / "public" / "stoerungen" / "geplant.json").read_text(encoding="utf-8"))
+        self.assertEqual(self.abrufe("/stoerungen/"), 0)
+
     # ---- der Feed fehlt, seine letzte Fassung ist abgelegt ----
 
     def ablage_veroeffentlichen(self) -> Path:
         """Ein guter Lauf, dessen Ergebnis veröffentlicht wird; danach ist der Feed nicht mehr da."""
-        self.feed(feed_xml(*AKTUELLE, *GEPLANTE[:2]))   # deren Ende liegt nach 2026 oder ist offen
+        self.feed(frisch(*AKTUELLE, *GEPLANTE[:2]))   # deren Ende liegt nach 2026 oder ist offen
         self.assertEqual(self.ausfuehren().returncode, 0)
         shutil.copytree(self.arbeit / "public" / "stoerungen", self.web / "stoerungen", dirs_exist_ok=True)
         shutil.rmtree(self.arbeit / "public")
@@ -195,22 +225,46 @@ class StoerungenSchrittTest(unittest.TestCase):
         # Sie geht unverändert wieder in den Deploy, sonst fehlte sie beim nächsten Lauf
         self.assertEqual((self.arbeit / "public" / "stoerungen" / "geplant.json").read_bytes(), ablage.read_bytes())
 
-    def test_ohne_brauchbare_ablage_gilt_der_vorherige_stand(self):
-        ablage = self.ablage_veroeffentlichen()
+    def test_feed_der_nie_fertig_wird(self):
+        # Er kommt an, aber Byte für Byte: Das Zeitlimit eines Abrufs greift dann nie, erst das des Aufrufs
+        self.ablage_veroeffentlichen()
+        _Handler.troepfelt = {"/repo/feed.xml"}
+        r = self.ausfuehren(STOERUNGEN_ZEITLIMIT="3")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("(nur Geplantes)", self.seite(1))
+        self.assertIn("::warning::Störungs-Feed nicht verfügbar", r.stdout)
+
+    def test_unbrauchbare_ablage_gilt_der_vorherige_stand(self):
+        self.ablage_veroeffentlichen().write_text("<html></html>", encoding="utf-8")
         self.veroeffentlichen()
-        for name in ("serverfehler", "halb", "unbrauchbar"):
+        r = self.ausfuehren()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.seite(1), GUELTIG.format(nummer=1))
+        self.assertIn("vorheriger Stand wird beibehalten", r.stdout)
+
+    def test_ablage_kommt_erst_beim_dritten_mal_ganz_an(self):
+        ablage = self.ablage_veroeffentlichen()
+        _Handler.halb = {"geplant.json": 2}
+        r = self.ausfuehren()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual((self.arbeit / "public" / "stoerungen" / "geplant.json").read_bytes(), ablage.read_bytes())
+
+    def test_ist_unklar_ob_es_eine_ablage_gibt_bricht_der_lauf_ab(self):
+        # Ein Deploy ohne sie löschte sie: Beim nächsten Ausfall des Feeds gäbe es dann nichts Geplantes mehr
+        self.ablage_veroeffentlichen()
+        self.veroeffentlichen()
+        for name in ("serverfehler", "halb"):
             with self.subTest(name):
                 shutil.rmtree(self.arbeit / "public", ignore_errors=True)
+                _Handler.abrufe = []
                 _Handler.fehler = {"geplant.json"} if name == "serverfehler" else set()
                 _Handler.halb = {"geplant.json": 99} if name == "halb" else {}
-                if name == "unbrauchbar":
-                    ablage.write_text("<html></html>", encoding="utf-8")
                 r = self.ausfuehren()
-                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-                self.assertEqual(self.seite(1), GUELTIG.format(nummer=1))
-                self.assertIn("vorheriger Stand wird beibehalten", r.stdout)
-                if name != "unbrauchbar":   # weder eine Fehlerseite noch eine halbe Datei kommt in den Deploy
-                    self.assertFalse((self.arbeit / "public" / "stoerungen" / "geplant.json").exists())
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertIn("::error::Störungs-Feed nicht verfügbar und unklar, ob es abgelegte Meldungen gibt", r.stdout)
+                self.assertNotIn("vorheriger Stand", r.stdout)
+                self.assertEqual(self.abrufe("geplant.json"), 3)
+                self.assertFalse((self.arbeit / "public" / "stoerungen" / "geplant.json").exists())
 
     # ---- der Feed fehlt oder ist unbrauchbar ----
 

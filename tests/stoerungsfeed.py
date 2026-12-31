@@ -10,7 +10,7 @@ im echten Feed stehen unter einer offenen Lizenz, sie gehören deshalb nicht ins
 from __future__ import annotations
 
 import html
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
 
 NBSP = "\u00a0"   # so verbindet der Feed die Wörter der Zeitangabe
@@ -46,7 +46,8 @@ _LANGER_TEXT = (
 )
 LANGE: tuple[Eintrag, ...] = (
     ("62A: Straßenbau Haltestelle verlegt zur Musterbergbrücke vor Breitenmusterer Straße",
-     f"{_LANGER_TEXT} [Ab Sa 07.11. bis Mo 09.11.2027]", "Wiener Linien"),
+     # länger wird die Zeitangabe nicht: zwei Tage, und das Jahr steht bei beiden
+     f"{_LANGER_TEXT} [Ab{NBSP}Fr{NBSP}01.01.2027{NBSP}bis{NBSP}Sa{NBSP}02.01.2027]", "Wiener Linien"),
     ("5/12: Oberleitungsgebrechen, Gegenstände auf der Oberleitung", f"{_LANGER_TEXT} [Seit 09:32]", "Wiener Linien"),
     ("1A: Weihnachtseinkaufstage", f"{_LANGER_TEXT} [Heute]", "Wiener Linien"),
     ("R40/REX41/REX4/S40: Wien Franz-Muster-Bahnhof ↔ Muster an der Donau", f"{_LANGER_TEXT} [Bis Mi 04.11.]", "ÖBB"),
@@ -101,6 +102,11 @@ AKTUELLE: tuple[Eintrag, ...] = (
 def zehn() -> tuple[Eintrag, ...]:
     """Zehn unterscheidbare Meldungen, so viele wie im echten Feed."""
     return tuple((f"{n}A: Meldung Nummer {n}", f"Text {n}. [Heute]", "Wiener Linien") for n in range(1, 11))
+
+
+def stand_vor(zurueck: timedelta = timedelta()) -> str:
+    """lastBuildDate eines Feeds, der so lange vor jetzt erstellt wurde (für Tests mit der echten Uhr)."""
+    return format_datetime(datetime.now(timezone.utc) - zurueck)
 
 
 def _zeiten(*zeiten: str) -> str:

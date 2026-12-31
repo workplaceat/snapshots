@@ -15,7 +15,6 @@ import contextlib
 import html
 import io
 import json
-import os
 import re
 import sys
 import tempfile
@@ -26,7 +25,7 @@ from unittest import mock
 from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # die Hilfsmodule liegen neben den Tests
-from hilfen import WORKFLOWS  # noqa: E402
+from hilfen import WORKFLOWS, fenster_oeffnen, mit_breiterer_schrift  # noqa: E402
 
 sys.path.insert(0, str(WORKFLOWS))
 
@@ -76,6 +75,14 @@ class Zerlegen(unittest.TestCase):
             with self.subTest(titel=titel):
                 self.assertEqual(titel_zerlegen(titel), erwartet)
 
+    def test_jede_linie_wird_im_titel_erkannt(self):
+        alle = LinienFarben.im_titel()
+        self.assertGreater(len(alle), 200)
+        for linie in alle:
+            with self.subTest(linie=linie):
+                self.assertEqual(titel_zerlegen(f"{linie}: Testplatz"), ((linie,), "Testplatz"))
+        self.assertEqual(titel_zerlegen("/".join(alle) + ": Testplatz"), (alle, "Testplatz"))
+
     def test_text(self):
         faelle = {
             "Wegen Arbeiten. [Bis 15.03.2027]": ("Wegen Arbeiten.", "Bis 15.03.2027"),
@@ -121,6 +128,16 @@ class FeedEinlesen(unittest.TestCase):
         (m,) = quelle.feed_einlesen(kaputt).meldungen
         self.assertEqual((m.titel, m.gemeldet, m.ende), ("Bahnsteigsanierung", None, None))
 
+    def test_zeitpunkt_der_sich_nicht_umrechnen_laesst(self):
+        # In Wien wäre es schon das Jahr 10000, und das zweite Jahr ist für einen Zeitpunkt zu groß: Die Meldung gilt trotzdem
+        ende = b"Mon, 15 Mar 2027 01:00:00 +0100"
+        feed = feed_xml(GEPLANTE[1])
+        self.assertEqual(feed.count(ende), 1)
+        for unmoeglich in (b"Fri, 31 Dec 9999 23:59:59 +0000", b"Fri, 31 Dec 99999999999 23:59:59 +0000"):
+            with self.subTest(unmoeglich):
+                (m,) = quelle.feed_einlesen(feed.replace(ende, unmoeglich)).meldungen
+                self.assertEqual((m.titel, m.ende), ("Bahnsteigsanierung", None))
+
     def test_stand_in_wiener_zeit(self):
         for uhrzeit in ("11:02:23 +0100", "10:02:23 +0000", "10:02:23 GMT"):
             with self.subTest(uhrzeit=uhrzeit):
@@ -148,6 +165,7 @@ class FeedEinlesen(unittest.TestCase):
             "ohne Zeitpunkt": feed_xml(*BEISPIELE, stand=None),
             "Zeitpunkt ungültig": feed_xml(*BEISPIELE, stand="GEHEIM"),
             "Zeitpunkt ohne Zone": feed_xml(*BEISPIELE, stand="Tue, 22 Dec 2026 11:02:23"),
+            "Zeitpunkt nicht umrechenbar": feed_xml(*BEISPIELE, stand="Fri, 31 Dec 9999 23:59:59 +0000"),
             "eigene Entitäten": gueltig.replace(b"<rss", b'<!DOCTYPE rss [<!ENTITY a "GEHEIM">]><rss', 1),
             "riesig": gueltig + b" " * quelle.MAX_BYTES,
         }
@@ -162,6 +180,7 @@ class LadeFeed(unittest.TestCase):
 
     REPO = "https://raw.githubusercontent.com/Origamihase/wien-oepnv/main/docs/feed.xml"
     PAGES = "https://origamihase.github.io/wien-oepnv/feed.xml"
+    JETZT = datetime(2026, 12, 22, 12, 45, 17, tzinfo=STAND.tzinfo)
 
     def laden(self, repo: list, pages: list) -> tuple[object, list[str], str]:
         """neuester_feed(); liefert (Ergebnis oder Ausnahme, die abgefragten Adressen, Ausgabe)."""
@@ -178,7 +197,7 @@ class LadeFeed(unittest.TestCase):
         with mock.patch.object(quelle.requests, "get", get), mock.patch.object(quelle.time, "sleep"), \
              contextlib.redirect_stdout(ausgabe), contextlib.redirect_stderr(ausgabe):
             try:
-                ergebnis = quelle.neuester_feed()
+                ergebnis = quelle.neuester_feed(self.JETZT)
             except quelle.AbrufFehler as e:
                 ergebnis = e
         return ergebnis, abfragen, ausgabe.getvalue()
@@ -218,6 +237,18 @@ class LadeFeed(unittest.TestCase):
                     self.assertEqual([m.titel for m in feed.meldungen], ["Fassung 12:32"])
                     self.assertIn(f"::notice::Störungen: Feed ({ort}) nicht verwendbar ({grund}).\n", ausgabe)
                     self.assertNotIn("Einzelheiten", ausgabe)
+
+    def test_fassung_aus_der_zukunft_zaehlt_nicht(self):
+        # Sonst hielte sie sich als „neuere“, bis die Zeit sie einholt. Eine Stunde Abweichung der Uhren ist erlaubt.
+        for uhrzeit, gilt in (("13:45", True), ("13:46", False)):
+            for ort in ("Repo", "GitHub Pages"):
+                with self.subTest(uhrzeit=uhrzeit, ort=ort):
+                    voraus, gut = [self.fassung(uhrzeit)], [self.fassung("12:32")]
+                    feed, _, ausgabe = self.laden(*((voraus, gut) if ort == "Repo" else (gut, voraus)))
+                    self.assertEqual(f"{feed.stand:%H:%M}", uhrzeit if gilt else "12:32")
+                    hinweis = f"::notice::Störungen: Feed ({ort}) nicht verwendbar (Stand liegt in der Zukunft).\n"
+                    self.assertEqual(hinweis in ausgabe, not gilt)
+        self.assertIsInstance(self.laden([self.fassung("15:00")], [self.fassung("15:00")])[0], quelle.AbrufFehler)
 
     def test_zweiter_versuch_nach_einem_fehler(self):
         feed, abfragen, ausgabe = self.laden([self.antwort(503), self.fassung("12:32")], [self.fassung("12:00")])
@@ -262,9 +293,17 @@ class LinienFarben(unittest.TestCase):
         "sonst": ("Bahn", "U7", "U", "…"),
     }
 
-    def gruppen(self) -> dict[str, tuple[str, ...]]:
-        return {name: (*self.AMTLICH.get(name, "").split(), *self.WEITERE.get(name, ()))
-                for name in {**self.AMTLICH, **self.WEITERE}}
+    @classmethod
+    def gruppen(cls) -> dict[str, tuple[str, ...]]:
+        return {name: (*cls.AMTLICH.get(name, "").split(), *cls.WEITERE.get(name, ()))
+                for name in {**cls.AMTLICH, **cls.WEITERE}}
+
+    @classmethod
+    def im_titel(cls) -> tuple[str, ...]:
+        """Alle Linien, wie sie der Feed schreibt („SEVU1“), ohne die Wörter für Meldungen ohne Linie."""
+        gruppen = (*cls.gruppen().values(), tuple(linien.U_BAHN))
+        alle = (linie.replace(" ", "") for gruppe in gruppen for linie in gruppe)
+        return tuple(linie for linie in alle if linie == linie.upper() and linie != "…")
 
     def test_verkehrsmittel(self):
         farben = {}
@@ -335,6 +374,22 @@ class Geplant(unittest.TestCase):
         (ohne_quelle,) = quelle.feed_einlesen(feed_xml((*GEPLANTE[2][:2], "", *GEPLANTE[2][3:]))).meldungen
         self.assertFalse(geplant.ist_geplant(ohne_quelle))
 
+    def test_grenzen(self):
+        # Beginn und Meldung am selben Tag mit Uhrzeit: Es zählt allein, wie lange im Voraus das Ende feststeht
+        beginn = STAND.replace(hour=10, minute=0)
+        def geplant_mit(gemeldet: datetime, ende: datetime | None) -> bool:
+            zeitpunkte = {"gemeldet": gemeldet, "beginn": beginn, "ende": ende}
+            return geplant.ist_geplant(meldung("2: Test", "Text. [Bis 15.03.2027]", "Wiener Linien", **zeitpunkte))
+        for name, gemeldet, dauer, erwartet in (
+            ("13 Tage", beginn, timedelta(days=13), False),
+            ("fast 14 Tage", beginn, timedelta(days=14, seconds=-1), False),
+            ("14 Tage", beginn, timedelta(days=14), True),
+            ("am selben Tag früher gemeldet", STAND.replace(hour=0, minute=0), None, False),
+            ("am Vortag gemeldet", STAND.replace(day=21, hour=23, minute=59), None, True),
+        ):
+            with self.subTest(name):
+                self.assertEqual(geplant_mit(gemeldet, beginn + dauer if dauer else None), erwartet)
+
     def test_heute_gilt_nur_heute(self):
         # Eine angekündigte Demonstration bleibt bis Mitternacht (oder bis zu ihrem Ende), auch wenn der Feed ein späteres
         # Ende nennt; aus „Seit heute“ wird das Datum, wie im Feed am nächsten Tag
@@ -364,9 +419,10 @@ class Ablage(unittest.TestCase):
     """Alle Seiten entstehen aus der Ablage: Sie muss den ganzen Feed unverändert wiedergeben."""
 
     def test_hin_und_zurueck(self):
-        # Auch der Zeitraum: Über die Zeitumstellung hinweg wären zwei Wochen sonst eine Stunde kürzer
-        umstellung = ("2: Test", "Text. [Bis 31.10.2026]", "Wiener Linien", "2026-10-17T12:00:00+02:00",
-                      "2026-10-17T12:00:00+02:00", "2026-10-31T12:00:00+01:00")
+        # Auch der Zeitraum: Über die Zeitumstellung im März hinweg sind zwei Wochen eine Stunde kürzer (im Herbst eine
+        # länger). Als geplant erkannt werden sie nur, wenn beide Zeitpunkte Wiener Zeit sind.
+        umstellung = ("2: Test", "Text. [Bis 03.04.2027]", "Wiener Linien", "2027-03-20T12:00:00+01:00",
+                      "2027-03-20T12:00:00+01:00", "2027-04-03T12:00:00+02:00")
         feed = quelle.feed_einlesen(feed_xml(*BEISPIELE, *OHNE_LINIE, *LANGE, *AKTUELLE, *GEPLANTE, umstellung))
         zurueck = ablage.auspacken(ablage.packen(feed))
         self.assertEqual(zurueck, feed)
@@ -411,7 +467,11 @@ class Seite(unittest.TestCase):
         for zeit, rot in faelle.items():
             with self.subTest(zeit=zeit):
                 klasse = "zeit heute" if rot else "zeit"
-                self.assertIn(f'<div class="{klasse}">{zeit}</div>', seite_zu("U6: Test", f"Text. [{zeit}]"))
+                s = seite_zu("U6: Test", f"Text. [{zeit}]")
+                self.assertIn(f'<div class="{klasse}">{zeit}</div>', s)
+        # Rot ist erst das Aussehen der Klasse „heute“; sie steht nach „.zeit“, sonst bliebe es grün
+        self.assertRegex(s, r"(?s)\.zeit \{[^}]*background: #527A42; color: #E7E4E2;.*"
+                            r"\.zeit\.heute \{ background: #EF706B; color: #282828; \}")
 
     def test_fehlende_teile(self):
         ohne_text = seite_zu("12: Umleitung", "[Heute]")
@@ -550,44 +610,26 @@ _NACHMESSEN = """() => {
 
 
 class PasstInsBild(unittest.TestCase):
-    """
-    Zeigt lange Meldungen in echtem Chrome und misst nach. Ohne Chrome übersprungen (lokal kann SNAPSHOT_CHROME_PFAD
-    auf eine Chrome- oder Chromium-Datei zeigen); auf GitHub lässt tests.yml übersprungene Tests nicht durchgehen.
-    """
+    """Zeigt lange Meldungen in echtem Chrome und misst nach (ohne Chrome übersprungen, siehe fenster_oeffnen())."""
 
     @classmethod
     def setUpClass(cls):
-        try:
-            from playwright.sync_api import Error, sync_playwright
-        except ImportError:
-            raise unittest.SkipTest("Playwright nicht installiert") from None
-        playwright = sync_playwright().start()
-        cls.addClassCleanup(playwright.stop)
-        pfad = os.environ.get("SNAPSHOT_CHROME_PFAD")
-        try:
-            browser = playwright.chromium.launch(**({"executable_path": pfad} if pfad else {"channel": "chrome"}))
-        except Error:
-            raise unittest.SkipTest("Chrome nicht verfügbar (SNAPSHOT_CHROME_PFAD setzen)") from None
-        cls.addClassCleanup(browser.close)
-        cls.fenster = browser.new_page(viewport={"width": 1920, "height": 1080})
+        cls.fenster = fenster_oeffnen(cls)
 
     def maengel(self, seite_html: str) -> list[str]:
         self.fenster.set_content(seite_html)
         return self.fenster.evaluate(_NACHMESSEN)
 
     def test_jede_art_und_lange_meldungen(self):
-        # Auch mit einer deutlich breiteren Schrift: Welche der TV nimmt, ist nicht genau bekannt
         for eintrag in (*BEISPIELE, *OHNE_LINIE, *LANGE):
             s = seite_zu(*eintrag)
-            breiter = re.sub(r"font-family: [^;]+", "font-family: 'DejaVu Sans', Verdana", s)
-            self.assertNotEqual(breiter, s)
-            for schrift, inhalt in (("üblich", s), ("breit", breiter)):
+            for schrift, inhalt in (("üblich", s), ("breit", mit_breiterer_schrift(s))):
                 with self.subTest(titel=eintrag[0], schrift=schrift):
                     self.assertEqual(self.maengel(inhalt), [])
 
     def test_fussleiste_mit_hinweis(self):
         s = seite.meldungsseite(meldung(*BEISPIELE[1]), 10, 10, STAND, nur_geplant=True)
-        self.fenster.set_content(re.sub(r"font-family: [^;]+", "font-family: 'DejaVu Sans', Verdana", s))
+        self.fenster.set_content(mit_breiterer_schrift(s))
         kaesten = self.fenster.evaluate("""() => [...document.querySelectorAll('.leiste > div')].map(e => {
           const r = document.createRange(); r.selectNodeContents(e); const k = r.getBoundingClientRect();
           return [k.left, k.right, k.height]; })""")
@@ -618,13 +660,13 @@ class Ablauf(unittest.TestCase):
         self.ordner = Path(tmp.name)
         self.ziel = self.ordner / "stoerungen"
 
-    def lauf(self, *argumente: str, feed: bytes | Exception | None = None) -> tuple[int, str]:
-        """main() mit nachgestelltem Feed; liefert (Exit-Code, Ausgabe)."""
-        laden = mock.Mock(side_effect=feed) if isinstance(feed, Exception) else lambda: quelle.feed_einlesen(feed)
+    def lauf(self, *argumente: str, feed: bytes | Exception | None = None, jetzt: datetime = STAND) -> tuple[int, str]:
+        """main() mit nachgestelltem Feed und fester Uhr; liefert (Exit-Code, Ausgabe)."""
+        laden = mock.Mock(side_effect=feed) if isinstance(feed, Exception) else lambda _: quelle.feed_einlesen(feed)
         ausgabe = io.StringIO()
         with mock.patch.object(ablauf, "neuester_feed", laden), \
              contextlib.redirect_stdout(ausgabe), contextlib.redirect_stderr(ausgabe):
-            code = ablauf.main(["--ziel", str(self.ziel), *argumente])
+            code = ablauf.main(["--ziel", str(self.ziel), *argumente], jetzt=jetzt)
         return code, ausgabe.getvalue()
 
     def lies(self, nummer: int) -> str:
@@ -675,6 +717,9 @@ class Ablauf(unittest.TestCase):
         self.assertEqual(re.findall(r'<li><a href="\./(\d+)/">', s), [str(n) for n in range(1, 11)])
         for link in (herkunft.CC_BY, herkunft.HINWEISE, quelle.FEED_URL):
             self.assertIn(f'href="{link}"', s)
+        # Jede Quelle des Feeds ist genannt, die VAO mit dem Satz, den ihr Vertrag verlangt
+        for name in ("Wiener Linien", "Stadt Wien", "© ÖBB", herkunft.angabe("VOR/VAO")):
+            self.assertIn(name, html.unescape(s))
 
     def test_fehler_schreiben_nichts_und_nennen_keine_inhalte(self):
         faelle = {
@@ -712,8 +757,7 @@ class Ablauf(unittest.TestCase):
     def ausfall(self, *eintraege, jetzt: datetime = STAND) -> tuple[int, str]:
         """Ein guter Lauf mit diesen Meldungen, danach einer ohne Feed."""
         self.assertEqual(self.lauf(feed=feed_xml(*eintraege))[0], 0)
-        with mock.patch.object(ablauf, "datetime", mock.Mock(now=mock.Mock(return_value=jetzt))):
-            return self.lauf("--aus-ablage", feed=AssertionError("kein Abruf erwartet"))
+        return self.lauf("--aus-ablage", feed=AssertionError("kein Abruf erwartet"), jetzt=jetzt)
 
     def test_ausfall_zeigt_nur_geplantes(self):
         code, ausgabe = self.ausfall(*AKTUELLE, *GEPLANTE)
@@ -749,23 +793,43 @@ class Ablauf(unittest.TestCase):
     def test_datei_statt_netz(self):
         datei = self.ordner / "feed.xml"
         datei.write_bytes(feed_xml(*BEISPIELE))
-        code, _ = self.lauf("--datei", str(datei), feed=AssertionError("kein Abruf erwartet"))
+        # Auch ein alter Feed erscheint ganz: Hier geht es nur ums Ansehen
+        code, ausgabe = self.lauf("--datei", str(datei), feed=AssertionError("kein Abruf erwartet"),
+                                  jetzt=STAND + timedelta(days=30))
         self.assertEqual(code, 0)
+        self.assertEqual(ausgabe, "Fertig! 10 Störungsseiten aus 4 Meldungen erstellt (Stand des Feeds 22.12.2026 11:02).\n")
         self.assertIn("Rettungseinsatz", self.lies(1))
+        self.assertIn("Meldung 1 von 4 Stand", sichtbar(self.lies(1)))
 
-    def test_warnung_wenn_der_feed_stillsteht(self):
-        for alter, stunden in ((timedelta(minutes=45), None), (timedelta(hours=2, minutes=59), None),
-                               (timedelta(hours=5, minutes=20), 5)):
-            ausgabe = io.StringIO()
-            with self.subTest(alter=alter), contextlib.redirect_stdout(ausgabe):
-                ablauf.alter_pruefen(Feed(stand=STAND, meldungen=()), STAND.astimezone(timezone.utc) + alter)
-            self.assertEqual(ausgabe.getvalue(), "" if stunden is None else "::warning::Störungen: Der Feed ist seit "
-                                                 f"{stunden} Stunden nicht mehr aktualisiert worden.\n")
-        # main() ruft die Prüfung auf; die Seiten entstehen trotzdem
-        code, ausgabe = self.lauf(feed=feed_xml(*BEISPIELE, stand="Thu, 01 Oct 2026 08:00:00 +0200"))
-        self.assertEqual(code, 0)
-        self.assertIn("::warning::Störungen: Der Feed ist seit ", ausgabe)
-        self.assertIn("Stand 01.10.2026, 08:00 Uhr", self.lies(1))
+    def test_stillstehender_feed_zeigt_nur_geplantes(self):
+        # Er ist erreichbar, wird aber nicht mehr erneuert: Störungen von damals sind wahrscheinlich vorbei, und am nächsten
+        # Tag stimmte „Heute“ nicht mehr
+        xml = feed_xml(*AKTUELLE, *GEPLANTE)
+        stand = quelle.feed_einlesen(xml).stand
+        for alter, stunden, geplante in ((timedelta(hours=3), 3, 4), (timedelta(hours=29), 29, 3)):
+            with self.subTest(alter=alter):
+                code, ausgabe = self.lauf(feed=xml, jetzt=(stand + alter).astimezone(timezone.utc))
+                self.assertEqual(code, 0)
+                self.assertEqual(ausgabe, f"::warning::Störungen: Der Feed ist seit {stunden} Stunden nicht mehr aktualisiert "
+                                          "worden – Seiten zeigen nur geplante Meldungen.\n"
+                                          f"Fertig! 10 Störungsseiten aus {geplante} geplanten Meldungen erstellt "
+                                          "(Stand des Feeds 22.12.2026 11:02).\n")
+                for n in range(1, 11):
+                    platz = (n - 1) % geplante + 1
+                    self.assertIn(f"Meldung {platz} von {geplante} (nur Geplantes) Stand 22.12.2026, 11:02 Uhr",
+                                  sichtbar(self.lies(n)))
+                    self.assertNotRegex(self.lies(n), "Polizeieinsatz|Falschparker")
+                # Die Ablage bleibt vollständig: Was davon noch gilt, entscheidet jeder Lauf neu
+                self.assertEqual((self.ziel / "geplant.json").read_text(encoding="utf-8"),
+                                 ablage.packen(quelle.feed_einlesen(xml)))
+
+    def test_feed_knapp_unter_der_grenze_erscheint_ganz(self):
+        xml = feed_xml(*AKTUELLE, *GEPLANTE)
+        jetzt = quelle.feed_einlesen(xml).stand + timedelta(hours=3, seconds=-1)
+        code, ausgabe = self.lauf(feed=xml, jetzt=jetzt)
+        self.assertEqual((code, ausgabe.count("::warning::")), (0, 0))
+        self.assertIn("Polizeieinsatz", self.lies(1))
+        self.assertIn("Meldung 1 von 10 Stand", sichtbar(self.lies(1)))
 
 
 class Aufbau(unittest.TestCase):

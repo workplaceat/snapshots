@@ -99,10 +99,12 @@ const laden = () => fetch(basis + '/daten').then(r => { if (!r.ok) throw new Err
     voll.src = basis + '/foto.png';
     return;
   }
-  // Ein zweiter Beitrag, der gerade nicht dran ist: steht vor dem sichtbaren im Dokument und bleibt verborgen
+  // Ein zweiter Beitrag, der gerade nicht dran ist: steht vor dem sichtbaren im Dokument und bleibt verborgen. Eines seiner
+  // Bilder bekommt seine Adresse erst, wenn er dran ist; Platz belegt es schon jetzt.
   const verborgen = '<div class="verborgen"><aside><div style="background-image:url(' + basis + '/foto.png)"></div></aside>' +
     '<section><article><h1>Zweiter Beitrag</h1></article>' +
-    '<img loading="lazy" style="display:none" src="' + basis + '/logo.png" alt=""></section></div>';
+    '<img loading="lazy" style="display:none" src="' + basis + '/logo.png" alt="">' +
+    '<img width="40" height="40" alt=""></section></div>';
   w.innerHTML = (d.zweiter ? verborgen : '') +
     '<aside id="a1"><div class="foto"></div></aside>' +
     '<section id="s1"><article><div class="block"></div><h1></h1><p></p></article>' +

@@ -6,7 +6,7 @@ Snapshots direkt auf dem Runner rendern.
 
 Das Skript läuft als eigener Prozess gegen die nachgebaute Quellseite (tests/quellseite.py), mit dem
 Chrome, den auch der Workflow nimmt (auf ubuntu-latest vorinstalliert). Geprüft wird bei jedem Fall
-auch, dass keine Adresse in der Ausgabe steht.
+auch, dass keine Adresse in der Ausgabe steht. Nur die Klasse Bereit stellt eine Prüfung einzeln an Chrome.
 
 Ausführen (aus dem Repo-Wurzelverzeichnis):
     python -m unittest discover -s tests -v
@@ -17,6 +17,7 @@ Lokal kann SNAPSHOT_CHROME_PFAD auf eine Chrome-/Chromium-Datei zeigen.
 
 from __future__ import annotations
 
+import base64
 import os
 import shutil
 import subprocess
@@ -30,9 +31,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # die Hilfsmodule liegen neben den Tests
 import quellseite
 from hilfen import (
-    PNG_ENDE, SKRIPT, WURZEL, freier_geschlossener_port, png_groesse, png_pixel, skript_lauf, skript_umgebung,
+    PNG_ENDE, SKRIPT, WORKFLOWS, WURZEL, freier_geschlossener_port, png_groesse, png_pixel, skript_lauf, skript_umgebung,
 )
-from quellseite import BLOCK_FARBE, FOTO_FARBE, PUNKT_BLOCK, PUNKT_FOTO
+from quellseite import BLOCK_FARBE, FOTO_FARBE, LOGO, PUNKT_BLOCK, PUNKT_FOTO
+
+sys.path.insert(0, str(WORKFLOWS))
+from snapshot import browser, pruefungen  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Rendern mit echtem Browser
@@ -186,7 +190,8 @@ class Rendern(quellseite.MitServer):
 
     def test_verborgener_zweiter_beitrag_haelt_die_aufnahme_nicht_auf(self):
         # Seiten mit mehreren Beiträgen im Wechsel: Der gerade verborgene Beitrag (nicht eingeblendet,
-        # mit eigenem Foto und einem nie geladenen <img>) darf nicht als „noch nicht fertig“ zählen.
+        # mit eigenem Foto, einem nie geladenen <img> und einem noch ohne Adresse) darf nicht als „noch nicht
+        # fertig“ zählen.
         self.vollstaendig("s-zwei")
         self.assertEqual(self.bild("s-zwei"), self.bild("s-ok"))
 
@@ -247,6 +252,7 @@ class Rendern(quellseite.MitServer):
 
     def test_seite_nicht_gefunden(self):
         self.gescheitert("s-nicht-da", "http_404")
+        self.assertEqual(quellseite.Quellseite.abrufe.get("/GEHEIM/nicht-da"), 1, "kein zweiter Versuch")
 
     def test_quelle_nicht_erreichbar(self):
         self.assertFalse((self.ziel / "s-zu.png").exists())
@@ -274,6 +280,63 @@ class Rendern(quellseite.MitServer):
     def test_waechter_kennt_den_gestarteten_chrome(self):
         # Sonst könnte er ein hängendes Chrome nicht beenden (die Zeile nennte dann „ohne Wächter“)
         self.assertRegex(self.ausgabe, r"(?m)^Chrome [0-9.]+, Playwright [0-9.]+, Start \d+ ms(, Abbild [A-Za-z0-9._ -]+)?\.$")
+
+
+class Bereit(unittest.TestCase):
+    """Die Frage „Ist der Beitrag fertig zu sehen?“ (BEREIT_JS), gestellt an kleine Dokumente in echtem Chrome."""
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from playwright.sync_api import Error, sync_playwright
+        except ImportError:
+            raise unittest.SkipTest("Playwright nicht installiert") from None
+        playwright = sync_playwright().start()
+        cls.addClassCleanup(playwright.stop)
+        try:
+            chrome = browser.browser_starten(playwright)
+        except Error:
+            raise unittest.SkipTest("Chrome nicht verfügbar (SNAPSHOT_CHROME_PFAD setzen)") from None
+        cls.addClassCleanup(chrome.close)
+        cls.seite = chrome.new_page(viewport={"width": 1920, "height": 1080})
+
+    def pruefe(self, erwartet: bool, faelle: dict[str, str]) -> None:
+        for name, rumpf in faelle.items():
+            with self.subTest(name):
+                self.seite.set_content(f"<!doctype html><body>{rumpf}</body>")
+                self.assertEqual(self.seite.evaluate(pruefungen.BEREIT_JS), erwartet)
+
+    def test_titel(self):
+        self.pruefe(True, {"sichtbar": "<article><h1>Titel</h1></article>",
+                           "ein verborgener davor": "<article hidden><h1>Eins</h1></article><article><h1>Zwei</h1></article>"})
+        self.pruefe(False, {
+            "keiner": "<article><p>Text</p></article>",
+            "außerhalb eines Beitrags": "<h1>Anmelden</h1><article><p>Text</p></article>",
+            "leer": "<article><h1> <br></h1></article>",
+            "halb eingeblendet": '<article style="opacity:.5"><h1>Titel</h1></article>',
+            "visibility:hidden": '<article style="visibility:hidden"><h1>Titel</h1></article>',
+            "display:none": '<article style="display:none"><h1>Titel</h1></article>',
+            "unter dem Fenster": '<article style="position:absolute;top:1080px"><h1>Titel</h1></article>',
+            "links vom Fenster": '<article style="position:absolute;left:-500px;width:500px"><h1>Titel</h1></article>',
+        })
+
+    def test_bilder(self):
+        gut = f'src="data:image/png;base64,{base64.b64encode(LOGO).decode()}"'
+        def mit(bild: str) -> str:
+            return f'<article><h1>Titel</h1></article>{bild}'
+        self.pruefe(True, {
+            "geladen": mit(f'<img {gut} width="40" height="40">'),
+            # Ohne Adresse oder unbrauchbar, aber nicht zu sehen
+            "opacity:0": mit('<img width="40" height="40" style="opacity:0">'),
+            "visibility:hidden": mit('<img src="data:image/png;base64,AAAA" width="40" height="40" style="visibility:hidden">'),
+            "in einem verborgenen Teil": mit('<div style="opacity:0"><img width="40" height="40"></div>'),
+            "display:none": mit('<img width="40" height="40" style="display:none">'),
+            "außerhalb des Fensters": mit('<img width="40" height="40" style="position:absolute;top:1080px">'),
+        })
+        self.pruefe(False, {
+            "sichtbar ohne Adresse": mit('<img width="40" height="40">'),
+            "sichtbar und unbrauchbar": mit('<img src="data:image/png;base64,AAAA" width="40" height="40">'),
+        })
 
 
 class RendernGrenzen(quellseite.MitServer):

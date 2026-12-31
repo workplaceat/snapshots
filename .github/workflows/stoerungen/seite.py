@@ -173,7 +173,7 @@ def _dokument(inhalt: str, titel: str, nummer: str = "", stand: datetime | None 
 def meldungsseite(meldung: Meldung, nummer: int, gesamt: int, stand: datetime, nur_geplant: bool = False) -> str:
     """
     Eine Meldung. nummer/gesamt: „Meldung 3 von 10“, stand: wann der Feed erstellt wurde, nur_geplant: Der Feed ist
-    ausgefallen und aktuelle Störungen fehlen; das steht dann in der Fußleiste.
+    ausgefallen oder steht still, und aktuelle Störungen fehlen; das steht dann in der Fußleiste.
     """
     kennzeichen = linien.kennzeichen(meldung.linien, meldung.titel, meldung.quelle)
     satz = masse.satz(meldung.titel, meldung.text, bool(meldung.zeit), bool(kennzeichen))
@@ -196,7 +196,7 @@ def leerseite(stand: datetime) -> str:
 
 
 def platzhalter() -> str:
-    """Falls der Feed nicht zu haben ist und es auch nichts Geplantes gibt, ebenso für den allerersten Lauf."""
+    """Falls der Feed nicht zu haben ist oder stillsteht und es auch nichts Geplantes gibt, ebenso für den allerersten Lauf."""
     return _dokument('<div class="hinweis">Störungsmeldungen derzeit nicht verfügbar</div>', NAME)
 
 
@@ -211,5 +211,6 @@ def uebersicht(anzahl: int, feed_url: str) -> str:
         f"<h1>{html.escape(NAME)}</h1>\n<ul>\n{links}\n</ul>\n"
         f'<p>Inoffiziell, ohne Gewähr. Alle Meldungen stammen aus dem <a href="{feed_url}">RSS-Feed</a> und sind '
         f'gekürzt und bearbeitet. Quellen: Wiener Linien und Stadt Wien – data.wien.gv.at (<a href="{herkunft.CC_BY}">'
-        f'CC BY 4.0</a>), © ÖBB; Näheres in den <a href="{herkunft.HINWEISE}">Hinweisen zum Feed</a>.</p>\n'
+        f'CC BY 4.0</a>), © ÖBB. Verspätungen der S-Bahn – {html.escape(herkunft.angabe("VOR/VAO"))}. '
+        f'Näheres in den <a href="{herkunft.HINWEISE}">Hinweisen zum Feed</a>.</p>\n'
     )

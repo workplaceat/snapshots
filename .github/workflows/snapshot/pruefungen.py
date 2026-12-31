@@ -17,10 +17,11 @@ from .kurzcode import typname
 # <img> fertig sind und keine Einblendung mehr läuft. Die Seite blendet Text und Bild rund 0,5 s lang
 # ein; ein zu frühes Bild wäre blass oder ohne Foto.
 #
-# Geprüft wird nur, was gerade zu sehen ist: Zeigt eine Seite mehrere Beiträge im Wechsel, dürfen die
-# gerade verborgenen die Aufnahme nicht aufhalten. Lange Abläufe (z. B. ein Fortschrittsbalken über die
-# Anzeigedauer) gelten als Dauerbewegung und werden nicht abgewartet – nur, was in den nächsten
-# Sekunden endet. Das Foto selbst ist ein CSS-Hintergrund; ob es geladen ist, sieht nur netz.Netz.
+# Geprüft wird nur, was gerade zu sehen ist, für Titel und <img> gleich: voll eingeblendet, nicht verborgen und
+# im Fenster. Zeigt eine Seite mehrere Beiträge im Wechsel, dürfen die gerade verborgenen die Aufnahme nicht
+# aufhalten. Lange Abläufe (z. B. ein Fortschrittsbalken über die Anzeigedauer) gelten als Dauerbewegung und
+# werden nicht abgewartet – nur, was in den nächsten Sekunden endet. Das Foto selbst ist ein CSS-Hintergrund;
+# ob es geladen ist, sieht nur netz.Netz.
 #
 # Ohne sichtbaren Beitragstitel ist die Seite nie bereit, auch nicht mit einem großen Bild: Eine Anmelde-
 # oder Fehlerseite mit Bild sähe genauso aus, ebenso ein Beitrag, dessen Text erst noch kommt.
@@ -44,7 +45,7 @@ BEREIT_JS = """
   if (![...document.querySelectorAll('article h1')].some(h => h.textContent.trim() && voll_sichtbar(h))) return false;
   if (document.fonts.status !== 'loaded') return false;
   for (const i of document.images) {
-    if (im_bild(i) && (!i.complete || i.naturalWidth === 0)) return false;
+    if (voll_sichtbar(i) && (!i.complete || i.naturalWidth === 0)) return false;
   }
   for (const a of document.getAnimations()) {
     if (a.playState !== 'running' || !a.effect) continue;
