@@ -29,7 +29,8 @@ import requests
 from .. import modell, sonne
 from ..modell import Block, DatenFehler, Stand, Stunde, Tag
 from ..ort import BREITE, HOEHE, LAENGE
-from ..wettercodes import BEDECKT, nach_sonne
+from ..wettercodes import BEDECKT, nach_sonne, staerke
+from ..zeitrechnung import ist_nach, plus
 from .abruf import hole, json_objekt
 
 DATEI = "metno.json"
@@ -71,11 +72,13 @@ def _gueltig_bis(ablauf: Optional[str], jetzt: datetime) -> Optional[datetime]:
         zeit = parsedate_to_datetime(ablauf).astimezone(modell.WIEN)  # type: ignore[arg-type]
     except (TypeError, ValueError, OverflowError):
         return None
-    return min(zeit, jetzt + MAX_GUELTIG) if zeit > jetzt else None
+    return min(zeit, plus(jetzt, MAX_GUELTIG), key=datetime.timestamp) if ist_nach(zeit, jetzt) else None
 
 
 def stand(antwort: dict, jetzt: datetime) -> Stand:
-    return Stand(jetzt, stunden_einlesen(antwort), einlesen(antwort), _gueltig_bis(antwort.get(ABLAUF), jetzt))
+    neu = Stand(jetzt, stunden_einlesen(antwort), einlesen(antwort), _gueltig_bis(antwort.get(ABLAUF), jetzt))
+    modell.nicht_veraltet((antwort["properties"].get("meta") or {}).get("updated_at"), jetzt, "metno.updated_at")
+    return neu
 
 
 def symbolcode(symbol: str) -> int:
@@ -140,7 +143,7 @@ def stunden_einlesen(daten: dict) -> tuple[Stunde, ...]:
     Stunde hat keinen; dort gilt das Symbol der Stunde danach, die Menge bleibt offen.
     """
     stunden = []
-    davor: tuple[datetime, int, Optional[float]] | None = None  # (Ende der Stunde, Code, Menge)
+    davor: tuple[float, int, Optional[float]] | None = None  # (Ende der Stunde als timestamp, Code, Menge)
     for eintrag in _reihe(daten):
         if not isinstance(eintrag, dict):
             continue
@@ -150,25 +153,30 @@ def stunden_einlesen(daten: dict) -> tuple[Stunde, ...]:
             continue  # ab hier nur noch 6-Stunden-Blöcke
         zeit = modell.zeitpunkt(eintrag.get("time"), "metno.time")
         code = symbolcode((eine.get("summary") or {}).get("symbol_code", ""))
-        menge = modell.zahl((eine.get("details") or {}).get("precipitation_amount"), "metno.precipitation_amount")
+        menge = modell.menge((eine.get("details") or {}).get("precipitation_amount"), "metno.precipitation_amount")
         werte = _wolken(eintrag)
-        code_bis, menge_bis = davor[1:] if davor and davor[0] == zeit else (code, None)
+        code_bis, menge_bis = davor[1:] if davor and davor[0] == zeit.timestamp() else (code, None)
         stunden.append(Stunde(
             zeit=zeit,
             temperatur=modell.temperatur(werte.get("air_temperature"), "metno.air_temperature"),  # type: ignore[arg-type]
             code=code_bis,
             ist_tag=sonne.ist_tag(zeit),
             niederschlag=menge_bis,
-            wind=modell.km_h(modell.zahl(werte.get("wind_speed"), "metno.wind_speed")),
-            boeen=modell.km_h(modell.zahl(werte.get("wind_speed_of_gust"), "metno.wind_speed_of_gust")),
-            sonne=_sonnenschein(werte, zeit - timedelta(minutes=30)) if sonne.ist_tag(zeit) else None,
+            wind=modell.wind(werte.get("wind_speed"), "metno.wind_speed"),
+            boeen=modell.wind(werte.get("wind_speed_of_gust"), "metno.wind_speed_of_gust"),
+            sonne=_sonnenschein(werte, plus(zeit, -timedelta(minutes=30))) if sonne.ist_tag(zeit) else None,
         ))
-        davor = (zeit + timedelta(hours=1), code, menge)
+        davor = (zeit.timestamp() + 3600, code, menge)
     return tuple(stunden)
 
 
 def einlesen(daten: dict) -> tuple[Tag, ...]:
-    """Tage (Wiener Datum) aus den 6-Stunden-Blöcken; nur Tage mit mindestens drei Blöcken."""
+    """
+    Tage (Wiener Datum) aus den 6-Stunden-Blöcken; nur Tage mit mindestens drei Blöcken.
+
+    Ein Regensymbol gibt es erst ab etwa 0,5 mm in sechs Stunden. Was ein Block ohne nennt, zählt nicht: Neben den Wolken
+    stünde sonst eine Menge.
+    """
     bloecke: dict[date, list[tuple[Block, float, float, float]]] = {}
     eintraege = [(modell.zeitpunkt(e.get("time"), "metno.time"), e) for e in _reihe(daten) if isinstance(e, dict)]
     wolken = {zeit.timestamp(): _wolken(e) for zeit, e in eintraege}
@@ -181,9 +189,10 @@ def einlesen(daten: dict) -> tuple[Tag, ...]:
         code = symbolcode((sechs.get("summary") or {}).get("symbol_code", ""))
         hoch = modell.temperatur(d.get("air_temperature_max"), "metno.air_temperature_max")
         tief = modell.temperatur(d.get("air_temperature_min"), "metno.air_temperature_min")
-        menge = modell.zahl(d.get("precipitation_amount"), "metno.precipitation_amount") or 0.0
+        menge = modell.menge(d.get("precipitation_amount"), "metno.precipitation_amount") or 0.0
         block = _nach_sonnenschein(Block(beginn, code), wolken)  # zählt zum Tag seiner Mitte (Wiener Zeit)
-        bloecke.setdefault(block.mitte.date(), []).append((block, hoch, tief, menge))  # type: ignore[arg-type]
+        bloecke.setdefault(block.mitte.date(), []).append(
+            (block, hoch, tief, menge if staerke(code) else 0.0))  # type: ignore[arg-type]
 
     tage = []
     for datum in sorted(bloecke):

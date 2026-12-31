@@ -150,7 +150,7 @@ def seite_aufnehmen(browser, adresse: str, host: str, frist: float) -> tuple[byt
     """
     Lädt die Seite, wartet auf den fertigen Beitrag und liefert (PNG-Daten, Kennzahlen).
     Löst Fehlschlag aus, wenn das Bild nicht übernommen werden darf. frist: time.monotonic()-Zeitpunkt,
-    bis zu dem alle Seiten fertig sein müssen.
+    bis zu dem diese Seite fertig sein muss.
     """
     kontext = None
     try:

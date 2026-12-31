@@ -51,9 +51,19 @@ ZU_KLEIN = png(10, 10, 50)        # gültiges PNG unter 20 KB
 
 class _Handler(http.server.SimpleHTTPRequestHandler):
     abrufe: list[str] = []  # alle angefragten Pfade
+    testende = threading.Event()   # gibt hängende Antworten wieder frei
 
     def do_GET(self):  # noqa: N802
         _Handler.abrufe.append(self.path)
+        if self.path.startswith("/haengt/"):
+            # Die Antwort beginnt und kommt dann nicht weiter
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(ALTES_BILD)))
+            self.end_headers()
+            self.wfile.write(ALTES_BILD[:100])
+            self.wfile.flush()
+            _Handler.testende.wait(60)
+            return
         if self.path.startswith("/fehler500/"):
             self.send_error(500)
             return
@@ -84,6 +94,9 @@ class SafeFetch(unittest.TestCase):
         (wurzel / "seite" / ID).mkdir(parents=True)
         (wurzel / "seite" / ID / "image.png").write_bytes(ALTES_BILD)
         (wurzel / "leer").mkdir()
+        # Status 200, aber statt des Bildes kommt eine Webseite
+        (wurzel / "webseite" / ID).mkdir(parents=True)
+        (wurzel / "webseite" / ID / "image.png").write_bytes(b"<!doctype html><title>Wartung</title>" * 1000)
         handler = functools.partial(_Handler, directory=str(wurzel))
         cls._server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
         threading.Thread(target=cls._server.serve_forever, daemon=True).start()
@@ -91,11 +104,12 @@ class SafeFetch(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
+        _Handler.testende.set()
         cls._server.shutdown()
         cls._server.server_close()
         cls._srv_dir.cleanup()
 
-    def lauf(self, base: str, lokal: str | None = None) -> tuple[int, str, Path]:
+    def lauf(self, base: str, lokal: str | None = None, skript: Path = SAFE_FETCH) -> tuple[int, str, Path]:
         """
         Führt safe_fetch.sh aus; liefert (Exit-Code, Ausgabe, Ausgabeverzeichnis).
         lokal: Pfad des selbst gerenderten Bildes (4. Argument); None = Aufruf mit nur 3 Argumenten.
@@ -104,7 +118,7 @@ class SafeFetch(unittest.TestCase):
         self.addCleanup(shutil.rmtree, arbeit, True)
         _Handler.abrufe.clear()
         p = subprocess.run(
-            ["bash", str(SAFE_FETCH), ID, base, TS] + ([lokal] if lokal is not None else []),
+            ["bash", str(skript), ID, base, TS] + ([lokal] if lokal is not None else []),
             cwd=arbeit, capture_output=True, text=True, timeout=120,
         )
         ausgabe = p.stdout + p.stderr
@@ -233,7 +247,8 @@ class SafeFetch(unittest.TestCase):
     def test_seite_nicht_erreichbar_ohne_eigenes_bild_bricht_ab(self):
         # Sonst ersetzte das Platzhalterbild das veröffentlichte Bild dauerhaft
         for fall, base in (("nicht erreichbar", f"http://127.0.0.1:{freier_geschlossener_port()}"),
-                           ("Status 500", f"{self.url}/fehler500")):
+                           ("Status 500", f"{self.url}/fehler500"),
+                           ("Webseite statt Bild", f"{self.url}/webseite")):
             with self.subTest(fall=fall):
                 code, log, out = self.lauf(base, self.fehlende_datei())
                 self.assertNotEqual(code, 0)
@@ -241,11 +256,23 @@ class SafeFetch(unittest.TestCase):
                 self.assertFalse((out / "image.png").exists())
 
     def test_eigenes_bild_rettet_lauf_wenn_seite_nicht_erreichbar(self):
-        base = f"http://127.0.0.1:{freier_geschlossener_port()}"
-        code, log, out = self.lauf(base, self.lokale_datei(LOKALES_BILD))
-        self.assertEqual(code, 0)
-        self.assertEqual(self.bild(out), LOKALES_BILD)
-        self.assertNotIn("::error::", log)
+        for base in (f"http://127.0.0.1:{freier_geschlossener_port()}", f"{self.url}/webseite"):
+            with self.subTest(base=base):
+                code, log, out = self.lauf(base, self.lokale_datei(LOKALES_BILD))
+                self.assertEqual(code, 0)
+                self.assertEqual(self.bild(out), LOKALES_BILD)
+                self.assertNotIn("::error::", log)
+                self.nur_bild_und_seite(out)
+
+    def test_haengende_uebertragung_endet_am_zeitlimit(self):
+        # Ohne Zeitlimit hinge der Lauf hier bis zum Limit des Jobs. Hier 1 s statt 30.
+        text = SAFE_FETCH.read_text(encoding="utf-8")
+        self.assertEqual(text.count("--max-time 30"), 1)
+        skript = Path(self.lokale_datei(text.replace("--max-time 30", "--max-time 1").encode("utf-8"), "safe_fetch.sh"))
+        code, log, out = self.lauf(f"{self.url}/haengt", self.fehlende_datei(), skript)
+        self.assertNotEqual(code, 0)
+        self.assertIn("::error::Snapshot 470-842-351: weder neues noch veröffentlichtes Bild verfügbar", log)
+        self.assertFalse((out / "image.png").exists())
 
     # ---- das veröffentlichte Bild kommt nur zum Teil an ----
 

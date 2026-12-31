@@ -25,6 +25,7 @@ def lade() -> dict:
 
 
 def stand(antwort: dict, jetzt: datetime) -> Stand:
+    modell.nicht_veraltet(antwort.get("reference_time"), jetzt, "vorhersage.reference_time")  # Beginn des Modelllaufs
     return Stand(jetzt, einlesen(antwort))
 
 
@@ -51,17 +52,16 @@ def einlesen(daten: dict) -> tuple[Stunde, ...]:
             continue  # einzelne Lücken überspringen
         u = modell.zahl(reihen["10u"][i], "vorhersage.10u")
         v = modell.zahl(reihen["10v"][i], "vorhersage.10v")
-        wind = modell.km_h((u * u + v * v) ** 0.5) if u is not None and v is not None else None
-        menge = modell.zahl(reihen["tp"][i], "vorhersage.tp")  # kg/m² = mm
+        wind = modell.wind((u * u + v * v) ** 0.5, "vorhersage.10u") if u is not None and v is not None else None
         zeit = modell.zeitpunkt(zeiten[i], "vorhersage.timestamps")
         stunden.append(Stunde(
             zeit=zeit,
             temperatur=temp,
             code=int(code),
             ist_tag=sonne.ist_tag(zeit),  # Sonnenstand zur vollen Stunde
-            niederschlag=None if menge is None else max(menge, 0.0),
+            niederschlag=modell.menge(reihen["tp"][i], "vorhersage.tp"),  # kg/m² = mm
             wind=wind,
-            boeen=modell.km_h(modell.zahl(reihen["10fg"][i], "vorhersage.10fg")),
+            boeen=modell.wind(reihen["10fg"][i], "vorhersage.10fg"),
             sonne=sonnenschein[i],
         ))
     return tuple(stunden)

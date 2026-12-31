@@ -3,7 +3,7 @@
 Einstellungen: Aussehen des Bildes, Zeitlimits, Grenzwerte. Kein Verhalten.
 
 Aussehen: Browser (siehe browser.py), Fenstergröße, Sprache und Zeitzone sind so gewählt, dass das Bild
-Pixel für Pixel dem des bisherigen Screenshot-Dienstes entspricht (auf den Runnern gemessen).
+Pixel für Pixel dem des früheren Screenshot-Dienstes entspricht (auf den Runnern gemessen).
 Nicht ohne erneuten Bildvergleich ändern.
 """
 
@@ -33,7 +33,7 @@ def _sekunden(name: str, standard: float) -> float:
 ZEIT_BROWSERSTART_S = _sekunden("SNAPSHOT_ZEIT_BROWSERSTART_S", 60)
 ZEIT_LADEN_S = _sekunden("SNAPSHOT_ZEIT_LADEN_S", 30)      # bis das Dokument geladen ist
 ZEIT_BEREIT_S = _sekunden("SNAPSHOT_ZEIT_BEREIT_S", 25)    # danach, bis der Beitrag fertig zu sehen ist
-ZEIT_GESAMT_S = _sekunden("SNAPSHOT_ZEIT_GESAMT_S", 150)   # für alle Seiten zusammen
+ZEIT_GESAMT_S = _sekunden("SNAPSHOT_ZEIT_GESAMT_S", 150)   # für alle Seiten zusammen (Verteilung: ablauf.alle_rendern)
 # Zeitlimit für eine einzelne Prüfung in der Seite (siehe pruefungen.trifft_zu)
 PRUEFEN_MS = int(_sekunden("SNAPSHOT_ZEIT_PRUEFEN_S", 0.25) * 1000)
 

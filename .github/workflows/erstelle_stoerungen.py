@@ -10,7 +10,7 @@ Ausgabe:
   public/stoerungen/geplant.json          Ablage: alle Meldungen, daraus entstehen die Seiten
 
 Aufrufe:
-  erstelle_stoerungen.py                  Feed laden, ablegen, alle Seiten daraus schreiben
+  erstelle_stoerungen.py                  Feed laden, ablegen, alle Seiten daraus schreiben (nur Geplantes, wenn er stillsteht)
   erstelle_stoerungen.py --datei XML      Feed aus einer Datei (Tests, Vorschau); --ziel VERZ dazu
   erstelle_stoerungen.py --aus-ablage     nur Geplantes aus geplant.json zeigen (der Feed ist ausgefallen)
   erstelle_stoerungen.py --platzhalter    nur fehlende Seiten durch einen Platzhalter ersetzen

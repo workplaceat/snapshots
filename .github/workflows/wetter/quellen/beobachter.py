@@ -54,4 +54,4 @@ def einlesen(inhalt: bytes) -> Optional[Himmel]:
             raise DatenFehler("Meldung nicht lesbar (himmel)") from None
         if prozent >= 0:
             gemeldet.append(Himmel(zeit.astimezone(WIEN), _stufe(prozent)))
-    return max(gemeldet, key=lambda h: h.zeit, default=None)
+    return max(gemeldet, key=lambda h: h.zeit.timestamp(), default=None)

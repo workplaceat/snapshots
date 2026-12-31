@@ -13,11 +13,12 @@ späteren Tagen zählt dafür die Temperatur zu der Zeit, für die MET Norway de
 Niederschlag und Bewölkung: GeoSphere, Deutscher Wetterdienst und MET Norway stimmen ab (nach_mehrheit()). Regen und
 Gewitter stehen nur da, wenn zwei von ihnen Niederschlag sehen (oder die führende deutlich, sonst also die GeoSphere),
 gezeigt wird das Mittel aller Mengen. Bei den Wolken zählt die mittlere Meinung, bei Tag nach dem Sonnenschein
-(bewoelkung.py). Allein sagt jede der drei zu oft Regen voraus.
+(bewoelkung.py). Allein sagt jede der drei zu oft Regen voraus. Kennt nur eine die Stunde, zählt ihre Menge: Der Deutsche
+Wetterdienst nennt oft Regen und dazu 0,0 mm.
 
 Danach zählt beim Niederschlag die Menge vom Nowcast, soweit er reicht, und in der laufenden Stunde, was die Station schon
-gemessen hat. Das Symbol richtet sich nach der gezeigten Menge (wettercodes.zur_menge()). Nur ein Gewitter lässt der Nowcast
-samt Menge stehen: Neue sieht er nicht kommen.
+gemessen hat. Weniger als 0,1 mm (wettercodes.NASS_AB) zählen als 0. Das Symbol richtet sich nach der gezeigten Menge
+(wettercodes.zur_menge()). Nur ein Gewitter lässt der Nowcast samt Menge stehen: Neue sieht er nicht kommen.
 
 Wie aus der beobachteten Bewölkung die der nächsten Stunden wird, steht in himmel.py.
 
@@ -32,6 +33,7 @@ from typing import Iterable, Optional
 
 from . import bewoelkung, modell, wettercodes
 from .modell import Block, Messung, Stunde, Tag
+from .zeitrechnung import ist_nach, vergangen
 
 ABKLINGEN = 0.75  # so viel von einem Unterschied zur Vorhersage ist eine Stunde später noch übrig
 EINIG_AB = 0.15  # mm in der Stunde: So viel muss es im Mittel aller Quellen sein, damit Regen dasteht
@@ -62,7 +64,7 @@ def mit_temperatur(stunden: tuple[Stunde, ...], tage: tuple[Tag, ...], andere: t
     Verlauf die Quelle zu wechseln, gäbe einen Sprung. Tage, die sie nicht ganz abdeckt, bleiben, wie sie sind.
     """
     werte = {s.zeit.timestamp(): s for s in andere}
-    if any(s.zeit > jetzt and s.zeit.timestamp() not in werte for s in stunden):
+    if any(ist_nach(s.zeit, jetzt) and s.zeit.timestamp() not in werte for s in stunden):
         return None
     neue = tuple(replace(s, temperatur=a.temperatur, waermer=a.waermer, kaelter=a.kaelter)
                  for s in stunden if (a := werte.get(s.zeit.timestamp())))
@@ -79,9 +81,13 @@ def _ist_nass(s: Stunde) -> bool:
 
 
 def _abstimmung(s: Stunde, andere: list[Stunde]) -> Stunde:
-    """s: von der führenden Quelle. Kennt nur sie die Stunde oder fehlt ihr die Menge, gilt ihre Vorhersage allein."""
-    if not andere or s.niederschlag is None:
+    """s: von der führenden Quelle. Fehlt ihr die Menge, bleibt ihr Symbol; kennt nur sie die Stunde, zählt ihre Menge."""
+    if s.niederschlag is None:
         return s if wettercodes.staerke(s.code) else replace(s, code=bewoelkung.stufe(s))
+    if not andere:
+        if wettercodes.ist_nass(s.niederschlag):
+            return replace(s, code=wettercodes.zur_menge(s.code, s.niederschlag, s.temperatur))
+        return replace(s, niederschlag=0.0, code=bewoelkung.stufe(s))
     stimmen = [s, *andere]
     mengen = [x.niederschlag for x in stimmen if x.niederschlag is not None]
     menge = sum(mengen) / len(mengen)
@@ -103,12 +109,13 @@ def nach_mehrheit(stunden: tuple[Stunde, ...], andere: Iterable[tuple[Stunde, ..
 
 def _temperatur_um(stunden: tuple[Stunde, ...], zeit: datetime) -> Optional[float]:
     """Der Verlauf zwischen den Stunden davor und danach; beginnt er erst danach, dessen erste Stunde."""
-    davor = max((s for s in stunden if s.zeit <= zeit), key=lambda s: s.zeit, default=None)
-    danach = min((s for s in stunden if zeit < s.zeit <= zeit + _STUNDE), key=lambda s: s.zeit, default=None)
+    davor = max((s for s in stunden if not ist_nach(s.zeit, zeit)), key=lambda s: s.zeit.timestamp(), default=None)
+    danach = min((s for s in stunden if timedelta(0) < vergangen(zeit, s.zeit) <= _STUNDE),
+                 key=lambda s: s.zeit.timestamp(), default=None)
     if davor is None or danach is None:
         eine = davor or danach
         return eine.temperatur if eine else None
-    anteil = (zeit - davor.zeit) / (danach.zeit - davor.zeit)
+    anteil = vergangen(davor.zeit, zeit) / vergangen(davor.zeit, danach.zeit)
     return davor.temperatur + anteil * (danach.temperatur - davor.temperatur)
 
 
@@ -119,19 +126,20 @@ def _temperatur_ab_messwert(stunden: tuple[Stunde, ...], messung: Messung) -> tu
         return stunden
     unterschied = messung.temperatur - erwartet
     return tuple(replace(s, temperatur=s.temperatur
-                         + unterschied * ABKLINGEN ** max(0.0, (s.zeit - messung.zeit) / _STUNDE)) for s in stunden)
+                         + unterschied * ABKLINGEN ** max(0.0, vergangen(messung.zeit, s.zeit) / _STUNDE)) for s in stunden)
 
 
 def _niederschlag(s: Stunde, nowcast: Optional[Stunde]) -> Stunde:
     menge = nowcast.niederschlag if nowcast else None
     if menge is None or (s.code in wettercodes.GEWITTER and not wettercodes.ist_nass(menge)):
         return s
-    return replace(s, niederschlag=menge, code=wettercodes.zur_menge(s.code, menge, s.temperatur))
+    return replace(s, niederschlag=menge if wettercodes.ist_nass(menge) else 0.0,
+                   code=wettercodes.zur_menge(s.code, menge, s.temperatur))
 
 
 def _schon_gemessen(s: Stunde, messung: Messung) -> Stunde:
-    """Ist in der laufenden Stunde schon etwas gefallen, ist sie nass, gleich was vorhergesagt war."""
-    menge, laeuft = messung.niederschlag or 0.0, s.zeit - _STUNDE < messung.zeit <= s.zeit
+    """Regnet es in der laufenden Stunde schon, ist sie nass, gleich was vorhergesagt war."""
+    menge, laeuft = messung.gefallen, timedelta(0) <= vergangen(messung.zeit, s.zeit) < _STUNDE
     if not laeuft or menge <= (s.niederschlag or 0.0):
         return s
     return replace(s, niederschlag=menge, code=wettercodes.zur_menge(s.code, menge, s.temperatur))

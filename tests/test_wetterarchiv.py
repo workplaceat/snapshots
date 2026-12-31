@@ -10,8 +10,10 @@ an Stelle von GitHub. Benötigt bash, curl und git.
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import http.server
+import io
 import json
 import os
 import re
@@ -21,13 +23,15 @@ import sys
 import tempfile
 import threading
 import unittest
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from hilfen import WORKFLOWS, WURZEL  # noqa: E402
 
 sys.path.insert(0, str(WORKFLOWS))
+import sichere_wetterarchiv  # noqa: E402
 import vergleiche_wetter  # noqa: E402
 from wetter import modell, tagesarchiv  # noqa: E402
 
@@ -60,6 +64,17 @@ class Tage(unittest.TestCase):
             "2026-12/2026-12-30.json": {modell.DWD: eintraege("2026-12-30T22:16+01:00")},
             "2026-12/2026-12-31.json": {modell.DWD: eintraege("2026-12-31T00:16+01:00"),
                                         modell.ANGEZEIGT: eintraege("2026-12-31T00:16+01:00")}})
+
+    def test_abgeschlossen_ist_ein_tag_um_mitternacht_in_wien(self):
+        # Der Runner rechnet in UTC, dort ist es dann noch 23 (im Sommer 22) Uhr am selben Tag
+        quelle = self.ordner / "archiv.json"
+        quelle.write_text(json.dumps({modell.DWD: eintraege("2026-12-31T22:16+01:00")}), encoding="utf-8")
+        for utc, ausgabe in ((datetime(2026, 12, 31, 22, 59), "nichts Neues"), (datetime(2026, 12, 31, 23, 1), "31.12.2026")):
+            with self.subTest(utc=utc), mock.patch.object(sichere_wetterarchiv, "datetime") as uhr, \
+                    contextlib.redirect_stdout(io.StringIO()) as log:
+                uhr.now = lambda zone=None, utc=utc: utc.replace(tzinfo=timezone.utc).astimezone(zone or timezone.utc)
+                self.assertEqual(sichere_wetterarchiv.main([str(quelle), str(self.ordner)]), 0)
+                self.assertEqual(log.getvalue(), f"Wetter-Archiv: {ausgabe}.\n")
 
     def test_was_da_ist_bleibt_unveraendert(self):
         # Das veröffentlichte Archiv begann neu: Vom 30. ist darin nur noch der Abend da

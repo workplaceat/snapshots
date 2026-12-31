@@ -9,7 +9,6 @@ Pixelmaße und Inline-SVG.
 from __future__ import annotations
 
 import html
-from datetime import datetime
 from typing import Optional
 
 from . import farben, modell
@@ -59,7 +58,7 @@ body {{
 main {{ flex: 1; position: relative; }}
 .fuss {{
   height: 40px; flex: none; padding: 0 32px; font-size: 18px; color: {F.gedaempft};
-  display: flex; align-items: center; justify-content: flex-end;
+  display: flex; align-items: center; justify-content: flex-end; text-align: right;
 }}
 .balken {{ background: {F.balken}; color: {F.balken_text}; text-align: center; font-weight: 700; }}
 .gedaempft {{ color: {F.gedaempft}; }}
@@ -86,23 +85,27 @@ QUELLE = _quellen(modell.QUELLEN)
 
 
 def fusszeile(w: modell.Wetter) -> str:
-    """Quellenangabe (Pflicht nach CC BY 4.0). Antwortet gar keine Quelle, auch, von wann die Vorhersage ist."""
+    """
+    Quellenangabe (Pflicht nach CC BY 4.0). Davor, was gerade nicht wie sonst ist: Die Messstation ist ausgefallen, oder keine
+    Quelle hat geantwortet, dann auch, von wann die Vorhersage ist.
+    """
     von = w.vorhersage_von
+    ohne_station = "" if w.aktuell.gemessen else "Messstation ausgefallen · "
     vom = "" if von is None else f"Vorhersage vom {fmt.datum_kurz(von.date())}, {fmt.uhrzeit(von)} Uhr · "
-    return vom + _quellen(w.quellen)
+    return ohne_station + vom + _quellen(w.quellen)
 
 
-def seite(titel: str, stand: Optional[datetime], inhalt: str, css: str = "", fuss: str = QUELLE) -> str:
+def seite(titel: str, w: Optional[modell.Wetter], inhalt: str, css: str = "") -> str:
     """
-    Vollständiges HTML-Dokument mit Kopf (Ort, Datum, Stand) und Quellenangabe.
-    stand=None: Platzhalterseite ohne Datum.
-    fuss: Quellenangabe, siehe fusszeile().
+    Vollständiges HTML-Dokument mit Kopf (Ort, Datum von heute, Stand) und Fußzeile.
+    w=None: Platzhalterseite ohne Datum.
     """
-    zeit = ""
-    if stand is not None:
+    zeit, fuss = "", QUELLE
+    if w is not None:
+        fuss = fusszeile(w)
         zeit = (
-            f'<div class="zeit"><div class="datum">{fmt.datum_lang(stand.date())}</div>'
-            f'<div class="stand">Stand {fmt.uhrzeit(stand)} Uhr</div></div>'
+            f'<div class="zeit"><div class="datum">{fmt.datum_lang(w.heute)}</div>'
+            f'<div class="stand">Stand {fmt.uhrzeit(w.stand)} Uhr</div></div>'
         )
     return (
         "<!DOCTYPE html>\n"

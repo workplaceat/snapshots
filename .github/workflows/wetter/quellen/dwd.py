@@ -23,7 +23,7 @@ from __future__ import annotations
 import io
 import zipfile
 import zlib
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Optional
 from xml.etree import ElementTree
 
@@ -40,9 +40,6 @@ URL = ("https://opendata.dwd.de/weather/local_forecasts/mos/MOSMIX_L/single_stat
 
 # Entpackt sind es etwa 350 KB; mehr als das hier wird nicht gelesen
 MAX_BYTES = 5_000_000
-
-# Alle sechs Stunden kommt eine neue Vorhersage. Weil sie zehn Tage reicht, fiele eine stehengebliebene sonst nicht auf.
-MAX_ALTER = timedelta(hours=24)
 
 _DWD = "{https://opendata.dwd.de/weather/lib/pointforecast_dwd_extension_V1_0.xsd}"
 _NULLPUNKT = 273.15  # Temperaturen kommen in Kelvin
@@ -147,8 +144,7 @@ def einlesen(kml: bytes, jetzt: datetime) -> tuple[Stunde, ...]:
         wurzel = ElementTree.fromstring(kml)
     except ElementTree.ParseError:
         raise DatenFehler("Antwort nicht lesbar (dwd)") from None
-    if jetzt - modell.zeitpunkt(wurzel.findtext(f".//{_DWD}IssueTime"), "dwd.IssueTime") > MAX_ALTER:
-        raise DatenFehler("Vorhersage veraltet (dwd.IssueTime)")
+    modell.nicht_veraltet(wurzel.findtext(f".//{_DWD}IssueTime"), jetzt, "dwd.IssueTime", pflicht=True)
     zeiten = [modell.zeitpunkt(z.text, "dwd.TimeStep") for z in wurzel.iter(f"{_DWD}TimeStep")]
     if not zeiten:
         raise DatenFehler("Antwort unvollständig (dwd.TimeStep)")
@@ -160,7 +156,7 @@ def einlesen(kml: bytes, jetzt: datetime) -> tuple[Stunde, ...]:
     waermer, kaelter = _abstand(temperatur, hoechst, 1), _abstand(temperatur, tiefst, -1)
     stunden = []
     for i, zeit in enumerate(zeiten):
-        kelvin, wetter, regen, sonne_s, prozent = temperatur[i], ww[i], menge[i], sonnenschein[i], regenchance[i]
+        kelvin, wetter, sonne_s, prozent = temperatur[i], ww[i], sonnenschein[i], regenchance[i]
         if kelvin is None or wetter is None:
             continue  # einzelne Lücken überspringen (in der letzten Stunde fehlt ww immer)
         stunden.append(Stunde(
@@ -168,9 +164,9 @@ def einlesen(kml: bytes, jetzt: datetime) -> tuple[Stunde, ...]:
             temperatur=modell.temperatur(round(kelvin - _NULLPUNKT, 2), "dwd.TTT"),  # type: ignore[arg-type]
             code=wettercode(wetter, bewoelkung[i]),
             ist_tag=sonne.ist_tag(zeit),
-            niederschlag=None if regen is None else max(regen, 0.0),
-            wind=modell.km_h(wind[i]),
-            boeen=modell.km_h(boeen[i]),
+            niederschlag=modell.menge(menge[i], "dwd.RR1c"),
+            wind=modell.wind(wind[i], "dwd.FF"),
+            boeen=modell.wind(boeen[i], "dwd.FX1"),
             sonne=None if sonne_s is None else sonne_s / 3600,
             waermer=round(waermer[i], 2),
             kaelter=round(kaelter[i], 2),

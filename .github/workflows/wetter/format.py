@@ -51,9 +51,8 @@ def millimeter(wert: Optional[float]) -> str:
         return STRICH
     if wert < KEIN_NIEDERSCHLAG:
         return "0 mm"
-    if wert < 10:
-        return f"{wert:.1f}".replace(".", ",") + " mm"
-    return f"{runden(wert)} mm"
+    zehntel = runden(round(wert * 10, 6))  # innen nur das Rauschen der Gleitkommarechnung: 2,9499999… mm sind 2,95
+    return f"{zehntel // 10},{zehntel % 10} mm" if zehntel < 100 else f"{runden(wert)} mm"
 
 
 def uhrzeit(zeit: Optional[datetime]) -> str:

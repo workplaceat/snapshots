@@ -16,7 +16,7 @@ Aufruf:
     VARIABLE  Name der Environment-Variable, in der die geheime Adresse der Quellseite steht
 
 Ausgabe: VERZEICHNIS/<ID>.png – nur bei Erfolg. Scheitert eine Seite, gibt es für sie keine Datei
-(und eine Warnung); safe_fetch.sh nimmt dann den Ersatz bzw. behält das alte Bild.
+(und eine Warnung); safe_fetch.sh behält dann das veröffentlichte Bild.
 Ist eine Variable nicht gesetzt, wird die Seite übersprungen (kein Fehler).
 
 Exit-Code: 0 = keine Seite gescheitert, 1 = mindestens eine Seite gescheitert, 2 = falscher Aufruf,

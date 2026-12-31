@@ -27,6 +27,7 @@ from typing import Callable, Mapping, Optional
 from . import modell
 from .modell import DatenFehler, Stand, Wetter
 from .quellen.abruf import AbrufFehler, hole_veroeffentlicht
+from .zeitrechnung import ist_nach, vergangen
 
 DATEI = "archiv.json"
 STUNDEN = 48
@@ -60,7 +61,7 @@ def _schluessel(zeit: datetime) -> str:
 
 def _eintrag(stand: Stand, jetzt: datetime, stunden: int) -> Optional[dict]:
     """Höchstens die nächsten stunden, lückenlos; None, wenn nichts davon da ist."""
-    nach_zeit = {s.zeit.timestamp(): s for s in stand.stunden if s.zeit > jetzt}
+    nach_zeit = {s.zeit.timestamp(): s for s in stand.stunden if ist_nach(s.zeit, jetzt)}
     if not nach_zeit:
         return None
     ab = min(nach_zeit)
@@ -84,8 +85,8 @@ def _ausgangslage(wetter: Wetter) -> dict:
     a = wetter.aktuell
     return {"vorhersage": wetter.quelle, "temperatur_von": wetter.temperatur_von or wetter.quelle,
             "messung": [_schluessel(a.zeit), a.temperatur] if a.gemessen else None,
-            "tage": [[t.datum.isoformat(), t.code, round(t.max, 1), round(t.min, 1), t.niederschlag]
-                     for t in wetter.tage_ab_heute(TAGE)]}
+            "tage": [[t.datum.isoformat(), t.code, round(t.max, 1), round(t.min, 1),
+                      None if t.niederschlag is None else round(t.niederschlag, 1)] for t in wetter.tage_ab_heute(TAGE)]}
 
 
 def _noch_aufzuheben(eintraege: object, jetzt: datetime) -> dict:
@@ -93,7 +94,7 @@ def _noch_aufzuheben(eintraege: object, jetzt: datetime) -> dict:
     behalten = {}
     for schluessel, eintrag in (eintraege.items() if isinstance(eintraege, dict) else ()):
         try:
-            if jetzt - _zeit(schluessel) <= AUFHEBEN:
+            if vergangen(_zeit(schluessel), jetzt) <= AUFHEBEN:
                 behalten[schluessel] = eintrag
         except DatenFehler:
             continue
@@ -103,7 +104,7 @@ def _noch_aufzuheben(eintraege: object, jetzt: datetime) -> dict:
 def ergaenzen(archiv: dict, staende: Mapping[str, Stand], gezeigt: Wetter, jetzt: datetime) -> dict:
     """Neues Archiv mit dem, was dieser Lauf (jetzt) geholt und gezeigt hat."""
     neu = {name: _noch_aufzuheben(archiv.get(name), jetzt) for name in modell.ARCHIVIERT}
-    if any(jetzt - _zeit(s) < ABSTAND for eintraege in neu.values() for s in eintraege):
+    if any(vergangen(_zeit(s), jetzt) < ABSTAND for eintraege in neu.values() for s in eintraege):
         return neu
     for name, stand in {**staende, modell.ANGEZEIGT: Stand(jetzt, gezeigt.stunden)}.items():
         # MET Norway kann eine halbe Stunde älter sein als der Schlüssel (gueltig_bis)

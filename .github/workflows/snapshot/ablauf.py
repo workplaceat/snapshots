@@ -50,7 +50,7 @@ def aufruf_lesen(argumente: list[str]) -> tuple[Path, list[tuple[str, str]]] | N
 
 
 def seite_rendern(chrome: Chrome, kennung: str, adresse: str, host: str, ziel: Path, frist: float) -> bool:
-    """Rendert eine Seite (mit Wiederholung) und speichert das Bild. Liefert True bei Erfolg."""
+    """Rendert eine Seite (mit Wiederholung, höchstens bis frist) und speichert das Bild. Liefert True bei Erfolg."""
     gruende: list[str] = []
     for versuch in range(1, VERSUCHE_JE_SEITE + 1):
         try:
@@ -75,6 +75,21 @@ def seite_rendern(chrome: Chrome, kennung: str, adresse: str, host: str, ziel: P
         return True
     melde("warning", f"Snapshot {kennung}: Rendern fehlgeschlagen ({gruende[-1] if gruende else 'unbekannt'}).")
     return False
+
+
+def alle_rendern(chrome: Chrome, auftraege: list[tuple[str, str, str]], ziel: Path) -> int:
+    """
+    Rendert eine Seite nach der anderen; liefert, wie viele gescheitert sind. Jede bekommt höchstens ihren Anteil an der noch
+    übrigen Zeit, damit langsame Seiten den gesunden danach keine nehmen. Was eine nicht braucht, kommt den nächsten zugute.
+    """
+    ende = time.monotonic() + ZEIT_GESAMT_S
+    gescheitert = 0
+    for nummer, (kennung, adresse, host) in enumerate(auftraege):
+        jetzt = time.monotonic()
+        anteil = (ende - jetzt) / (len(auftraege) - nummer)
+        if not seite_rendern(chrome, kennung, adresse, host, ziel, jetzt + anteil):
+            gescheitert += 1
+    return gescheitert
 
 
 def ausfuehren(argumente: list[str]) -> int:
@@ -133,10 +148,7 @@ def ausfuehren(argumente: list[str]) -> int:
             return 1
         try:
             sag(chrome.zeile(int((time.monotonic() - start) * 1000)))
-            frist = time.monotonic() + ZEIT_GESAMT_S
-            for kennung, adresse, host in auftraege:
-                if not seite_rendern(chrome, kennung, adresse, host, ziel, frist):
-                    gescheitert += 1
+            gescheitert += alle_rendern(chrome, auftraege, ziel)
         finally:
             chrome.beenden()
     return 1 if gescheitert else 0

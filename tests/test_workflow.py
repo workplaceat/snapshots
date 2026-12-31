@@ -3,7 +3,8 @@
 """
 Tests für die Schritte in .github/workflows/snapshots.yml rund um die Snapshots: Installation der Pakete,
 Render-Schritt, Aufruf von safe_fetch.sh und die Verteilung der Secrets auf die Schritte. Dazu der Testlauf
-selbst (.github/workflows/tests.yml): Er darf nicht grün enden, wenn Tests scheitern oder übersprungen werden.
+selbst (.github/workflows/tests.yml): Er darf nicht grün enden, wenn Tests scheitern oder übersprungen werden. Und was für
+alle Workflows gilt: gepinnte Actions, Zeitpläne, Rechte.
 
 Die run-Blöcke werden aus dem Workflow ausgeschnitten und so gestartet, wie es der Runner tut; an die
 Stelle der echten Programme (pip, timeout) treten Ersatz-Skripte. Benötigt bash.
@@ -21,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import time
 import unittest
 from pathlib import Path
 
@@ -94,9 +96,11 @@ class WorkflowSchritt(unittest.TestCase):
                 ergebnis, ausgabe, _ = self.schritt(code)
                 self.assertEqual(ergebnis, 0, ausgabe)
                 if code > 1:
-                    self.assertIn(f"::warning::Snapshots: Rendern abgebrochen (Code {code})", ausgabe)
+                    # Jedes Bild liegt da, sobald es fertig ist: Die Bilder der Seiten davor gehen auch nach einem Abbruch weiter
+                    self.assertEqual(ausgabe, f"::warning::Snapshots: Rendern abgebrochen (Code {code}) – für noch nicht "
+                                              "gerenderte Seiten bleibt das veröffentlichte Bild.\n")
                 else:
-                    self.assertNotIn("::warning::", ausgabe)
+                    self.assertEqual(ausgabe, "")
 
     def test_aufruf_des_skripts(self):
         _, _, argumente = self.schritt(0)
@@ -124,8 +128,8 @@ class WorkflowSchritt(unittest.TestCase):
         self.assertEqual(len(re.findall(r"^\s*run:.*safe_fetch\.sh", text, flags=re.M)), len(aufrufe))
 
     def test_jede_seite_hat_ordner_und_link_auf_der_startseite(self):
-        # Wer eine Seite ergänzt, braucht sie an mehreren Stellen im Workflow. Fehlt der Ordner, scheitert
-        # safe_fetch.sh für diese Seite; fehlt der Link, ist sie auf der Startseite nicht zu finden.
+        # Wer eine Seite ergänzt, braucht sie an mehreren Stellen im Workflow. Fehlt der Link, ist sie auf der
+        # Startseite nicht zu finden; den Ordner legte safe_fetch.sh auch selbst an.
         # Die Secrets heißen nach den ersten drei Ziffern der Kennung: Die dürfen sich nicht wiederholen.
         self.assertEqual(len({kennung[:3] for kennung in KENNUNGEN}), len(KENNUNGEN))
         with tempfile.TemporaryDirectory() as tmp:
@@ -184,7 +188,7 @@ class WorkflowSchritt(unittest.TestCase):
                 with self.subTest(workflow=datei.name, zeile=ort + 1):
                     self.assertIn("persist-credentials: false", [z.strip() for z in zeilen[ort:ende]])
                 geprueft += 1
-        self.assertGreaterEqual(geprueft, 4)   # drei in snapshots.yml, einer in tests.yml
+        self.assertGreaterEqual(geprueft, 5)   # drei in snapshots.yml, je einer in tests.yml und wetter-archiv.yml
 
     def installation(self, schritt: str, modus: str) -> tuple[int, str, list[str]]:
         """
@@ -329,6 +333,10 @@ class WorkflowSchritt(unittest.TestCase):
             "GANZ_OBEN": [None], "NUR_EINS": ["eins"], "DOPPELT": ["eins", "zwei"], "AM_JOB": [None]})
 
 
+def ohne_kommentare(datei: Path) -> str:
+    return re.sub(r"#.*", "", datei.read_text(encoding="utf-8"))
+
+
 def job_text(name: str) -> str:
     """Der Text eines Jobs in snapshots.yml (von „  name:“ bis zum nächsten Job)."""
     zeilen = WORKFLOW.read_text(encoding="utf-8").splitlines()
@@ -341,6 +349,14 @@ def schritte(job: str) -> dict[str, str]:
     """Die Schritte eines Jobs in snapshots.yml: Name → Text des Schritts (bis zum nächsten Schritt)."""
     teile = re.split(r"^      - name: ", job_text(job), flags=re.M)[1:]
     return {teil.splitlines()[0].strip(): teil for teil in teile}
+
+
+def zeitlimits(job: str) -> tuple[int, dict[str, int | None]]:
+    """Zeitlimit eines Jobs und seiner Schritte in Minuten; None: Der Schritt hat keines."""
+    grenze = re.search(r"^    timeout-minutes: (\d+)$", job_text(job).partition("\n    steps:\n")[0], flags=re.M)
+    je_schritt = {name: re.search(r"^        timeout-minutes: ([1-9]\d*)$", text, flags=re.M)
+                  for name, text in schritte(job).items()}
+    return int(grenze[1]), {name: int(limit[1]) if limit else None for name, limit in je_schritt.items()}
 
 
 class Jobs(unittest.TestCase):
@@ -371,6 +387,7 @@ class Jobs(unittest.TestCase):
         self.assertIn("    needs: build-and-publish\n    if: ${{ !cancelled() }}\n", kopf)
         self.assertIn("ERGEBNIS: ${{ needs.build-and-publish.result }}", melden)
         self.assertIn("AUSFAELLE: ${{ needs.build-and-publish.outputs.ausfaelle }}", melden)
+        self.assertIn("\n          ZUSTAENDIG: Origamihase\n", melden)   # wer die Mail bekommt
         self.assertIn("      ausfaelle: ${{ steps.ausfaelle.outputs.ausfaelle }}", job_text("build-and-publish"))
         self.assertIn("\n        id: ausfaelle\n", schritte("build-and-publish")["11b. Ausfälle festhalten"])
 
@@ -410,40 +427,56 @@ class Jobs(unittest.TestCase):
                    for name, text in schritte(job).items() if "continue-on-error" in re.sub(r"#.*", "", text)]
         self.assertEqual(duerfen, ["5d. Archiv der Wettervorhersagen sichern", "6. Selbst gerenderte Bilder übernehmen",
                                    "11b. Ausfälle festhalten", "13. Auf GitHub Pages deployen"])
-        ohne_kommentare = re.sub(r"#.*", "", WORKFLOW.read_text(encoding="utf-8"))
-        self.assertEqual(ohne_kommentare.count("continue-on-error"), len(duerfen))
+        self.assertEqual(ohne_kommentare(WORKFLOW).count("continue-on-error"), len(duerfen))
         wiederholung = schritte("build-and-publish")["15. Deploy wiederholen"]
         self.assertIn("\n        if: steps.deployment.outcome == 'failure'\n", wiederholung)
         self.assertIn("uses: actions/deploy-pages@", wiederholung)
 
-    def test_jeder_schritt_im_render_job_hat_ein_zeitlimit(self):
-        # Nach einem gescheiterten Render-Job läuft der Build-Job weiter (if: !cancelled()). Ob er das auch täte,
-        # wenn der Render-Job selbst in sein Zeitlimit liefe, ist nicht dokumentiert. Deshalb hat jeder Schritt
-        # ein eigenes Limit (dann scheitert nur der Schritt), und zusammen bleiben sie unter dem Limit des Jobs.
-        kopf = job_text("rendern").partition("\n    steps:\n")[0]
-        job_limit = re.findall(r"^    timeout-minutes: (\d+)$", kopf, flags=re.M)
-        self.assertEqual(len(job_limit), 1)
-        limits = {}
-        for name, text in schritte("rendern").items():
-            gefunden = re.findall(r"^        timeout-minutes: ([1-9]\d*)$", text, flags=re.M)
-            self.assertEqual(len(gefunden), 1, f"{name}: genau ein Zeitlimit erwartet")
-            limits[name] = int(gefunden[0])
+    def test_jeder_schritt_hat_ein_zeitlimit(self):
+        # Ein Schritt am Limit scheitert: Nach einem gescheiterten Render-Job läuft der Build-Job weiter
+        # (if: !cancelled()), und einen gescheiterten Build-Job meldet der Job „melden“. Ein Job am Limit gilt dagegen
+        # als abgebrochen, und das meldet niemand. Deshalb bleiben die Schritte zusammen unter dem Limit ihres Jobs.
+        for job in ("rendern", "build-and-publish", "melden"):
+            with self.subTest(job=job):
+                job_limit, limits = zeitlimits(job)
+                # schritte() kennt nur Schritte mit Namen: Einer ohne Namen entginge der Prüfung
+                rumpf = job_text(job).partition("\n    steps:\n")[2]
+                self.assertEqual(len(re.findall(r"^      -(?: |$)", rumpf, flags=re.M)), len(limits),
+                                 f"im Job „{job}“ hat ein Schritt keinen Namen")
+                self.assertEqual([name for name, limit in limits.items() if not limit], [], "ohne Zeitlimit")
+                self.assertLess(sum(limits.values()), job_limit)
+        limits = zeitlimits("rendern")[1]
         self.assertEqual(len(limits), 5, "neuer Schritt im Job „rendern“? Dann die Zahl hier bewusst anpassen")
-        # schritte() kennt nur Schritte mit Namen: Einer ohne Namen entginge der Prüfung oben
-        rumpf = job_text("rendern").partition("\n    steps:\n")[2]
-        self.assertEqual(len(re.findall(r"^      -(?: |$)", rumpf, flags=re.M)), len(limits),
-                         "im Job „rendern“ hat ein Schritt keinen Namen")
-        self.assertLess(sum(limits.values()), int(job_limit[0]))
         # Der Render-Schritt endet durch „timeout --kill-after=15 300“ von selbst, bevor sein Limit greift
         self.assertGreater(limits[RENDER_SCHRITT] * 60, 300 + 15)
+
+    def test_zeitlimits_lassen_platz_fuer_den_ersatz(self):
+        # Hängt eine Quelle, beendet „timeout“ in den Schritten 5 bis 5c das Skript (ZEITLIMIT), und danach kommt der Ersatz
+        # an die Reihe. Das Limit des Schritts darf ihn nicht abschneiden, auch nicht, wenn jeder Abruf dreimal 30 s braucht.
+        abruf = 3 * 30 + 2 * 2
+        limits = zeitlimits("build-and-publish")[1]
+        for schritt, skript, aufrufe, abrufe in (
+                ("5. Küchendienst-Seite erstellen", "kalender", 2, 2 + 1),  # auch „--aus-plan“; Plan zweimal, Seite
+                ("5b. Wetterseiten erstellen", "wetter", 1, 4 + 2),         # vier Seiten, Vorhersage und Archiv
+                ("5c. Störungsseiten erstellen", "stoerungen", 1, 1 + 10)):  # Ablage, zehn Seiten
+            with self.subTest(schritt=schritt):
+                text = (WORKFLOW.parent / f"{skript}_schritt.sh").read_text(encoding="utf-8")
+                (sekunden,) = re.findall(rf'^ZEITLIMIT="\$\{{{skript.upper()}_ZEITLIMIT:-(\d+)\}}"', text, flags=re.M)
+                self.assertGreater(limits[schritt] * 60, aufrufe * int(sekunden) + abrufe * abruf)
+        for schritt in (name for name in limits if "Snapshot" in name):
+            self.assertGreater(limits[schritt] * 60, abruf)
+        self.assertNotIn("_ZEITLIMIT", WORKFLOW.read_text(encoding="utf-8"))   # kürzer setzen es nur die Tests
+        # Einen hängenden Deploy bricht die Action nach 10 Minuten selbst ab und nimmt ihn auf GitHub zurück
+        for schritt in ("13. Auf GitHub Pages deployen", "15. Deploy wiederholen"):
+            self.assertGreater(limits[schritt], 10)
+        self.assertGreater(limits["14. Kurz warten vor erneutem Deploy"] * 60, 60)
 
     def test_kein_workflow_nutzt_einen_cache(self):
         # Einen Cache darf jeder Job schreiben, auch der Render-Job, in dem Chrome den Code der Quellseiten
         # ausführt. Läse ihn später der Build-Job (mit Deploy-Rechten) oder ein anderer Workflow, wäre die
         # Trennung der Jobs umgangen. Deshalb gibt es in keinem Workflow einen Cache.
         for datei in sorted(WORKFLOW.parent.glob("*.y*ml")):
-            ohne_kommentare = re.sub(r"#.*", "", datei.read_text(encoding="utf-8"))
-            self.assertNotRegex(ohne_kommentare, r"(?i)cache", f"{datei.name} nutzt einen Cache")
+            self.assertNotRegex(ohne_kommentare(datei), r"(?i)cache", f"{datei.name} nutzt einen Cache")
 
     def test_weitergegeben_werden_nur_die_bilder(self):
         # Artefakte eines öffentlichen Repos kann jeder angemeldete Nutzer laden
@@ -464,11 +497,6 @@ class Jobs(unittest.TestCase):
         self.assertRegex(sicherung, r"\n        timeout-minutes: [1-5]\n")
         self.assertEqual(WORKFLOW.read_text(encoding="utf-8").count("actions/download-artifact@"), 1)
 
-    def test_actions_sind_per_commit_gepinnt(self):
-        for zeile in WORKFLOW.read_text(encoding="utf-8").splitlines():
-            if "uses:" in zeile:
-                self.assertRegex(zeile, r"uses: [\w.-]+/[\w.-]+@[0-9a-f]{40} # v\d", zeile)
-
     def test_schritte_5_bis_5c_rufen_ihre_skripte(self):
         # Die Logik steht in eigenen Skripten (modular), nicht als Bash im Workflow
         self.assertEqual(schritt_run_block_einzeilig("5. Küchendienst-Seite erstellen"),
@@ -477,6 +505,79 @@ class Jobs(unittest.TestCase):
                          "bash .github/workflows/wetter_schritt.sh")
         self.assertEqual(schritt_run_block_einzeilig("5c. Störungsseiten erstellen"),
                          "bash .github/workflows/stoerungen_schritt.sh")
+
+
+def zeitplaene(datei: Path) -> list[list[str]]:
+    """Die cron-Zeilen eines Workflows, zerlegt in ihre fünf Felder (Minute, Stunde, Tag, Monat, Wochentag; in UTC)."""
+    return [zeile.split() for zeile in re.findall(r"""^ +- cron: ['"](.+?)['"]""", ohne_kommentare(datei), flags=re.M)]
+
+
+class AlleWorkflows(unittest.TestCase):
+    ARCHIV = WORKFLOW.parent / "wetter-archiv.yml"
+    KEEPALIVE = WORKFLOW.parent / "repo-keepalive.yml"
+
+    def test_actions_sind_per_commit_gepinnt(self):
+        for datei in sorted(WORKFLOW.parent.glob("*.y*ml")):
+            zeilen = [z for z in datei.read_text(encoding="utf-8").splitlines() if "uses:" in z]
+            self.assertNotEqual(zeilen, [], datei.name)
+            for zeile in zeilen:
+                with self.subTest(workflow=datei.name, zeile=zeile.strip()):
+                    self.assertRegex(zeile, r"uses: [\w.-]+/[\w.-]+@[0-9a-f]{40} # v\d")
+
+    def test_der_testlauf_darf_nur_lesen(self):
+        # Er führt bei einem PR dessen Code aus, auch den eines Fremden. „pull_request_target“ gäbe ihm die Rechte des Repos.
+        text = ohne_kommentare(TESTS_WORKFLOW)
+        self.assertIn("\npermissions:\n  contents: read\n\n", text)
+        self.assertEqual(text.count("permissions:"), 1)
+        self.assertIn("\n  pull_request:\n", text)
+        self.assertNotIn("pull_request_target", text)
+
+    def test_laufende_laeufe_werden_nicht_abgebrochen(self):
+        # Ein abgebrochener Deploy oder Push ließe etwas Halbes zurück. Nur den Testlauf darf ein neuerer ersetzen.
+        for datei, gruppe in ((WORKFLOW, "pages"), (self.ARCHIV, "wetter-archiv"), (self.KEEPALIVE, "${{ github.workflow }}")):
+            with self.subTest(workflow=datei.name):
+                regel = re.findall(r"^concurrency:\n  group: (.+)\n\s*  cancel-in-progress: (.+)$", ohne_kommentare(datei),
+                                   flags=re.M)
+                self.assertEqual(regel, [(gruppe, "false")])
+
+    def test_zeitplan_der_seiten(self):
+        # Mehrmals je Stunde, aber abseits der vollen und halben Stunde: Dort verwirft GitHub geplante Läufe am häufigsten
+        [(minuten, *uebrige)] = zeitplaene(WORKFLOW)
+        self.assertEqual(uebrige, ["*"] * 4)
+        minuten = [int(m) for m in minuten.split(",")]
+        self.assertGreaterEqual(len(minuten), 2)
+        for minute in minuten:
+            self.assertTrue(5 <= minute % 30 <= 25, minute)
+
+    def test_zeitplan_des_wetterarchivs(self):
+        # Jede Nacht, und zwar nach Mitternacht in Wien (UTC+1 oder +2): Der Tag davor ist dann abgeschlossen
+        [(minute, stunde, *uebrige)] = zeitplaene(self.ARCHIV)
+        self.assertEqual(uebrige, ["*"] * 3)
+        self.assertTrue(0 <= int(stunde) <= 4, stunde)
+        self.assertTrue(5 <= int(minute) % 30 <= 25, minute)
+
+    @unittest.skipUnless(shutil.which("bash") and shutil.which("git"), "bash und git benötigt")
+    def test_keepalive_nach_45_stillen_tagen(self):
+        # GitHub schaltet Zeitpläne nach 60 Tagen ohne Commit ab; der Workflow läuft wöchentlich
+        block = schritt_run_block("Create empty keepalive commit if repository is quiet", self.KEEPALIVE)
+        for tage, commits in ((44, 1), (45, 2)):
+            with self.subTest(tage=tage), tempfile.TemporaryDirectory() as tmp:
+                ordner = Path(tmp)
+                zeit = f"{int(time.time()) - tage * 86400 - 3600} +0000"
+                env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "DEFAULT_BRANCH": "main", "DATE": "heute"}
+
+                def git(*befehl: str) -> str:
+                    return subprocess.run(["git", "-c", "user.name=x", "-c", "user.email=x@example.org", *befehl],
+                                          cwd=ordner, env={**env, "GIT_COMMITTER_DATE": zeit}, check=True,
+                                          capture_output=True, text=True).stdout
+
+                git("init", "--quiet", "--bare", "--initial-branch", "main", "github.git")
+                git("clone", "--quiet", "github.git", "repo")
+                git("-C", "repo", "commit", "--quiet", "--allow-empty", "-m", "alt")
+                git("-C", "repo", "push", "--quiet", "origin", "HEAD:main")
+                p = runner_bash(block, ordner / "repo", env)
+                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+                self.assertEqual(len(git("-C", "github.git", "log", "--format=%s", "main").splitlines()), commits)
 
 
 def schritt_run_block_einzeilig(name: str) -> str:

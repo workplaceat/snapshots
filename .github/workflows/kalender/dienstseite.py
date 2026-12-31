@@ -12,7 +12,7 @@ Zeile, die Karten untereinander (links die Küche im Vanguard-Feld, rechts groß
 einem Wechsel in der Woche die Tage). Rechts auf Weiß das Kachelmosaik aus dem Entwurf des Nutzers
 (assets/kuechendienst-mosaik.jpg, als data:-URI eingebettet: kein Abruf, und die Seite bleibt eine einzige
 Datei, auch wenn der Workflow den veröffentlichten Stand übernimmt). Die Schriftgröße richtet sich nach der
-Zahl der Karten und der Länge des Namens, damit auch lange Teamnamen ins Bild passen.
+Zahl der Karten, der Länge der Namen und danach, ob die Karten auch Tage nennen, damit alles ins Bild passt.
 """
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ MERKMAL = 'class="kuechendienst"'
 
 KEIN_NAME = "nicht eingetragen"
 
-MONATE = ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September",
+MONATE = ("Jänner", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September",
           "Oktober", "November", "Dezember")
 
 # Logo-Zeichen (das „r“ aus zwei Balken) in der Fußleiste, so groß wie auf den OurRiverty-Seiten
@@ -56,6 +56,7 @@ _LOGO = (
     f'<path d="M39 39H0V170H39ZM39 0V39H170V0Z" fill="{HAZE}"/></svg>'
 )
 
+# min-height und overflow an .flaeche: Sonst schöbe zu hoher Inhalt die Fußleiste aus dem Bild
 _CSS = f"""
 * {{ box-sizing: border-box; }}
 html, body {{ margin: 0; padding: 0; }}
@@ -66,7 +67,7 @@ body {{
   display: flex; flex-direction: column;
 }}
 .streifen {{ height: {STREIFEN}px; flex: none; background: {VANGUARD}; }}
-.flaeche {{ flex: 1; display: flex; }}
+.flaeche {{ flex: 1; min-height: 0; overflow: hidden; display: flex; }}
 .links {{
   width: {LINKS_BREITE}px; flex: none; display: flex; flex-direction: column; overflow: hidden;
   background: {GRAU};
@@ -129,12 +130,33 @@ def _masse(anzahl: int) -> tuple[int, int, int]:
     return 240, 44, 26
 
 
+# Zwei Karten, auf denen auch Tage stehen, sind mit einem Namen über zwei Zeilen zu hoch für die Fläche. Dann ist
+# ein Name höchstens so groß, und Küche und Tage sind kleiner als sonst. Es passt auch noch in einer breiteren Schrift.
+WER_NEBEN_TAGEN = 52
+KLEIN_NEBEN_TAGEN = 32
+
 # Platz für den Namen in einer Karte (Breite minus Innenabstand) und die geschätzte Breite eines Zeichens
 # (fette Schrift, Großbuchstaben eingerechnet, als Anteil der Schriftgröße). Lieber etwas zu klein als ein
-# Wort, das mitten im Wort umbricht.
+# Wort, das mitten im Wort umbricht. Für die Küche zählt nur ihr längstes Wort: Darin sind fast alle Buchstaben klein.
 _INNENABSTAND = 48
 _ZEICHENBREITE = 0.72
+_ZEICHENBREITE_KUECHE = 0.65
 _ZEILEN = 2
+
+
+def _laengstes_wort(text: str) -> int:
+    return max((len(wort) for wort in text.split()), default=1)
+
+
+def _groesse_kueche(kueche: str, basis: int, breite: int) -> int:
+    """Schriftgröße für die Küche: so, dass ihr längstes Wort in eine Zeile passt. Sonst stünde es abgeschnitten da."""
+    return min(basis, int((breite - _INNENABSTAND) / (_ZEICHENBREITE_KUECHE * _laengstes_wort(kueche))))
+
+
+def _eine_zeile(wer: str, basis: int, breite: int) -> int | None:
+    """Schriftgröße, mit der der Name in eine Zeile passt; None, wenn sie unter 65 % der Grundgröße läge."""
+    groesse = int((breite - _INNENABSTAND) / (_ZEICHENBREITE * max(len(wer), 1)))
+    return min(basis, groesse) if groesse >= basis * 65 // 100 else None
 
 
 def _groesse_wer(wer: str, basis: int, breite: int) -> int:
@@ -142,12 +164,11 @@ def _groesse_wer(wer: str, basis: int, breite: int) -> int:
     Schriftgröße für einen Namen: kurze Namen in einer Zeile (bis auf 65 % der Grundgröße verkleinert),
     sonst so, dass das längste Wort in eine Zeile und der Name in höchstens zwei Zeilen passt.
     """
+    eine_zeile = _eine_zeile(wer, basis, breite)
+    if eine_zeile is not None:
+        return eine_zeile
     platz = breite - _INNENABSTAND
-    eine_zeile = int(platz / (_ZEICHENBREITE * max(len(wer), 1)))
-    if eine_zeile >= basis * 65 // 100:
-        return min(basis, eine_zeile)
-    laengstes = max((len(w) for w in wer.split()), default=1)
-    groesse = min(basis, int(platz / (_ZEICHENBREITE * laengstes)))
+    groesse = min(basis, int(platz / (_ZEICHENBREITE * _laengstes_wort(wer))))
     zeilen = (len(wer) * _ZEICHENBREITE * groesse) / platz
     if zeilen > _ZEILEN:
         groesse = int(groesse * _ZEILEN / zeilen)
@@ -165,6 +186,10 @@ def wochen_text(montag: date) -> str:
     return f"{links} – {freitag.day}. {MONATE[freitag.month - 1]} {freitag.year}"
 
 
+def _name(dienst: Dienst) -> str:
+    return dienst.wer or KEIN_NAME
+
+
 def _platz(dienst: Dienst, kueche_breite: int) -> int:
     """Breite, die der Name in seiner Karte hat (ohne Küche die ganze Karte)."""
     return KARTENBREITE - (kueche_breite if dienst.kueche else 0)
@@ -175,16 +200,22 @@ def ganze_woche(dienst: Dienst) -> bool:
     return {tag.weekday() for tag in dienst.tage} >= set(range(5))
 
 
+def _zu_hoch(dienste: List[Dienst], basis: int, kueche_breite: int) -> bool:
+    """Zwei Karten, davon eine mit Tagen, und ein Name, der zwei Zeilen braucht (siehe WER_NEBEN_TAGEN)?"""
+    return (len(dienste) == 2 and not all(map(ganze_woche, dienste))
+            and any(_eine_zeile(_name(d), basis, _platz(d, kueche_breite)) is None for d in dienste))
+
+
 def _karte(dienst: Dienst, montag: date, kueche_breite: int, wer_px: int, klein_px: int) -> str:
     teile = [f'<section class="dienst" style="width:{KARTENBREITE}px">']
     if dienst.kueche:
         teile.append(
-            f'<div class="kueche" style="width:{kueche_breite}px;font-size:{klein_px}px">'
+            f'<div class="kueche" style="width:{kueche_breite}px;'
+            f'font-size:{_groesse_kueche(dienst.kueche, klein_px, kueche_breite)}px">'
             f"{html.escape(dienst.kueche)}</div>"
         )
-    wer = dienst.wer or KEIN_NAME
     teile.append('<div class="inhalt">')
-    teile.append(f'<div class="wer" style="font-size:{wer_px}px">{html.escape(wer)}</div>')
+    teile.append(f'<div class="wer" style="font-size:{wer_px}px">{html.escape(_name(dienst))}</div>')
     if not ganze_woche(dienst):
         # Die ganze Woche ist der Normalfall, das wissen die Teams (Nutzer, 18.12.2026): Tage nur bei einem Wechsel
         teile.append(f'<div class="tage" style="font-size:{klein_px}px">{html.escape(tage_text(dienst.tage, montag))}</div>')
@@ -232,7 +263,9 @@ def render_dienstseite(dienste: List[Dienst], montag: date, abgerufen: datetime)
     kalenderwoche = montag.isocalendar()[1]
     if dienste:
         kueche_breite, basis, klein_px = _masse(len(dienste))
-        groessen = [_groesse_wer(d.wer or KEIN_NAME, basis, _platz(d, kueche_breite)) for d in dienste]
+        groessen = [_groesse_wer(_name(d), basis, _platz(d, kueche_breite)) for d in dienste]
+        if _zu_hoch(dienste, basis, kueche_breite):
+            groessen, klein_px = [min(g, WER_NEBEN_TAGEN) for g in groessen], KLEIN_NEBEN_TAGEN
         # Namen möglichst gleich groß: die Größe des Namens, der am meisten Verkleinerung braucht, aber nicht
         # unter 60 % der Grundgröße; ein noch längerer Name wird nur in seiner eigenen Karte kleiner.
         gemeinsam = max(min(groessen), basis * 60 // 100)

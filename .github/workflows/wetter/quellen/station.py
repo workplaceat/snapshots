@@ -35,10 +35,10 @@ def lade() -> dict:
                         {"station_ids": ",".join(STATIONEN)})
 
 
-def _sichtbar(feature: dict, parameter: str, anzahl: int) -> Optional[float]:
+def _sichtbar(feature: dict, parameter: str, anzahl: int, pruefen=modell.zahl) -> Optional[float]:
     """Fehlt so ein Wert, gilt für das Symbol die Vorhersage: kein Grund, auf die übrigen Messwerte zu verzichten."""
     try:
-        return modell.zahl(werte(feature, parameter, anzahl, "messung")[-1], f"messung.{parameter}")
+        return pruefen(werte(feature, parameter, anzahl, "messung")[-1], f"messung.{parameter}")
     except DatenFehler:
         return None
 
@@ -59,9 +59,9 @@ def einlesen(daten: dict) -> Optional[Messung]:
             zeit=zeit,
             temperatur=temp,
             feuchte=modell.zahl(werte(f, "RF", len(zeiten), "messung")[-1], "messung.RF"),
-            wind=modell.km_h(modell.zahl(werte(f, "FF", len(zeiten), "messung")[-1], "messung.FF")),
-            boeen=modell.km_h(modell.zahl(werte(f, "FFX", len(zeiten), "messung")[-1], "messung.FFX")),
-            niederschlag=_sichtbar(f, "RR", len(zeiten)),
+            wind=modell.wind(werte(f, "FF", len(zeiten), "messung")[-1], "messung.FF"),
+            boeen=modell.wind(werte(f, "FFX", len(zeiten), "messung")[-1], "messung.FFX"),
+            niederschlag=_sichtbar(f, "RR", len(zeiten), modell.menge),
             regenzeit=_sichtbar(f, "RRM", len(zeiten)),
             sonne=None if (s := _sichtbar(f, "SO", len(zeiten))) is None else s / 600,
         )

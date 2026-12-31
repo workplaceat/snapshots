@@ -14,6 +14,7 @@ angezeigt werden:
   „Küchendienst-Seite“)
 - 10 Störungsseiten (`public/stoerungen/1/` bis `10/`): je Meldung eines RSS-Feeds zum öffentlichen Verkehr in Wien
   eine Seite (siehe „Störungsseiten“)
+- 4 Wetterseiten (`public/wetter/<Name>/`): aktuelles Wetter und Vorhersage für Wien (siehe „Wetterseiten“)
 - Startseite mit Links (`public/index.html`)
 
 Repo und Pages sind **öffentlich**, ebenso die Action-Logs.
@@ -65,7 +66,7 @@ statt `gap`, kein `min()`/`clamp()`, kein `aspect-ratio`; Grid ohne Not meiden.
 - `tests/test_kalender_schritt.py` – Schritt 5 (`kalender_schritt.sh`) gegen lokalen Server; prüft auch, dass weder
   die ICS-Adresse noch fremde Termine ins Log oder in die veröffentlichten Dateien gelangen
 - `tests/test_kuechendienst.py` – Küchendienst-Seite (nur Küchendienste aus der ICS-Datei, Titel zerlegen,
-  Zusammenfassen, Aussehen für Chromium 56)
+  Zusammenfassen, Aussehen für Chromium 56, in echtem Chrome nachgemessen)
 - `tests/test_safe_fetch.py` – Tests für `safe_fetch.sh` (gegen lokalen HTTP-Server; prüft auch, dass die
   Snapshot-`index.html` byte-identisch bleibt)
 - `tests/test_erstelle_snapshot.py` – Tests für das Render-Skript als Ganzes (nachgebaute Quellseite auf
@@ -73,10 +74,11 @@ statt `gap`, kein `min()`/`clamp()`, kein `aspect-ratio`; Grid ohne Not meiden.
 - `tests/test_snapshot_module.py` – Tests für die einzelnen Module des Render-Skripts (ohne Browser) und für
   den Aufbau (welches Modul welches verwenden darf)
 - `tests/test_workflow.py` – Tests für die Workflow-Schritte (Installation, Render-Schritt, Aufrufe von
-  `safe_fetch.sh`, Verteilung der Secrets), die Trennung der Jobs (Rechte, Artefakt) und den Testlauf in `tests.yml`
+  `safe_fetch.sh`, Verteilung der Secrets), die Trennung der Jobs (Rechte, Artefakt), den Testlauf in `tests.yml` und das,
+  was für alle Workflows gilt (gepinnte Actions, Zeitpläne, `concurrency`)
 - `tests/test_ausfall.py` – Meldung von Ausfällen (lokaler Server spielt GitHub Pages und die GitHub-Schnittstelle)
 - `tests/test_wetterarchiv.py` – Workflow „Wetter-Archiv“ (lokaler Server spielt GitHub Pages, ein lokales Repo GitHub)
-- `tests/hilfen.py`, `tests/quellseite.py` – Hilfen für die Tests: Pfade, PNG-Werkzeuge und Aufruf des Skripts;
+- `tests/hilfen.py`, `tests/quellseite.py` – Hilfen für die Tests: Pfade, PNG-Werkzeuge, Aufruf des Skripts, Nachmessen in Chrome;
   die nachgebaute Quellseite mit ihren Szenarien
 - `requirements.txt` – feste Python-Paketversionen (von beiden Workflows installiert)
 - `assets/kuechendienst-mosaik.jpg` – Kachelmosaik der Küchendienst-Seite (Entwurf des Nutzers), als `data:`-URI
@@ -99,19 +101,19 @@ echte Seite einmal in einem Probelauf rendern (siehe „Geheimhaltung“), denn 
 der bisherigen Seiten (`article h1`). Im
 Workflow: Secret und Paar `<ID>=SNAPSHOT_URL_<…>` am Render-Schritt R4, Ordner in Schritt 4, ein eigener
 `safe_fetch.sh`-Schritt (die Schritte danach rücken eine Nummer weiter), Link auf der Startseite. Dazu
-`MAX_NEUSTARTS` in `einstellungen.py` (Seiten minus 1). In den Tests `KENNUNGEN` in `tests/hilfen.py` und die
-Schrittnummern in `tests/test_workflow.py` anpassen; die Tests prüfen dann jede dieser Stellen.
+`MAX_NEUSTARTS` in `einstellungen.py` (Seiten minus 1) und `SNAPSHOTS` in `ausfall/bereiche.py`. In den Tests `KENNUNGEN` in
+`tests/hilfen.py` und die Schrittnummern in `tests/test_workflow.py` anpassen; die Tests prüfen dann jede dieser Stellen.
 
 ## Fachliche Entscheidungen (vom Nutzer festgelegt)
 
 - **Aus der ICS-Datei werden nur Küchendienste veröffentlicht** (22.12.2026): nur Termine, deren Titel mit dem Wort
-  „Küchendienst“ beginnt (`ANZUZEIGENDE_BEGRIFFE`; bis dahin auch „Materialausgabe“), `CLASS:PRIVATE`/`CONFIDENTIAL`
-  nie. „Besprechung Küchendienst“ oder „Küchendienstplan“ erscheinen nicht, seit 29.12.2026 auch nicht
-  „Küchendienst-Besprechung“: Nach dem Wort darf nur ein Leerzeichen folgen, davor höchstens ein Satzzeichen
-  („Küchendienst: …“, „Küchendienst- …“). Die Regel steht in `filter.py` und `dienste.py`. Beginnt ein echter Küchendienst anders
-  (etwa „Office Küchendienst …“), fehlt er auf der Seite: lieber das als ein fremder Termin. Von
-  einem Küchendienst stehen nur Küche, Team und bei einem Wechsel in der Woche die Tage auf der Seite, nie Uhrzeit,
-  Ort, Beschreibung oder Teilnehmer (Tests: `NurKuechendienste` in `tests/test_kuechendienst.py`).
+  „Küchendienst“ beginnt (`ANZUZEIGENDE_BEGRIFFE`; bis dahin auch „Materialausgabe“), und nur ohne `CLASS` oder mit
+  `CLASS:PUBLIC`: Jede andere Klasse zählt wie privat (Outlook schreibt für „Persönlich“ `X-PERSONAL`). „Besprechung Küchendienst“
+  oder „Küchendienstplan“ erscheinen nicht, seit 29.12.2026 auch nicht „Küchendienst-Besprechung“: Nach dem Wort darf nur ein
+  Leerzeichen folgen, davor höchstens ein Satzzeichen („Küchendienst: …“, „Küchendienst- …“). Die Regel steht in `filter.py` und
+  `dienste.py`. Beginnt ein echter Küchendienst anders (etwa „Office Küchendienst …“), fehlt er auf der Seite: lieber das als ein
+  fremder Termin. Von einem Küchendienst stehen nur Küche, Team und bei einem Wechsel in der Woche die Tage auf der Seite, nie
+  Uhrzeit, Ort, Beschreibung oder Teilnehmer (Tests: `NurKuechendienste` in `tests/test_kuechendienst.py`).
 - **Quelle → Ablage → Anzeige** (29.12.2026, der Nutzer sagt „Cache“): Wetter, Küchendienst und Störungen erstellen ihre
   Seiten immer aus der Ablage, auch wenn die Quelle da ist. So prüft jeder Lauf den Weg mit, auf den es bei einem Ausfall
   ankommt. Bei den Snapshots ist das veröffentlichte Bild selbst die Ablage.
@@ -121,7 +123,8 @@ Schrittnummern in `tests/test_workflow.py` anpassen; die Tests prüfen dann jede
   „Wetterseiten“), zuletzt aus der neuesten abgelegten Vorhersage. Die Snapshots behalten ihr letztes Bild („da
   wir nicht in die Zukunft blicken können“). Fehlt auch die Ablage, bleibt die veröffentlichte Seite stehen, nie ein 404.
   Die Ablagen (`kuechendienst/plan.json`, `stoerungen/geplant.json`, `wetter/vorhersage.json`, dazu das Archiv
-  `wetter/archiv.json`) sind öffentlich und müssen in jedem Deploy dabei sein, sonst sind sie weg. Die ICS-Datei selbst
+  `wetter/archiv.json`) sind öffentlich und müssen in jedem Deploy dabei sein, sonst sind sie weg. Fällt die Quelle aus und ist
+  zugleich unklar, ob es eine Ablage gibt (weder HTTP 200 noch 404), bricht der Lauf deshalb ab. Die ICS-Datei selbst
   wird nie abgelegt.
 - **Kein öffentlicher Kalender mehr** (22.12.2026: „Kalender wird nicht mehr gebraucht, da Küchendienst diesen sehr
   gut ersetzt.“). Die Wochenübersicht Mo–Fr (`public/calendar/`) ist samt Code und Logo-Datei entfernt.
@@ -136,7 +139,7 @@ Schrittnummern in `tests/test_workflow.py` anpassen; die Tests prüfen dann jede
   QR-Codes nur mit Anmeldung funktionieren).
 - **Kein Screenshot-Dienst mehr** (18.12.2026: „PHANTOMJS kann komplett entfernt werden. Ich bin mit unserem
   Dienst extrem zufrieden!“). Der frühere Dienst ist samt Ersatzweg und Bildvergleich entfernt. Scheitert das
-  eigene Rendern, bleibt das veröffentlichte Bild stehen (beim allerersten Lauf ein schwarzer Platzhalter).
+  eigene Rendern, bleibt das veröffentlichte Bild stehen (beim allerersten Lauf ein leerer Platzhalter).
   Die Abweichungen im Bildvergleich der Probezeit (03.–18.12.2026; ab 09.12. bei 287, später bei 470) erklärt
   der Nutzer mit Animationen auf den Seiten; kein Handlungsbedarf. Vorher galt: Dienst dauerhaft als Ersatz
   (03.12.2026), für die vierte Seite 715-733-686 schon keiner mehr (16.12.2026).
@@ -157,12 +160,14 @@ Schrittnummern in `tests/test_workflow.py` anpassen; die Tests prüfen dann jede
   Termine gelten als Wiener Zeit. Früher wurde in Wiener Ortszeit expandiert → UTC-Serien 1 h falsch und
   verschobene Einzeltermine (RECURRENCE-ID) doppelt.
 - Overrides werden über (UID, Zeitpunkt der RECURRENCE-ID) zugeordnet; verglichen wird der Zeitpunkt,
-  nicht die Uhrzeit-Schreibweise, daher auch zonenübergreifend korrekt.
+  nicht die Uhrzeit-Schreibweise, daher auch zonenübergreifend korrekt. Ein Override zählt unter der Zeit, die er ersetzt: Er
+  bleibt also auch, wenn zu seiner neuen Zeit ein anderes Vorkommen liegt oder abgesagt ist. Er ersetzt auch Termine aus
+  RDATE und den Starttermin. `RANGE=THISANDFUTURE` wird nicht ausgewertet (Exchange schreibt es nicht).
 - `EXDATE;VALUE=DATE` schließt **alle Vorkommen an diesem Kalendertag** (Wiener Datum) aus;
-  EXDATE mit Uhrzeit nur genau dieses Vorkommen.
+  EXDATE mit Uhrzeit nur genau dieses Vorkommen. Beides gilt auch für RDATE und den Starttermin.
 - Geänderte Einzeltermine **erben CLASS der Serie** über die UID: Overrides einer Serie mit
-  `CLASS:PRIVATE`/`CONFIDENTIAL` werden nie angezeigt, auch ohne eigenes CLASS. Ebenso entfallen die
-  Overrides einer Serie, deren Serientermin `STATUS:CANCELLED` trägt (früher blieben sie sichtbar).
+  einer anderen Klasse als `PUBLIC` werden nie angezeigt, auch ohne eigenes CLASS. Ebenso entfallen die
+  Overrides einer Reihe (RRULE oder RDATE), deren Termin `STATUS:CANCELLED` trägt.
 - `RDATE` als Datum, Uhrzeit (Dauer wie der Serientermin) oder Zeitraum (`VALUE=PERIOD`, Beginn/Ende oder
   Beginn/Dauer; `zeit.rdate_zeitraum()`). Einen Zeitwert, der weder Datum noch Uhrzeit ist, meldet
   `to_local()` als Fehler (Termin übersprungen und gezählt). Früher stand dort „jetzt“: Ein Zeitraum erschien
@@ -202,13 +207,18 @@ Schrittnummern in `tests/test_workflow.py` anpassen; die Tests prüfen dann jede
   die Seite würde sie durch einen 404 ersetzen; so bleibt die zuletzt veröffentlichte Seite komplett online (nur
   beim echten Erstlauf gibt es einen Platzhalter). Snapshot nicht selbst renderbar
   → altes Bild bleibt (Warnung des Render-Skripts). Pages-Deploy wird bei Fehler nach 60 s einmal wiederholt.
-- Snapshot-Platzhalter (schwarzes 1×1-PNG) nur beim echten Erstlauf, also wenn das veröffentlichte Bild
-  HTTP 404 liefert. Ist es aus anderem Grund nicht abrufbar (Netzwerk, 5xx, Übertragung zweimal abgebrochen)
-  und gibt es auch kein neues Bild, bricht der Lauf ab (`::error::`), damit kein gutes Bild durch den
+- Snapshot-Platzhalter (ein durchsichtiges Pixel, zu sehen ist der fast schwarze Seitenhintergrund) nur beim echten Erstlauf, also
+  wenn das veröffentlichte Bild HTTP 404 liefert. Ist es aus anderem Grund nicht abrufbar (Netzwerk, 5xx, Übertragung zweimal
+  abgebrochen) und gibt es auch kein neues Bild, bricht der Lauf ab (`::error::`), damit kein gutes Bild durch den
   Platzhalter oder durch ein halbes Bild ersetzt wird.
 - Einzelne fehlerhafte Termine werden übersprungen und als `::warning::` gezählt (nur Anzahl, keine Inhalte).
-  Scheitert mehr als die Hälfte (`MAX_FEHLERANTEIL`), endet das Skript mit Code 3 → alte Seite bleibt,
-  statt einer leeren. Unerwartete Ausnahmen fängt `main()` ab und meldet nur den Typ (kein Traceback im Log).
+  Scheitert mehr als die Hälfte aller Termine oder der Küchendienste (`MAX_FEHLERANTEIL`), oder steht in den nächsten 53
+  Wochen kein einziger Küchendienst (leere oder falsch kodierte Datei), endet das Skript mit Code 3: Der bisherige Plan
+  gilt weiter, und der Abruf bleibt fällig. Bis 31.12.2026 hätte ein leerer Kalender den ganzen Jahresplan gelöscht. Unerwartete
+  Ausnahmen fängt `main()` ab und meldet nur den Typ (kein Traceback im Log).
+- **Tröpfelnde Quellen:** Die Zeitlimits von `requests` gelten je Lesevorgang. Kommt immer wieder ein Byte, greifen sie nie. Deshalb
+  beenden die Skripte der Schritte 5, 5b und 5c das Python-Skript nach 200, 480 und 200 Sekunden (`ZEITLIMIT`), danach gilt der
+  Ersatz. Die 480 beim Wetter sind gerechnet: Regulär dauert es höchstens 439.
 - Am Wochenende zeigt die Küchendienst-Seite die vergangene Woche (vom Nutzer am 18.12.2026 akzeptiert).
 - Alle Seiten (Snapshots, Küchendienst, Wetter) laden sich per `<meta http-equiv="refresh" content="1800">` alle
   30 Minuten selbst neu, unabhängig davon, ob EasySignage neu lädt; die Störungsseiten alle 10 Minuten (`600`).
@@ -223,7 +233,7 @@ lädt es in Schritt 6 an dieselbe Stelle, `safe_fetch.sh` (Schritte 7–10, ein 
 4. Argument. Reihenfolge je Seite:
 
 1. das selbst gerenderte Bild (wenn die Datei da ist, ein PNG ≥ 20 KB ist und vollständig ankam, siehe unten),
-2. sonst bleibt das veröffentlichte Bild (beim echten Erstlauf ein schwarzer Platzhalter).
+2. sonst bleibt das veröffentlichte Bild (beim echten Erstlauf ein leerer Platzhalter).
 
 Der Render-Schritt lässt den Lauf nie scheitern (`timeout 300`, am Ende `exit 0`). Der Build-Job läuft auch,
 wenn der Render-Job scheitert (`needs: rendern`, `if: ${{ !cancelled() }}`), und Schritt 6 darf scheitern
@@ -237,11 +247,15 @@ gescheiterten Render-Job läuft der Build-Job weiter. Ob er das auch täte, wenn
 liefe, ist nicht dokumentiert; in den eigenen Schritten kommt es so nicht dazu (für „Set up job“ und
 „Complete job“ gibt es kein eigenes Limit; ob die Nacharbeiten der Actions das Limit ihres Schritts erben,
 ist nicht dokumentiert). R4 endet durch `timeout 300` von selbst,
-sein Limit greift nie. Auch Schritt 6 hat ein Limit (3 Minuten): Ein hängender Download hielte den Lauf sonst
-bis zum Limit des Build-Jobs auf, und es gäbe keinen Deploy. Greift eines dieser Limits, bleiben in diesem Lauf
-die veröffentlichten Bilder. Auf GitHub nachgestellt ist das nicht (dafür bräuchte es einen Wegwerf-Workflow). Wer im Job
-`rendern` einen Schritt ergänzt, gibt ihm einen Namen und ein Limit und trägt die neue Zahl der Schritte im
-Test ein (`test_jeder_schritt_im_render_job_hat_ein_zeitlimit`; er prüft auch die Summe der Limits).
+sein Limit greift nie. Greift eines dieser Limits oder das von Schritt 6 (3 Minuten), bleiben in diesem Lauf
+die veröffentlichten Bilder. Auf GitHub nachgestellt ist das nicht (dafür bräuchte es einen Wegwerf-Workflow).
+
+Auch in den Jobs `build-and-publish` und `melden` hat jeder Schritt ein Limit, zusammen weniger als ihr Job (120 und 10
+Minuten; üblich sind zwei). Ein Schritt am Limit scheitert, und das zählt für die Ausfallmeldung. Ein Job am Limit gälte als
+abgebrochen, und das meldete niemand (so bis 31.12.2026). Die Limits der Schritte 5 bis 5c liegen über dem `ZEITLIMIT` ihrer
+Skripte samt allen Abrufen für den Ersatz, die der Deploys über den 10 Minuten, nach denen die Action selbst abbricht. Wer
+einen Schritt ergänzt, gibt ihm einen Namen und ein Limit (`test_jeder_schritt_hat_ein_zeitlimit` prüft auch die Summen; für
+den Job `rendern` steht dort die Zahl der Schritte).
 
 **Vollständige Bilder:** Bricht die Übergabe aus dem Job `rendern` mittendrin ab, kann ein Teil einer Datei
 liegen bleiben: Dateityp und Größe stimmen, auf dem TV stünde ein halbes Bild. `safe_fetch.sh` übernimmt ein
@@ -255,8 +269,9 @@ Auf den Schlussabschnitt wird dieses Bild bewusst nicht geprüft: Es ist schon o
 machte es nicht besser. Ein halbes Bild käme hier nur durch, wenn die Antwort keine Länge nennt und vorzeitig
 endet; GitHub Pages nennt sie. Ist die veröffentlichte Seite gar nicht erreichbar, steht die Fehlerzeile von
 curl wegen des zweiten Versuchs zweimal im Log. Ebenso zählt für den veröffentlichten Stand der Wetterseiten
-(`wetter_schritt.sh`) und der Küchendienst-Seite (`kalender_schritt.sh`) nur eine Antwort, die curl als vollständig
-meldet; bricht die Übertragung ab, folgen dort ebenfalls weitere Versuche (`--retry-all-errors`).
+(`wetter_schritt.sh`), der Küchendienst-Seite (`kalender_schritt.sh`) und der Störungsseiten (`stoerungen_schritt.sh`), jeweils
+samt Ablage, nur eine Antwort, die curl als vollständig meldet; bricht die Übertragung ab, folgen dort ebenfalls weitere Versuche
+(`--retry-all-errors`).
 
 **Warum das Rendern einen eigenen Job hat** (Audit 03.12.2026): Chrome läuft ohne Sandbox und führt den Code der Quellseiten aus. Im
 Job `rendern` gibt es deshalb keine Deploy-Rechte (`pages`, `id-token` hat nur `build-and-publish`), kein
@@ -286,6 +301,8 @@ Eine hängende Seite oder ein Absturz von Chrome kostet nur das Bild dieser eine
   Prozess vom Skript abstammt und noch derselbe ist (gleiche Startzeit).
 - Ein abgestürztes oder vom Wächter beendetes Chrome wird für die nächste Seite neu gestartet (Klasse `Chrome`,
   höchstens 3 Neustarts je Lauf, einer weniger als Seiten; das reicht, selbst wenn alle vier Seiten hängen).
+- Jede Seite bekommt höchstens ihren Anteil an der noch übrigen Zeit (`alle_rendern()` in `ablauf.py`); was eine schnelle nicht
+  braucht, kommt den nächsten zugute. Bis 31.12.2026 konnten drei langsame Seiten der vierten die ganze Zeit nehmen.
 
 **Aufbau** (modular, siehe „Fachliche Entscheidungen“): `erstelle_snapshot.py` ist nur der Einstieg. Das Paket
 `.github/workflows/snapshot/` hat ein Modul je Aufgabe, jedes mit einer Beschreibung am Dateianfang:
@@ -359,7 +376,8 @@ das Foto ist ein CSS-Hintergrundbild (kein `<img>`). Fotografiert wird erst, wen
 - `BEREIT_JS`: Der Titel eines Beitrags (`article h1`) ist voll sichtbar, die Schriften sind geladen, alle
   sichtbaren `<img>` fertig, und kein Ablauf endet in den nächsten 3 s (also keine Einblendung mehr). Es zählt
   nur, was gerade zu sehen ist: Zeigt eine Seite mehrere Beiträge im Wechsel, halten die gerade verborgenen die
-  Aufnahme nicht auf, ebenso wenig lange Abläufe wie ein Fortschrittsbalken. Ohne sichtbaren Beitragstitel ist
+  Aufnahme nicht auf, ebenso wenig lange Abläufe wie ein Fortschrittsbalken. Sichtbar heißt für Titel und `<img>` dasselbe:
+  voll eingeblendet, nicht verborgen, im Fenster. Ohne sichtbaren Beitragstitel ist
   die Seite nie bereit, auch nicht mit einem großen Bild: Eine Anmelde- oder Fehlerseite sähe genauso aus;
 - Netzwerk ruhig (Klasse `Netz`): keine Anfrage der Arten in `WICHTIGE_ARTEN` mehr unterwegs und 0,5 s Ruhe.
   Nur das schützt vor einem Bild ohne Foto, denn `BEREIT_JS` kann das Hintergrundfoto nicht sehen. Bewusst
@@ -390,7 +408,7 @@ wo ein zweiter Versuch nichts ändert (`bot_schutz`, `umleitung`, `kein_beitrag`
 | `netz_unruhig` | Beitrag da, aber es laufen dauerhaft Anfragen (z. B. das Foto kommt nicht). Auch ein Abruf mit `fetch()`, dessen Antwort die Seite nie liest, gilt als unterwegs (Chrome meldet ihn erst danach als beendet) |
 | `schrift_fehler` | Eine Schrift der Seite ist unbrauchbar (beschädigte Datei) |
 | `bild_ungueltig`, `bild_groesse` | Aufnahme kein PNG ≥ 20 KB in 1920×1080 |
-| `zeitbudget` | 150 s für alle Seiten aufgebraucht |
+| `zeitbudget` | Der Anteil der Seite an den 150 s für alle Seiten ist aufgebraucht |
 | `chrome_abgestuerzt` | Chrome lief nicht mehr (abgestürzt oder vom Wächter beendet) und ließ sich nicht wieder starten, oder die 3 Neustarts je Lauf sind verbraucht |
 | `fehler_<Typ>` | Unerwarteter Fehler beim Rendern (`fehler_TargetClosedError`: Chrome oder die Seite ist abgestürzt. Ein Absturz nur der Seite erscheint je nach Zeitpunkt auch als `fehler_Error`, dem allgemeinen Fehlertyp von Playwright, der auch andere Ursachen hat. War es Chrome selbst, folgt vor dem nächsten Versuch die Zeile `Chrome lief nicht mehr und wurde neu gestartet.`) |
 
@@ -404,8 +422,9 @@ Daneben:
 - Die Zeile `Chrome <Version>, Playwright <Version>, Start … ms, Abbild <Runner-Abbild>.` zeigt, womit
   gerendert wurde. Ändert sich das Bild, lässt es sich so einer neuen Version zuordnen. Endet sie auf
   `, ohne Wächter`, ließ sich die Prozessnummer von Chrome nicht sicher ermitteln: Gerendert wird trotzdem,
-  aber ein hängender Aufruf endete dann erst mit dem `timeout 300` des Schritts (dann blieben die
-  veröffentlichten Bilder). Träte das auf dem Runner auf, zuerst `prozessnummer()` in `browser.py` ansehen.
+  aber ein hängender Aufruf endete dann erst mit dem `timeout 300` des Schritts (dann blieben für
+  die noch nicht gerenderten Seiten die veröffentlichten Bilder). Träte das auf dem Runner auf, zuerst `prozessnummer()` in
+  `browser.py` ansehen.
 - `Chrome lief nicht mehr und wurde neu gestartet.` (einfache Zeile) nach einem Absturz oder Eingriff des Wächters.
 
 **Probezeit** (03.12.–18.12.2026, abgeschlossen): In dieser Zeit holte `safe_fetch.sh` bei jedem Lauf zusätzlich
@@ -527,7 +546,10 @@ dem Riverty-Styleguide. Zuerst war sie eine Alternative zum Kalender, seit 22.12
   Bild, weil es besser erkennbar ist. Jede Karte ist eine breite Zeile: links die Küche im Vanguard-Feld, rechts
   wer (und welche Tage, siehe oben). Untereinander, weil es immer zwei Küchen gibt und die Teams wöchentlich
   wechseln. Farben und Maße in `dienstseite.py`. Schriftgröße und Abstände richten sich nach der Zahl der Karten
-  und der Länge der Namen (`_groesse_wer()`: das längste Wort bricht nie um; alle Namen möglichst gleich groß).
+  und der Länge der Namen (`_groesse_wer()`: das längste Wort bricht nie um; alle Namen möglichst gleich groß). Zwei Karten mit
+  Tagen und einem Namen über zwei Zeilen (etwa in einer Woche mit Feiertag) bekommen eine kleinere Stufe (`WER_NEBEN_TAGEN`),
+  sonst schöben sie die Fußleiste aus dem Bild. Wer Größen ändert, misst nach (`PasstInsBild` in `tests/test_kuechendienst.py`).
+  Monate österreichisch wie auf den Wetterseiten („Jänner“, seit 31.12.2026).
   Für Chromium 56: kein JavaScript, nur Flexbox mit `margin`, kein `gap`/Grid/`min()`/`clamp()` (prüft
   `test_tv_tauglich`).
 - Styleguide-Schrift (GT Ultra) gibt es auf dem TV nicht; wie bei den Wetterseiten die Systemschrift.
@@ -546,7 +568,8 @@ dem Riverty-Styleguide. Zuerst war sie eine Alternative zum Kalender, seit 22.12
   Seite (auch nach einer Änderung an `filter.py` oder `dienste.py`, oder wenn ein Eintrag weg muss): Lauf von Hand starten
   und `kalender_neu` ankreuzen. Den Plan liefert GitHub Pages bis zu zehn Minuten alt aus; ein Lauf, der so kurz danach
   startet, könnte noch den vorigen übernehmen.
-- Fehlerverhalten (`kalender_schritt.sh`): Lässt sich die Seite auch aus dem Plan nicht erstellen, wird der
+- Fehlerverhalten (`kalender_schritt.sh`): Ist die Quelle aus und der veröffentlichte Plan weder mit 200 noch mit 404 zu bekommen,
+  holt der Schritt ihn noch einmal und bricht sonst den Lauf ab. Lässt sich die Seite auch aus dem Plan nicht erstellen, wird der
   veröffentlichte Stand übernommen (Merkmal `class="kuechendienst"`); beim echten Erstlauf (404) ein Platzhalter
   (`erstelle_kalender.py --platzhalter`), sonst Abbruch des Laufs.
 
@@ -558,15 +581,15 @@ Wirklich zuverlässig nur mit externem Auslöser. **Seit 02.12.2026 eingerichtet
 → `POST /repos/workplaceat/snapshots/actions/workflows/snapshots.yml/dispatches` mit `{"ref":"main"}`,
 Zeitplan `15,45 * * * *` (Europe/Vienna), also rund um die Uhr alle 30 Minuten; :00/:30 bleibt für einen zweiten
 Auslöser frei. Vom 03. bis 30.12.2026 galt `15,45 7-18 * * 1-5` (Mo–Fr 7:15–18:45): Nachts und am Wochenende lief nur der
-GitHub-Cron, vier- bis sechsmal am Tag mit Lücken bis zu sieben Stunden. Umgestellt hat der Nutzer das für das
+GitHub-Cron, ein- bis sechsmal am Tag mit Lücken bis zu 18 Stunden. Umgestellt hat der Nutzer das für das
 Wetter-Archiv, das alle drei Stunden einen Eintrag bekommen soll. Ein Auslöser genau alle drei Stunden wäre zu knapp:
 Läuft Schritt 5b ein paar Sekunden früher als beim vorigen Mal, sind die drei Stunden (`ABSTAND` in `archiv.py`) noch nicht
 um, und der Eintrag entfällt. Token: fine-grained
 `snapshots-cron-job-org` (nur dieses Repo, Actions: Read & Write). Läufe dieses Auslösers erscheinen als
 `workflow_dispatch`. Scheitert ein Aufruf, schickt cron-job.org eine Mail (schon nach dem ersten Fehlschlag; Stand 30.12.2026).
 Läuft das Token ab oder wird es neu erzeugt, muss es in cron-job.org im Header `Authorization` ersetzt werden.
-Die neuen Cron-Zeiten sind seit 02.12.2026, 17:11 UTC auf `main`; ihre Wirkung ist noch nicht bewertet.
-Dafür nur geplante Läufe ab diesem Zeitpunkt zählen (mindestens eine Woche abwarten):
+Die neuen Cron-Zeiten sind seit 02.12.2026, 17:11 UTC auf `main` und haben nichts gebracht (am 31.12.2026 gezählt): 3,2
+geplante Läufe am Tag vom 04. bis 30.12., im November waren es 3,3. Nachzählen:
 `gh api "repos/workplaceat/snapshots/actions/runs?event=schedule&per_page=100"`.
 Nach dieser Änderung kam rund 46 h lang kein geplanter Lauf (02.12. 09:14 bis 04.12. 07:17 UTC). Am 03.12.2026
 um 10:49 UTC hat Michael den Workflow als workplaceat aus- und wieder eingeschaltet (Tipp des GitHub-Supports,
@@ -590,11 +613,12 @@ kommen, steht in `docs/wetter-auswertungen.md`.
   Anzeige“, „sehr modular und clever“): `sammeln.py` holt alle `quellen/` gleichzeitig (`geosphere`, `dwd`, `metno`,
   `nowcast`, `station`, `beobachter`; gemeinsam `abruf`, `datahub`) und füllt die Ablage (`ablage.py`), `auswahl.py` entscheidet
   allein aus ihr, was gezeigt wird → `modell.zusammenfuehren()` → `seiten/<seite>.py`; dazu `wettercodes`, `sonne`, `symbole`,
-  `format`, `layout`, `farben`, `ort`. Welches Modul welches verwenden darf, prüft `Aufbau` in `tests/test_wetter.py`.
-  Neue Quelle = neues Modul in `quellen/` + Name in `modell.py` + Eintrag in `VORHERSAGEN` (`quellen/__init__.py`): Damit
-  steht sie in Ablage und Archiv; gezeigt wird sie erst, wenn `auswahl.py` sie nimmt. `abgleich.py` stimmt Messwert, Nowcast
-  und Vorhersage aufeinander ab, `bewoelkung.py` sagt, wie bewölkt eine trockene Stunde aussieht, `himmel.py` richtet Symbol
-  und Bewölkung danach, was gerade zu sehen ist.
+  `format`, `layout`, `farben`, `ort` und `zeitrechnung` (Zeitpunkte vergleichen und abziehen; nie `<` oder `-` zwischen zwei
+  Wiener Zeiten, das geht in der Nacht der Zeitumstellung schief). Welches Modul welches verwenden darf, prüft `Aufbau` in
+  `tests/test_wetter.py`. Neue Quelle = neues Modul in `quellen/` + Name in `modell.py` + Eintrag in `VORHERSAGEN`
+  (`quellen/__init__.py`): Damit steht sie in Ablage und Archiv; gezeigt wird sie erst, wenn `auswahl.py` sie nimmt. `abgleich.py`
+  stimmt Messwert, Nowcast und Vorhersage aufeinander ab, `bewoelkung.py` sagt, wie bewölkt eine trockene Stunde aussieht,
+  `himmel.py` richtet Symbol und Bewölkung danach, was gerade zu sehen ist.
   Einstieg `.github/workflows/erstelle_wetter.py`, Workflow-Schritt **5b** (eigener Schritt, ohne Secrets).
   Neue Seite = neues Modul in `seiten/` + Eintrag in `SEITEN`; der Workflow liest die Liste über
   `erstelle_wetter.py --liste`.
@@ -623,7 +647,8 @@ kommen, steht in `docs/wetter-auswertungen.md`.
     im Archiv), im Log steht „MET Norway vom … gilt noch bis …“.
 - Wettercodes sind die GeoSphere-Symbolcodes `sy` 1–32 (Liste aus der „Hilfestellung“-PDF zum Datensatz);
   MET-Symbole werden darauf abgebildet (`metno.symbolcode()`). Keine Regenwahrscheinlichkeit verfügbar → die
-  Seiten zeigen Niederschlagsmengen (mm). „Gefühlt“ = Windchill aus Messwerten (ab 5 km/h, bis 10 °C).
+  Seiten zeigen Niederschlagsmengen (mm). „Gefühlt“ = Windchill aus Messwerten (ab 5 km/h, bis 10 °C;
+  ohne Windwert steht bis 10 °C nichts da).
   Auch die Grenzen sind die der GeoSphere (an ihren Läufen vom 30.12.2026 nachgerechnet): Niederschlag ab 0,1 mm in der Stunde,
   „normal“ ab 1 mm, „stark“ ab 5 mm; Bewölkung bis 10, 30, 60 und unter 90 %. Die Stärke richtet sich immer nach der gezeigten
   Menge, die Art (Regen, Schauer, Schnee) nach der Vorhersage (`wettercodes.zur_menge()`).
@@ -639,7 +664,9 @@ kommen, steht in `docs/wetter-auswertungen.md`.
   davor, sodass z. B. 21 Uhr im Sommer noch die Sonne zeigte (07.12.2026 geändert).
 - „Heute“ umfasst nur die Zeit vom Stand bis Mitternacht: Die Vorhersage beginnt jetzt, gefallene Mengen
   liefert keine Quelle. Deshalb heißt die Zeile auf der Seite „Jetzt“ „Niederschlag bis 24 Uhr“; Min/Max von
-  „Heute“ gelten ebenso nur für den Rest des Tages.
+  „Heute“ gelten ebenso nur für den Rest des Tages. Ist die letzte Messung älter als die laufende Stunde (die Station antwortet
+  nicht), zählt für die nächsten Stunden, „Heute“ und das Datum im Kopf die letzte volle Stunde (`Wetter.ab`); „Stand“ bleibt
+  die Zeit der Messung.
 - Menge und Symbol gelten für die Stunde bis zur genannten Uhrzeit. Der Wert von 0 Uhr zählt deshalb noch zum Vortag, nur die
   Temperatur zum neuen Tag (`modell._tage_aus_stunden()`; bis 30.12.2026 zählte alles zum neuen Tag).
 - **Temperatur vom Deutschen Wetterdienst** (`modell.TEMPERATUR`, seit 30.12.2026; Idee des Nutzers vom 29.12.: „wir zeigen
@@ -676,11 +703,13 @@ kommen, steht in `docs/wetter-auswertungen.md`.
     Monaten aber nur für morgen gesichert. Über dreieinhalb Jahre bestätigt; ein lernendes Verfahren ist nicht besser.
   - Ein Gewitter der GeoSphere stimmt seit 30.12.2026 mit ab wie jeder Regen; bis dahin galt es immer.
   - Jede der drei zählt aus der Ablage noch 24 Stunden (`MAX_ALTER_ERGAENZUNG`). Danach oder ohne Stundenwerte stimmen nur
-    die übrigen ab (`::warning::`); sind es zwei, müssen beide Regen sehen.
+    die übrigen ab (`::warning::`); sind es zwei, müssen beide Regen sehen. Kennt nur eine die Stunde, zählt ihre Menge: ab 0,1 mm
+    Regen, sonst Wolken und 0 mm (der DWD nennt oft Regen und dazu 0,0 mm).
   - Fällt die GeoSphere aus, führt der DWD, und ihr letzter Lauf aus der Ablage stimmt mit: selbst 18 Stunden älter hilft er noch.
     Bis 30.12.2026 galt der DWD dann allein.
   - Verworfen: ein Spielraum von ein bis drei Stunden, in denen die anderen den Regen sehen dürfen, und die vorigen Läufe der
     GeoSphere mitteln. An den späteren Tagen ist nichts zu tun: MET Norway zeigt Regen dort erst ab 0,5 mm in sechs Stunden.
+    Was ein Block ohne Regensymbol nennt, zählt nicht zur Menge des Tages; sonst stünde dort „Bedeckt, 0,3 mm“ (bis 31.12.2026).
   - Idee für Ende Jänner: die Regenwahrscheinlichkeit von MOSMIX (`R101`). Gezeigt wird sie nirgends, sie steht aber seit 30.12.2026
     im Archiv („regenchance“), damit sich nachrechnen lässt, ob sie besser trifft als die Menge.
 - **Bei Tag zählt der Sonnenschein** (`bewoelkung.py`, seit 30.12.2026; Nutzer: „Sorge für das beste Ergebnis“): Eine
@@ -705,14 +734,19 @@ kommen, steht in `docs/wetter-auswertungen.md`.
      dieselbe Station wie die Messwerte; stündlich, zehn Tage, alle 6 Stunden neu, ein Abruf mit 17 KB. Älter als 24 Stunden gilt sie
      nicht. Die Tage nach übermorgen kommen auch dann von MET Norway (mit der Temperatur des DWD): Die Stunden des DWD nennen so weit
      voraus meist 0 mm, selbst wenn er für den Tag Regen ansagt. Bis 31.12.2026 kamen sie von dort; mit den Daten vom 30.12. wurde so
-     aus „Regen, 5,1 mm“ „Bedeckt, 0 mm“. Nur wenn MET Norway fehlt, bleiben seine Stunden, damit die Woche nicht kürzer wird.
+     aus „Regen, 5,1 mm“ „Bedeckt, 0 mm“. Nur wenn MET Norway fehlt, kommen sie von ihm, auch wenn die GeoSphere führt: Sonst
+     endete die Woche zu früh.
   2. MET Norway (`metno.stunden_einlesen()`): Stundenwerte für rund 2,5 Tage, ohne Böen (globales Modell, 9 km).
   3. die neueste abgelegte Vorhersage (nächster Punkt).
+
+  Als ausgefallen gilt jede Quelle auch bei einem Modelllauf, der älter als 24 Stunden ist (`MAX_ALTER_LAUF`), bei jeder Ausnahme
+  beim Einlesen und bei unmöglichen Werten, MET Norway außerdem, wenn es nicht bis zum sechsten Tag nach heute reicht.
 - **Ablage aller Quellen** (`ablage.py`, Idee des Nutzers, 29.12.2026: „unseren Cache immer mit allen
   verfügbaren Daten aller Quellen befüllen“): Jeder Lauf holt GeoSphere, DWD und (nach Ablauf) MET Norway und veröffentlicht,
   was kam, mit Abrufzeit als `wetter/vorhersage.json`; von einer ausgefallenen Quelle bleibt der vorige Stand. Antwortet keine,
   entstehen die Seiten aus der neuesten abgelegten (`::warning::`); Messwert, Stunden und Tage bleiben aktuell, und in der
-  Fußzeile steht „Vorhersage vom …“. Fehlt nur MET Norway, kommen die späteren Tage der Woche vom letzten Abruf. Auch die
+  Fußzeile steht „Vorhersage vom …“. Fehlt nur MET Norway, kommen die späteren Tage der Woche vom letzten Abruf, was dann noch
+  fehlt vom DWD. Auch die
   letzte Messung steht darin und gilt bis zu zwei Stunden, wenn die Station nicht antwortet, dazu die zuletzt gemeldete
   Bewölkung (sechs Stunden). Die Fußzeile nennt jeden Wetterdienst, von dem etwas auf der Seite steht. Anlass: Am
   28./29.12.2026 scheiterten 13 von 23 Läufen an der Vorhersage, die Seiten waren bis zu 12 Stunden alt. Die Datei muss in
@@ -734,7 +768,8 @@ kommen, steht in `docs/wetter-auswertungen.md`.
   - Niederschlag: die Menge vom Nowcast. Widerspricht ihr das Symbol der Vorhersage, wird es angepasst
     (`wettercodes.zur_menge()`): Wolken, wenn es trocken bleibt, sonst Regen, Schneeregen oder Schnee nach Temperatur. Ein
     vorhergesagtes Gewitter bleibt, weil der Nowcast nur verschiebt, was schon da ist. Ob er beim Regen besser trifft, ist
-    noch nicht gemessen. In der laufenden Stunde zählt mindestens, was die Station in den letzten zehn Minuten gemessen hat.
+    noch nicht gemessen. Weniger als 0,1 mm zählen als 0. In der laufenden Stunde zählt mindestens, was die Station in den letzten
+    zehn Minuten gemessen hat, und mindestens 0,1 mm, wenn nur ihr Regenmelder anschlägt.
 - **„Jetzt“ und die nächsten Stunden nach dem, was zu sehen ist** (`himmel.py`, seit 30.12.2026; Idee des Nutzers: „Es gibt auch
   öffentliche, aktuelle Daten von Wetterstationen, die wir verwenden könnten“). Davor kam das Symbol für „Jetzt“ aus der Vorhersage.
   - Ob es regnet, sagt die Station Innere Stadt: ab 0,1 mm in den letzten zehn Minuten, oder wenn ihr Regenmelder mindestens fünf
@@ -797,7 +832,8 @@ kommen, steht in `docs/wetter-auswertungen.md`.
   (nur mit Merkmal `class="wetter"` und nur vollständig angekommen: nach einer abgebrochenen Übertragung
   folgen weitere Versuche, siehe „Vollständige Bilder“); HTTP 404 (Erstlauf) → Platzhalter; sonst Abbruch
   des Laufs. Fallen nur Messstation (oder Messung älter als 2 h) oder MET Norway aus → `::warning::`, Seiten
-  trotzdem (aus der Ablage, sonst Werte aus der Vorhersage bzw. Woche kürzer). Meldungen nur mit Fehlertyp, ohne Traceback. Der
+  trotzdem (aus der Ablage, sonst Werte aus der Vorhersage bzw. spätere Tage vom DWD); fehlt die Messstation, steht das auf allen
+  Seiten vorn in der Fußzeile. Meldungen nur mit Fehlertyp, ohne Traceback. Der
   Abbruch, wenn eine Wetterseite weder neu noch veröffentlicht zu haben ist, hält auch Snapshots und Küchendienst
   dieses Laufs auf. Bewusst so belassen (Audit 03.12.2026): Beides zugleich ist selten, der nächste Lauf holt
   es nach, und ein Deploy ohne die Seite ersetzte sie auf dem TV durch einen 404.
@@ -818,8 +854,8 @@ kommen, steht in `docs/wetter-auswertungen.md`.
 - Tests: `tests/test_wetter.py`, `tests/test_wetter_workflow.py` (Schritt 5b, `wetter_schritt.sh`, gegen lokalen Server),
   `tests/test_wetterlagen.py`: jede Seite mit jeder Wetterlage aus `tests/wetterlagen.py` (alle 32 Codes, Nacht,
   Hitze/Kälte, Starkregen, Station/Wind/MET ausgefallen). Vorschau zum Ansehen im Browser:
-  `python tests/wetterlagen.py ZIEL` (schreibt `ZIEL/<wetterlage>/<seite>.html`). Nach Layout-Änderungen die
-  Vorschau im Browser auf Überlauf prüfen (dreistellige Temperaturen, längster Text „Schweres Gewitter mit Schneeregen“).
+  `python tests/wetterlagen.py ZIEL` (schreibt `ZIEL/<wetterlage>/<seite>.html`). Ob alles ins Bild passt, misst `PasstInsBild`
+  in echtem Chrome nach.
 
 ## Störungsseiten (seit Dezember 2026)
 
@@ -837,13 +873,15 @@ Linkliste `public/stoerungen/index.html`; Workflow-Schritt **5c** (ohne Secrets)
   Fassung erst mit dem nächsten Pages-Build an, und davor sitzt ein Zwischenspeicher (10 Minuten), den ein Zusatz in der
   Adresse (`?t=…`) nicht umgeht. Am 22.12.2026 bekam der Lauf von 12:45 von dort noch den Feed von 12:00, obwohl der von
   12:32 im Repo lag; so stand auf den TVs bis 13:16 ein veralteter Stand (dem Nutzer aufgefallen; sein Ziel: alle 30
-  Minuten der neueste Feed). Ist eine Adresse nicht verwendbar, genügt die andere (`::notice::`). Was von wo kam, steht
+  Minuten der neueste Feed). Ist eine Adresse nicht verwendbar, genügt die andere (`::notice::`); das gilt auch, wenn der
+  Stand einer Fassung mehr als eine Stunde in der Zukunft liegt. Was von wo kam, steht
   im Log (`Störungs-Feed: Repo 22.12. 12:32, GitHub Pages 22.12. 12:00`).
 - **Aktualität:** Die Seiten sind so aktuell wie der letzte Lauf von `snapshots.yml` (siehe „Bekanntes Problem“). Bei
   den Auslösern um :15/:45 ist der Feed dann etwa 15 Minuten alt. „Stand“ in der Fußleiste ist die Zeit, zu der der
-  Feed erstellt wurde (`lastBuildDate`), nicht die des Laufs. Ist der Feed älter als 3 Stunden, warnt der Lauf
-  (`FEED_ALT_AB`). Neu laden sich die Seiten alle 10 Minuten (`NEU_LADEN`), passend zur „Refresh rate“ von 10 Minuten
-  in EasySignage; so lange darf der Browser eine Seite von GitHub Pages auch behalten.
+  Feed erstellt wurde (`lastBuildDate`), nicht die des Laufs. Ist der Feed 3 Stunden alt oder älter
+  (`FEED_ALT_AB`), steht er still: Der Lauf warnt, und die Seiten zeigen wie bei einem Ausfall nur Geplantes (seit 31.12.2026;
+  vorher stand am nächsten Tag noch „Heute“ von gestern da). Neu laden sich die Seiten alle 10 Minuten (`NEU_LADEN`), passend zur
+  „Refresh rate“ von 10 Minuten in EasySignage; so lange darf der Browser eine Seite von GitHub Pages auch behalten.
 - **Immer 10 Seiten**, weil in der Playlist feste Adressen stehen. Hat der Feed einmal weniger Meldungen, beginnen die
   übrigen Seiten wieder von vorn; ohne Meldungen steht auf allen „Derzeit sind keine Störungen gemeldet.“.
 - Aufbau: Einstieg `erstelle_stoerungen.py`, Paket `.github/workflows/stoerungen/` mit einem Modul je Aufgabe
@@ -872,8 +910,8 @@ Linkliste `public/stoerungen/index.html`; Workflow-Schritt **5c** (ohne Secrets)
 - **Ablage** (`ablage.py`): Jeder gute Lauf veröffentlicht alle Meldungen des Feeds mit ihren Zeitpunkten als
   `stoerungen/geplant.json` und erstellt die Seiten daraus. Der Dateiname stammt aus der Zeit, als nur Geplantes darin stand.
 - **Bei einem Ausfall des Feeds nur Geplantes** (`geplant.py`, Wunsch des Nutzers, 29.12.2026; „Baustellen waren hier
-  jedoch nur ein Beispiel“): Ist der Feed an keiner Adresse verwendbar, zeigen die Seiten aus der Ablage nur die geplanten
-  Meldungen, solange ihr Ende nicht vorbei ist, mit „(nur Geplantes)“
+  jedoch nur ein Beispiel“): Ist der Feed an keiner Adresse verwendbar oder steht er still, zeigen die Seiten aus der Ablage nur
+  die geplanten Meldungen, solange ihr Ende nicht vorbei ist, mit „(nur Geplantes)“
   in der Fußleiste; gibt es keine, steht dort „Störungsmeldungen derzeit nicht verfügbar“. Der Feed kennzeichnet Geplantes
   nicht, `ist_geplant()` erkennt es an den Zeiten: keine Uhrzeit in der Zeitangabe („Seit 09:32“), und dazu am Vortag
   angekündigt, Ende mindestens 14 Tage nach dem Beginn oder Beginn um Mitternacht (nicht bei der ÖBB). Was nur „Heute“
@@ -881,9 +919,11 @@ Linkliste `public/stoerungen/index.html`; Workflow-Schritt **5c** (ohne Secrets)
   Meldungen sind geplant, vier akute wären fälschlich dabei gewesen. Im Zweifel fehlt lieber eine Baustelle.
 - Fehlerverhalten (`stoerungen_schritt.sh`) wie bei Küchendienst und Wetter: Feed und Ablage nicht verwendbar → je
   Seite veröffentlichten Stand übernehmen (nur mit Merkmal `class="stoerung"` und vollständig angekommen); HTTP 404
-  (Erstlauf) → Platzhalter; sonst Abbruch des Laufs. Meldungen nur mit Fehlertyp, ohne Traceback.
+  (Erstlauf) → Platzhalter; sonst Abbruch des Laufs. Er bricht auch ab, wenn unklar ist, ob es eine Ablage gibt. Meldungen nur mit
+  Fehlertyp, ohne Traceback.
 - Vorschau: `python .github/workflows/erstelle_stoerungen.py --ziel ZIEL`. Das geht auch in Cloud-Sessions: Dort ist zwar
-  GitHub Pages gesperrt (Proxy), die Adresse im Repo des Feeds aber erreichbar. Mit `--datei feed.xml` aus einer Datei.
+  GitHub Pages gesperrt (Proxy), die Adresse im Repo des Feeds aber erreichbar. Mit `--datei feed.xml` aus einer Datei; die
+  erscheint immer ganz, auch wenn ihr Stand alt ist.
 - Tests: `tests/test_stoerungen.py`, `tests/test_stoerungen_workflow.py` (Schritt 5c gegen lokalen Server, der auch den
   Feed spielt).
 
@@ -899,9 +939,11 @@ Workflow ein Issue an und weist es Michael zu (`ZUSTAENDIG` am Schritt M2); GitH
   verhindern, dass zwei gescheiterte Läufe mit Stunden dazwischen eine Meldung auslösen, falls der externe Auslöser
   ausfällt. Der Feed der Störungen gilt ab 90 Minuten Alter als nicht frisch, der Küchendienst, wenn ein fälliger Abruf scheiterte (`kalender/takt.py`). Ein einziger guter Lauf beendet den Ausfall.
 - **Eine Meldung je Ausfall:** höchstens ein offenes Issue je Bereich (alle vier Snapshots teilen sich eines). Es schließt
-  sich, sobald alle Seiten des Bereichs wieder frisch sind. Von Hand geschlossen kommt zum selben Ausfall kein neues.
+  sich, sobald alle Seiten des Bereichs wieder frisch sind. Von Hand geschlossen kommt zum selben Ausfall kein neues, außer für
+  eine Seite, die darin nicht stand. Notizen am besten als Kommentar: Was unter dem Text steht, überschreibt der nächste Lauf.
 - **Bricht der Lauf ab** oder scheitert der Deploy, meldet das ein eigenes Issue nach denselben Regeln, gezählt an den
-  früheren Läufen auf GitHub. Startet der Workflow gar nicht, meldet niemand etwas.
+  letzten 100 Läufen auf GitHub (etwa zwei Tage; dauert es länger, gilt das vorhandene Issue weiter). Auch ein hängender Schritt
+  zählt, denn er scheitert an seinem Zeitlimit. Startet der Workflow gar nicht, meldet niemand etwas.
 - **Weg:** Schritt 11b (`melde_ausfaelle.py pruefen`) liest an den Ablagen ab, wann eine Quelle zuletzt antwortete
   (`frische.py`), und zählt in `public/ausfaelle.json` weiter; die Datei muss in jedem Deploy dabei sein, sonst beginnt die
   Zählung neu. Der Job `melden` schreibt die Issues; nur er hat `issues: write`, ohne Deploy-Rechte und ohne Secrets.
@@ -959,7 +1001,7 @@ Das Render-Skript hat drei Arten von Tests:
   am Job (das gilt auch für Secrets künftiger Schritte) und kommt dort unter dem Namen an, den der Schritt
   liest, am Render-Schritt stehen nur die Adressen der Quellseiten, kein Checkout hinterlegt ein Token,
   nur der Build-Job hat Deploy-Rechte, nur PNGs gehen ins Artefakt, alle Actions sind per SHA gepinnt,
-  jeder Schritt im Job `rendern` und der Download in Schritt 6 haben ein Zeitlimit, kein Workflow nutzt einen
+  jeder Schritt der drei Jobs hat ein Zeitlimit, zusammen weniger als sein Job, kein Workflow nutzt einen
   Cache, und kein anderer Workflow nennt ein Secret. Dazu der Testlauf selbst (`tests.yml`): Er scheitert bei
   gescheiterten und bei übersprungenen Tests.
 

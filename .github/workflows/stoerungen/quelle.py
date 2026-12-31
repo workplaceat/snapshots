@@ -16,7 +16,7 @@ from __future__ import annotations
 import sys
 import time
 import xml.etree.ElementTree as ET
-from datetime import datetime
+from datetime import datetime, timedelta
 from email.utils import parsedate_to_datetime
 
 import requests
@@ -31,6 +31,10 @@ ADRESSEN = {
 
 # Der Feed hat etwa 15 KB. Eine viel größere Antwort ist nicht der Feed.
 MAX_BYTES = 2_000_000
+
+# So weit darf der Stand des Feeds voraus sein (Uhren gehen verschieden). Eine Fassung, die weiter voraus ist, gälte als die
+# neuere, bis die Zeit sie einholt.
+MAX_VORAUS = timedelta(hours=1)
 
 
 class AbrufFehler(Exception):
@@ -58,12 +62,15 @@ def lade_feed(adresse: str, versuche: int = 2, pause: float = 5.0) -> bytes:
 
 
 def _zeitpunkt(text: str | None) -> datetime | None:
-    """Ein Zeitpunkt einer Meldung in Wiener Zeit; None, wenn er fehlt oder nicht lesbar ist (die Meldung gilt trotzdem)."""
+    """
+    Ein Zeitpunkt einer Meldung in Wiener Zeit; None, wenn er fehlt, nicht lesbar ist oder sich nicht umrechnen lässt (das Ende
+    des Jahres 9999 in UTC): Die Meldung gilt trotzdem.
+    """
     try:
         zeitpunkt = parsedate_to_datetime(glaetten(text))
-    except ValueError:
+        return zeitpunkt.astimezone(WIEN) if zeitpunkt.tzinfo else None
+    except (ValueError, OverflowError):
         return None
-    return zeitpunkt.astimezone(WIEN) if zeitpunkt.tzinfo else None
 
 
 def _meldung(item: ET.Element) -> Meldung:
@@ -93,20 +100,29 @@ def feed_einlesen(daten: bytes) -> Feed:
         raise DatenFehler("kein RSS-Kanal")
     try:
         stand = parsedate_to_datetime(glaetten(kanal.findtext("lastBuildDate")))
-    except ValueError:
+        if stand.tzinfo is None:
+            raise DatenFehler("lastBuildDate ohne Zeitzone")
+        stand = stand.astimezone(WIEN)
+    except (ValueError, OverflowError):
         raise DatenFehler("lastBuildDate fehlt oder ist ungültig") from None
-    if stand.tzinfo is None:
-        raise DatenFehler("lastBuildDate ohne Zeitzone")
     alle = map(_meldung, kanal.findall("item"))
-    return Feed(stand=stand.astimezone(WIEN), meldungen=tuple(m for m in alle if m.titel or m.text))
+    return Feed(stand=stand, meldungen=tuple(m for m in alle if m.titel or m.text))
 
 
-def neuester_feed() -> Feed:
+def _fassung(adresse: str, jetzt: datetime) -> Feed:
+    """Die Fassung des Feeds an einer Adresse; unbrauchbar ist sie auch, wenn ihr Stand in der Zukunft liegt."""
+    feed = feed_einlesen(lade_feed(adresse))
+    if feed.stand - jetzt > MAX_VORAUS:
+        raise DatenFehler("Stand liegt in der Zukunft")
+    return feed
+
+
+def neuester_feed(jetzt: datetime) -> Feed:
     """Der Feed in der neueren Fassung. Ist eine Adresse nicht erreichbar oder liefert Unbrauchbares, zählt die andere."""
     feeds: dict[str, Feed] = {}
     for ort, adresse in ADRESSEN.items():
         try:
-            feeds[ort] = feed_einlesen(lade_feed(adresse))
+            feeds[ort] = _fassung(adresse, jetzt)
         except (AbrufFehler, DatenFehler) as e:
             print(f"::notice::Störungen: Feed ({ort}) nicht verwendbar ({e}).")
     if not feeds:

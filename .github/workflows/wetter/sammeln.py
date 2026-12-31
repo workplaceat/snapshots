@@ -1,8 +1,9 @@
 """
 Quellen → Ablage: holt alle Quellen gleichzeitig und legt ab, was brauchbar ist. Von den übrigen bleibt der vorige Stand.
 
-Eine Quelle gilt auch dann als ausgefallen, wenn ihre Daten fehlerhaft sind oder nicht weit genug reichen. Was das für die
-Seiten heißt, entscheidet auswahl.py.
+Eine Quelle gilt auch dann als ausgefallen, wenn ihre Daten fehlerhaft sind oder nicht weit genug reichen, ebenso bei jeder
+anderen Ausnahme beim Einlesen: Baut ein Wetterdienst seine Antwort um, hält das nur ihn auf, nicht die Seiten. Was ein
+Ausfall für sie heißt, entscheidet auswahl.py.
 
 Nennt eine Quelle eine Ablaufzeit (MET Norway), wird sie bis dahin nicht wieder gefragt: Der abgelegte Stand gilt weiter,
 ein Ausfall ist das nicht.
@@ -20,9 +21,6 @@ from . import modell
 from .ablage import Ablage
 from .modell import DatenFehler, Stand
 from .quellen import VORHERSAGEN, beobachter, station
-from .quellen.abruf import AbrufFehler
-
-FEHLER = (AbrufFehler, DatenFehler)
 
 Rohdaten = Callable[[ModuleType], Any]  # Quelle → ihre Antwort (aus dem Netz oder aus einer Datei)
 Ausfaelle = dict[str, Exception]  # je Quelle, die gerade nichts Brauchbares geliefert hat: warum
@@ -33,8 +31,10 @@ def _vorhersage(name: str, rohdaten: Rohdaten, jetzt: datetime) -> tuple[Optiona
     quelle = VORHERSAGEN[name]
     try:
         stand = quelle.stand(rohdaten(quelle), jetzt)
-    except FEHLER as e:
+    except Exception as e:  # noqa: BLE001 – gemeldet wird nur der Typ
         return None, e
+    if name == modell.METNO and not stand.ganze_woche(jetzt):
+        return None, DatenFehler("Zu wenige Vorhersagetage")
     if stand.reicht(jetzt, 1 if name == modell.NOWCAST else modell.MIN_STUNDEN):
         return stand, None
     return (stand if stand.tage else None), DatenFehler("Zu wenige Vorhersagestunden")
@@ -44,7 +44,7 @@ def _von_eben(quelle: ModuleType, rohdaten: Rohdaten) -> tuple[Any, Optional[Exc
     """(Wert, Fehler) von Messstation und Beobachter."""
     try:
         wert = quelle.einlesen(rohdaten(quelle))
-    except FEHLER as e:
+    except Exception as e:  # noqa: BLE001 – gemeldet wird nur der Typ
         return None, e
     return wert, None if wert else DatenFehler("Keine gültigen Werte")
 

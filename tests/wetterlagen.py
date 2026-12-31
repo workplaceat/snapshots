@@ -1,9 +1,10 @@
 """
 Künstliche Wetterlagen zum Testen der Wetterseiten.
 
-Jede Wetterlage ist ein vollständiges `Wetter`-Objekt (aktuelle Werte, Stunden, Tage).
-Damit lässt sich jede Seite mit jedem Wettercode, Extremwerten und Ausfällen erzeugen,
-ohne die APIs abzufragen.
+Jede Wetterlage ist ein vollständiges `Wetter`-Objekt (aktuelle Werte, Stunden, Tage), gebaut wie im
+Betrieb aus Messung und Vorhersagestunden (`modell.zusammenfuehren()`): So sieht auch ein Ausfall aus wie
+dort. Damit lässt sich jede Seite mit jedem Wettercode, Extremwerten und Ausfällen erzeugen, ohne die APIs
+abzufragen.
 
 Vorschau aller Wetterlagen als HTML (z. B. zum Ansehen im Browser):
     python tests/wetterlagen.py ZIELVERZEICHNIS
@@ -14,6 +15,7 @@ from __future__ import annotations
 
 import html
 import sys
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable, Iterable, Optional
@@ -21,7 +23,7 @@ from typing import Callable, Iterable, Optional
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / ".github" / "workflows"))
 
 from wetter import modell, wettercodes  # noqa: E402
-from wetter.modell import WIEN, Aktuell, Stunde, Tag, Wetter  # noqa: E402
+from wetter.modell import WIEN, Messung, Stunde, Tag, Wetter  # noqa: E402
 
 # Mittag: Tagessymbole, Stunden bis in die Nacht
 MITTAG = datetime(2026, 12, 3, 13, 10, tzinfo=WIEN)
@@ -50,25 +52,24 @@ def wetter(
     temp: float = 3.4,
     stunden_temp: Optional[Callable[[int], float]] = None,
     tage_temp: Optional[Callable[[int], tuple[float, float]]] = None,
-    code_jetzt: Optional[int] = None,
     gemessen: bool = True,
     wind: Optional[float] = 14.0,
     boeen: Optional[float] = 31.0,
     feuchte: Optional[float] = 78.0,
-    gefuehlt: Optional[float] = None,
     niederschlag: Optional[Callable[[int, int], float]] = None,
 ) -> Wetter:
     """
     Baut ein Wetter-Objekt. codes_stunden gilt für die Stunden ab der nächsten vollen
-    Stunde (wird wiederholt, bis 24 Stunden gefüllt sind), codes_tage für heute und die
-    folgenden Tage (Anzahl = Anzahl der Tage auf der Wochenseite).
+    Stunde (wird wiederholt, bis 24 Stunden gefüllt sind), der erste auch für jetzt, codes_tage für
+    heute und die folgenden Tage (Anzahl = Anzahl der Tage auf der Wochenseite).
+    gemessen=False: Die Messstation antwortet nicht; temp, wind und boeen sind dann vorhergesagt.
     """
     codes_stunden = list(codes_stunden)
     codes_tage = list(codes_tage)
-    start = jetzt.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
-    stunden = []
+    voll = jetzt.replace(minute=0, second=0, microsecond=0)
+    stunden = [Stunde(voll, temp, codes_stunden[0], _ist_tag(voll), menge(codes_stunden[0]), wind, boeen)]
     for i in range(24):
-        zeit = start + timedelta(hours=i)
+        zeit = voll + timedelta(hours=i + 1)
         code = codes_stunden[i % len(codes_stunden)]
         t = stunden_temp(i) if stunden_temp else temp + (i % 5) * 0.4 - 0.8
         mm = niederschlag(i, code) if niederschlag else menge(code)
@@ -78,15 +79,10 @@ def wetter(
         lo, hi = tage_temp(i) if tage_temp else (temp - 3 - i % 3, temp + 2 + i % 4)
         tage.append(Tag(jetzt.date() + timedelta(days=i), code, hi, lo, menge(code) * 6,
                         "GeoSphere Austria" if i < 3 else "MET Norway"))
-    code = code_jetzt if code_jetzt is not None else codes_stunden[0]
-    if gefuehlt is None and wind is not None and gemessen:
-        gefuehlt = modell.gefuehlte_temperatur(temp, wind)
-    aktuell = Aktuell(
-        zeit=jetzt, temperatur=temp, gefuehlt=gefuehlt if gemessen else None, code=code,
-        ist_tag=_ist_tag(jetzt), wind=wind, boeen=boeen, feuchte=feuchte if gemessen else None,
-        gemessen=gemessen,
-    )
-    return Wetter(aktuell, tuple(stunden), tuple(tage))
+    messung = Messung(jetzt, temp, feuchte, wind, boeen) if gemessen else None
+    # Die Tage sind vorgegeben, damit jede Seite jeden Code auch als Tagessymbol zeigt
+    w = modell.zusammenfuehren(messung, tuple(stunden), tuple(tage), jetzt)
+    return replace(w, tage=tuple(tage))
 
 
 def je_code(code: int) -> Wetter:
@@ -132,6 +128,9 @@ WETTERLAGEN: dict[str, Callable[[], Wetter]] = {
     ),
     # Ausfälle
     "station-ausgefallen": lambda: wetter([3, 8, 9], [3, 8, 9, 5, 3, 2, 1], gemessen=False),
+    # Alles zugleich in der Fußzeile: beide Hinweise und alle drei Wetterdienste
+    "alles-ausgefallen": lambda: replace(wetter([3, 8, 9], [3, 8, 9, 5, 3, 2, 1], jetzt=ABEND, gemessen=False),
+                                         vorhersage_von=ABEND),
     "nur-3-tage": lambda: wetter([3, 4, 5], [3, 4, 5]),
     "ohne-wind": lambda: wetter([4], [4, 5, 4, 5, 4, 5, 4], wind=None, boeen=None),
 }

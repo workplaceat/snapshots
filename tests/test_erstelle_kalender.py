@@ -16,6 +16,7 @@ from __future__ import annotations
 import contextlib
 import importlib.util
 import io
+import itertools
 import os
 import re
 import socket
@@ -44,6 +45,8 @@ FESTE_MELDUNG = re.compile("|".join(
 # Mittwoch, 02.12.2026 (Winterzeit) → angezeigte Woche Mo 30.11. – Fr 04.12.2026
 JETZT = datetime(2026, 12, 2, 12, 0, tzinfo=WIEN)
 TAGE = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag"]
+
+KEIN_DIENST = "Fehler: In den nächsten 53 Wochen steht kein einziger Küchendienst im Kalender"
 
 
 def ics(*vevents: str) -> bytes:
@@ -121,7 +124,8 @@ def erzeuge(content: bytes, jetzt: datetime = JETZT) -> tuple[dict[str, list[tup
     ablauf = sys.modules["kalender.ablauf"]   # hat der Einstieg geladen
     with mock.patch.object(ablauf, "kuechendienste", wraps=ablauf.kuechendienste) as uebergabe:
         seite, code, _, log = fuehre_aus(content, jetzt)
-    if code != 0 or seite is None:
+    # Bleibt vom Kalender kein einziger Küchendienst übrig, gibt es keine Seite; was der Sammler lieferte, steht trotzdem fest
+    if (code != 0 or seite is None) and KEIN_DIENST not in log:
         raise AssertionError(f"Skript endete mit Code {code}: {log}")
     (woche,), _ = uebergabe.call_args_list[0]   # danach folgen die Wochen für den Plan (test_kuechendienst.py)
     return {TAGE[tag.weekday()]: [(f"{t['start_time']:%H:%M}", t["summary"]) for t in termine]
@@ -331,7 +335,7 @@ class OverrideErbtKlasse(KalenderTestBasis):
     """
 
     def test_override_ohne_class_einer_privaten_serie_wird_nie_angezeigt(self):
-        for klasse in ("PRIVATE", "CONFIDENTIAL", "private"):
+        for klasse in ("PRIVATE", "CONFIDENTIAL", "private", "X-PERSONAL"):
             for reihenfolge in ("serie_zuerst", "override_zuerst"):
                 with self.subTest(klasse=klasse, reihenfolge=reihenfolge):
                     teile = [self._serie(klasse), self.OVERRIDE]
@@ -345,6 +349,19 @@ class OverrideErbtKlasse(KalenderTestBasis):
             with self.subTest(klasse=klasse):
                 tage, _ = erzeuge(ics(self._serie(klasse), self.OVERRIDE))
                 self.assertWoche(tage, {"Donnerstag": [("15:00", "Küchendienst Serie geändert")]})
+
+    def test_nur_oeffentliches_oder_ohne_klasse_wird_angezeigt(self):
+        # RFC 5545: Eine unbekannte Klasse zählt wie PRIVATE. Outlook schreibt für „Persönlich“ X-PERSONAL.
+        gezeigt = {"Donnerstag": [("14:00", "Küchendienst Serie")]}
+        for klassen, erwartet in (
+            ((), gezeigt), (("PUBLIC",), gezeigt), (("public",), gezeigt), (("",), gezeigt), (("PUBLIC", "PUBLIC"), gezeigt),
+            (("PRIVATE",), {}), (("CONFIDENTIAL",), {}), (("X-PERSONAL",), {}), (("INTERN",), {}),
+            # Mehrere Angaben sind nicht erlaubt; steht doch mehr als eine da, genügt eine nicht öffentliche
+            (("PUBLIC", "PRIVATE"), {}), (("PRIVATE", "PUBLIC"), {}), (("PUBLIC", "X-PERSONAL"), {}),
+        ):
+            with self.subTest(klassen=klassen):
+                termin = self._serie("").replace("SUMMARY:", "".join(f"CLASS:{k}\n" for k in klassen) + "SUMMARY:")
+                self.assertWoche(erzeuge(ics(termin))[0], erwartet)
 
     def test_override_mit_eigenem_private_wird_nicht_angezeigt(self):
         override = self.OVERRIDE.replace("SUMMARY:", "CLASS:PRIVATE\nSUMMARY:")
@@ -412,6 +429,7 @@ class KeineInhalteImLog(unittest.TestCase):
             UID:zone@test
             DTSTART;TZID=/GEHEIM.example/Europe/Vienna:20261201T100000
             DTEND;TZID=/GEHEIM.example/Europe/Vienna:20261201T110000
+            RRULE:FREQ=WEEKLY
             SUMMARY:Küchendienst
         """)
         with warnings.catch_warnings(action="always"):
@@ -512,16 +530,58 @@ class FehlerBeiTerminen(KalenderTestBasis):
         self.assertIn("2 von 3", out + log)
         self.assertNotIn("GEHEIM", log + out)
 
+    def test_zu_viele_unlesbare_kuechendienste_zwischen_lauter_guten_terminen(self):
+        # Gemessen an allen Terminen fiele es nicht auf: Nur einer von drei Küchendiensten ist lesbar
+        fremde = [self.GUT.replace("gut@", f"fremd{n}@").replace("Küchendienst", "Besprechung") for n in range(20)]
+        kaputte = [self.KAPUTTE_SERIE.replace("kaputt@", f"kaputt{n}@") for n in range(2)]
+        seite, code, out, log = fuehre_aus(ics(self.GUT, *fremde, *kaputte))
+        self.assertEqual(code, 3)
+        self.assertIsNone(seite)
+        self.assertIn("::warning::Kalender: 2 von 23 Terminen konnten nicht verarbeitet werden.", out)
+        self.assertIn("Fehler: Zu viele Küchendienste nicht verarbeitbar (2 von 3) – Küchendienst-Seite wird nicht erstellt.", log)
+        self.assertNotIn("GEHEIM", log + out)
+        # Gegenproben: die Hälfte ist noch erlaubt, und unlesbare fremde Termine zählen hier nicht
+        fremd_kaputt = [k.replace("Küchendienst", "Besprechung") for k in kaputte]
+        for termine in ((self.GUT, *fremde, kaputte[0]), (self.GUT, *fremde, *fremd_kaputt)):
+            seite, code, _, log = fuehre_aus(ics(*termine))
+            self.assertEqual(code, 0, log)
+            self.assertIsNotNone(seite)
+
+    def test_zu_viele_unlesbare_fremde_termine(self):
+        # Auch wenn die Küchendienste selbst lesbar sind: Einer solchen Datei ist als Ganzes nicht zu trauen
+        fremd = [self.KAPUTTE_SERIE.replace("kaputt@", f"kaputt{n}@").replace("Küchendienst", "Besprechung") for n in range(2)]
+        seite, code, _, log = fuehre_aus(ics(self.GUT, *fremd))
+        self.assertEqual(code, 3)
+        self.assertIsNone(seite)
+        self.assertIn("Fehler: Zu viele Termine nicht verarbeitbar (2 von 3)", log)
+
     def test_alle_termine_fehlerhaft_keine_leere_seite(self):
         seite, code, _, _ = fuehre_aus(ics(self.KAPUTTE_SERIE))
         self.assertNotEqual(code, 0)
         self.assertIsNone(seite)
 
-    def test_leere_ics_ohne_fehler_bleibt_erlaubt(self):
-        seite, code, out, _ = fuehre_aus(ics())
-        self.assertEqual(code, 0)
-        self.assertIsNotNone(seite)
-        self.assertNotIn("::warning::", out)
+    def test_kalender_ohne_kuechendienst_keine_seite(self):
+        # So sieht eine kaputte Quelle aus, nicht ein Jahr ohne Dienst: Der bisherige Plan gilt weiter
+        for name, content in {
+            "leer": ics(),
+            "nur belegte Zeiten": ics(self.GUT.replace("Küchendienst", "Gebucht"), self.SERIE.replace("Küchendienst", "Gebucht")),
+            "falsche Kodierung": ics(self.GUT, self.SERIE).decode("utf-8").encode("latin-1"),
+            "erst nach dem Plan": ics(self.GUT.replace("20261201", "20271207")),
+        }.items():
+            with self.subTest(name):
+                seite, code, _, log = fuehre_aus(content)
+                self.assertEqual(code, 3)
+                self.assertIsNone(seite)
+                self.assertEqual(log, f"{KEIN_DIENST} – Küchendienst-Seite wird nicht erstellt.\n")
+
+    def test_woche_ohne_kuechendienst_bleibt_erlaubt(self):
+        # Ein Dienst irgendwann im Plan genügt, auch erst in dessen letzter Woche
+        for tag in ("20261207", "20271203"):
+            with self.subTest(tag=tag):
+                seite, code, out, log = fuehre_aus(ics(self.GUT.replace("20261201", tag)))
+                self.assertEqual((code, log), (0, ""))
+                self.assertIn("Diese Woche ist kein Küchendienst eingetragen.", seite)
+                self.assertNotIn("::warning::", out)
 
     def test_unerwarteter_fehler_ohne_traceback_und_ohne_inhalt(self):
         # z. B. eine Ausnahme beim Download, die keine RequestException ist
@@ -532,6 +592,84 @@ class FehlerBeiTerminen(KalenderTestBasis):
         self.assertIn("Küchendienst-Seite konnte nicht erstellt werden (ValueError)", log)
         self.assertNotIn("GEHEIM", log + out)
         self.assertNotIn("Traceback", log)
+
+
+# ------------------------------------------------------------------------------------
+# Geänderte Einzeltermine, Ausnahmen und Absagen in Reihen (RFC 5545, 3.8.4.4 und 3.8.5)
+# ------------------------------------------------------------------------------------
+
+class EinzelneVorkommenEinerReihe(KalenderTestBasis):
+    TAEGLICH = """
+        UID:reihe@test
+        DTSTART;TZID=Europe/Vienna:20261102T100000
+        DTEND;TZID=Europe/Vienna:20261102T110000
+        RRULE:FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR
+        SUMMARY:Küchendienst
+    """
+    # Montag aus DTSTART, Mittwoch und Freitag aus RDATE; keine RRULE
+    AUFGEZAEHLT = """
+        UID:reihe@test
+        DTSTART;TZID=Europe/Vienna:20261130T100000
+        DTEND;TZID=Europe/Vienna:20261130T110000
+        RDATE;TZID=Europe/Vienna:20261202T100000,20261204T100000
+        SUMMARY:Küchendienst
+    """
+    UEBLICH = [("10:00", "Küchendienst")]
+
+    @staticmethod
+    def geaendert(statt: str, neu: str, *zeilen: str, titel: str = "Küchendienst geändert") -> str:
+        """Das Vorkommen, das sonst am Tag statt um 10 Uhr begänne; neu: Beginn als Datum und Uhrzeit."""
+        return "\n".join(("UID:reihe@test", f"RECURRENCE-ID;TZID=Europe/Vienna:{statt}T100000",
+                          f"DTSTART;TZID=Europe/Vienna:{neu}", "DURATION:PT1H", *zeilen, f"SUMMARY:{titel}"))
+
+    def assertReihe(self, erwartet: dict, *termine: str) -> None:
+        """In jeder Reihenfolge der Termine in der Datei dasselbe Ergebnis."""
+        for reihenfolge in itertools.permutations(termine):
+            with self.subTest(reihenfolge=[termine.index(t) for t in reihenfolge]):
+                self.assertWoche(erzeuge(ics(*reihenfolge))[0], erwartet)
+
+    def test_verschoben_auf_die_zeit_eines_anderen_vorkommens(self):
+        # Dienstag auf Donnerstag verschoben: Dort stehen dann beide
+        self.assertReihe({"Montag": self.UEBLICH, "Mittwoch": self.UEBLICH, "Freitag": self.UEBLICH,
+                          "Donnerstag": [*self.UEBLICH, ("10:00", "Küchendienst geändert")]},
+                         self.TAEGLICH, self.geaendert("20261201", "20261203T100000"))
+
+    def test_verschoben_auf_die_zeit_eines_abgesagten_vorkommens(self):
+        self.assertReihe({"Montag": self.UEBLICH, "Mittwoch": self.UEBLICH, "Freitag": self.UEBLICH,
+                          "Donnerstag": [("10:00", "Küchendienst geändert")]},
+                         self.TAEGLICH, self.geaendert("20261201", "20261203T100000"),
+                         self.geaendert("20261203", "20261203T100000", "STATUS:CANCELLED"))
+
+    def test_zwei_vorkommen_tauschen_die_zeit(self):
+        self.assertReihe({"Montag": self.UEBLICH, "Mittwoch": self.UEBLICH, "Freitag": self.UEBLICH,
+                          "Dienstag": [("10:00", "Küchendienst vom Donnerstag")],
+                          "Donnerstag": [("10:00", "Küchendienst vom Dienstag")]},
+                         self.TAEGLICH, self.geaendert("20261201", "20261203T100000", titel="Küchendienst vom Dienstag"),
+                         self.geaendert("20261203", "20261201T100000", titel="Küchendienst vom Donnerstag"))
+
+    def test_exdate_gilt_fuer_rdate_und_den_starttermin(self):
+        for ausnahme, erwartet in (
+            ("EXDATE;TZID=Europe/Vienna:20261202T100000", ("Montag", "Freitag")),
+            ("EXDATE;VALUE=DATE:20261202", ("Montag", "Freitag")),
+            ("EXDATE:20261130T090000Z", ("Mittwoch", "Freitag")),
+            ("EXDATE;VALUE=DATE:20261130,20261204", ("Mittwoch",)),
+            ("EXDATE;TZID=Europe/Vienna:20261202T110000", ("Montag", "Mittwoch", "Freitag")),   # andere Uhrzeit
+        ):
+            with self.subTest(ausnahme=ausnahme):
+                tage, _ = erzeuge(ics(self.AUFGEZAEHLT.replace("SUMMARY:", f"{ausnahme}\nSUMMARY:")))
+                self.assertWoche(tage, {tag: self.UEBLICH for tag in erwartet})
+
+    def test_geaenderter_einzeltermin_ersetzt_rdate_und_starttermin(self):
+        for statt, wochentage in (("20261202", ("Montag", "Freitag")), ("20261130", ("Mittwoch", "Freitag"))):
+            with self.subTest(statt=statt):
+                self.assertReihe({**{tag: self.UEBLICH for tag in wochentage}, "Dienstag": [("14:00", "Küchendienst geändert")]},
+                                 self.AUFGEZAEHLT, self.geaendert(statt, "20261201T140000"))
+                self.assertReihe({tag: self.UEBLICH for tag in wochentage},
+                                 self.AUFGEZAEHLT, self.geaendert(statt, f"{statt}T100000", "STATUS:CANCELLED"))
+
+    def test_absage_einer_reihe_ohne_rrule_gilt_auch_fuer_geaenderte_einzeltermine(self):
+        self.assertReihe({}, self.AUFGEZAEHLT.replace("SUMMARY:", "STATUS:CANCELLED\nSUMMARY:"),
+                         self.geaendert("20261202", "20261201T140000"))
 
 
 # ------------------------------------------------------------------------------------
@@ -825,6 +963,78 @@ class Regression(KalenderTestBasis):
             "Montag": [("10:00", "Küchendienst")],
             "Donnerstag": [("10:00", "Küchendienst nachgeholt")],
         })
+
+    def test_zerlegte_umlaute_im_titel(self):
+        # „u“ mit zwei Punkten als eigenem Zeichen (NFD), wie aus manchen Kalendern
+        titel = "Ku\u0308chendienst Team A"
+        tage, _ = erzeuge(ics(
+            f"""
+            UID:nfd@test
+            DTSTART;TZID=Europe/Vienna:20261130T080000
+            DTEND;TZID=Europe/Vienna:20261130T090000
+            SUMMARY:{titel}
+            """,
+        ))
+        self.assertWoche(tage, {"Montag": [("08:00", titel)]})
+
+    def test_absage_entfernt_einen_schon_eingetragenen_termin(self):
+        # Derselbe Termin steht zweimal in der Datei, einmal davon abgesagt. Ohne UID zählen Titel, Ort und Beginn.
+        for uid in ("UID:doppelt@test", ""):
+            termin, absage, anderer = (f"""
+                {zeile}
+                DTSTART;TZID=Europe/Vienna:20261130T{beginn}0000
+                DTEND;TZID=Europe/Vienna:20261130T150000
+                {status}
+                LOCATION:Küche Nord
+                SUMMARY:Küchendienst
+            """ for zeile, beginn, status in ((uid, "10", ""), (uid, "10", "STATUS:CANCELLED"), (uid, "14", "")))
+            for reihenfolge in ((termin, anderer, absage), (absage, termin, anderer)):
+                with self.subTest(uid=uid, absage_zuerst=reihenfolge[0] is absage):
+                    self.assertWoche(erzeuge(ics(*reihenfolge))[0], {"Montag": [("14:00", "Küchendienst")]})
+
+    def test_dienst_beginnt_vor_dem_montag(self):
+        # Einmal als einzelner Termin, einmal als Vorkommen einer Serie, das am Samstag davor beginnt
+        for regel, beginn in (("", "20261128"), ("RRULE:FREQ=WEEKLY", "20261107")):
+            with self.subTest(regel=regel):
+                tage, _ = erzeuge(ics(
+                    f"""
+                    UID:davor@test
+                    DTSTART;VALUE=DATE:{beginn}
+                    DURATION:P4D
+                    {regel}
+                    SUMMARY:Küchendienst
+                    """,
+                ))
+                eintrag = [("00:00", "Küchendienst")]
+                self.assertWoche(tage, {"Montag": eintrag, "Dienstag": eintrag})
+
+    def test_dauer_statt_ende(self):
+        for beginn, dauer, wochentage in (("DTSTART;VALUE=DATE:20261130", "P5D", TAGE),
+                                          ("DTSTART;TZID=Europe/Vienna:20261201T000000", "PT49H", TAGE[1:4])):
+            with self.subTest(dauer=dauer):
+                tage, _ = erzeuge(ics(
+                    f"""
+                    UID:dauer@test
+                    {beginn}
+                    DURATION:{dauer}
+                    SUMMARY:Küchendienst
+                    """,
+                ))
+                self.assertWoche(tage, {tag: [("00:00", "Küchendienst")] for tag in wochentage})
+
+    def test_until_als_datum_bei_einer_serie_mit_uhrzeit(self):
+        # Das Datum zählt noch mit, auch wenn der Dienst erst am Abend beginnt
+        tage, _ = erzeuge(ics(
+            """
+            UID:until-datum@test
+            DTSTART;TZID=Europe/Vienna:20261102T180000
+            DTEND;TZID=Europe/Vienna:20261102T190000
+            RRULE:FREQ=DAILY;UNTIL=20261202
+            SUMMARY:Küchendienst
+            """,
+        ))
+        eintrag = [("18:00", "Küchendienst")]
+        self.assertWoche(tage, {"Montag": eintrag, "Dienstag": eintrag, "Mittwoch": eintrag})
 
     def test_mehrtaegiger_termin_endet_um_mitternacht(self):
         tage, _ = erzeuge(ics(

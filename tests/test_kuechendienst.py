@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import base64
 import html
+import itertools
 import json
 import os
 import re
@@ -26,6 +27,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from hilfen import fenster_oeffnen, mit_breiterer_schrift  # noqa: E402
 from test_erstelle_kalender import JETZT, _Antwort, ics, kalender  # noqa: E402
 
 import kalender.dienste as dienste  # noqa: E402 – über den Einstieg auffindbar
@@ -74,6 +76,14 @@ GANZE_WOCHE = """
     DTSTART;VALUE=DATE:20261130
     DTEND;VALUE=DATE:20261205
     SUMMARY:{titel}
+"""
+
+# Erst in der Woche danach: Diese Woche ist leer, der Kalender aber nicht (ohne einen Dienst entstünde keine Seite)
+NAECHSTE_WOCHE = """
+    UID:kd-spaeter
+    DTSTART;VALUE=DATE:20261207
+    DTEND;VALUE=DATE:20261212
+    SUMMARY:Küchendienst Küche Nord- Team Z
 """
 
 
@@ -194,7 +204,7 @@ class Seite(unittest.TestCase):
         self.assertNotIn("Team B", seite)
 
     def test_leere_woche(self):
-        seite = seite_erzeugen(ics())
+        seite = seite_erzeugen(ics(NAECHSTE_WOCHE))
         self.assertEqual(karten(seite), [])
         self.assertIn("Diese Woche ist kein Küchendienst eingetragen.", seite)
 
@@ -213,6 +223,27 @@ class Seite(unittest.TestCase):
             self.assertEqual(len(karten(seite)), anzahl)
             groessen.append(int(re.search(r'class="wer" style="font-size:(\d+)px', seite).group(1)))
         self.assertEqual(groessen, sorted(groessen, reverse=True))
+
+    def test_schriftgroessen(self):
+        ganz, halb, rest, luecke = (0, 1, 2, 3, 4), (0, 1, 2), (3, 4), (0, 1, 3, 4)
+        for eintraege, erwartet in (   # je Karte Küche, Wer und Tage; erwartet die Größen in dieser Reihenfolge
+            # Ganze Wochen und kurze Namen: die große Stufe
+            ([("Nord", "Team A", ganz)], [(44, 96, None)]),
+            ([("Nord", "Team A", ganz), ("Anna Veronika", "Team B", ganz)], [(44, 84, None), (44, 84, None)]),
+            ([("Nord", "Customer Service", ganz), ("Süd", "People & Culture", ganz)], [(44, 81, None), (44, 81, None)]),
+            ([("Nord", "Team A", halb), ("Nord", "Team B", rest)], [(44, 84, 44), (44, 84, 44)]),
+            # Tage und ein Name über zwei Zeilen: Beides zugleich wäre in der großen Stufe zu hoch
+            ([("Nord", "Customer Service", luecke), ("Süd", "People & Culture", luecke)], [(32, 52, 32), (32, 52, 32)]),
+            ([("Nord", "Customer Service", ganz), ("Süd", "Team B", halb)], [(32, 52, None), (32, 52, 32)]),
+            # Eine Küche aus einem langen Wort wird kleiner, die andere nicht
+            ([("Gemeinschaftsküche", "Team A", ganz), ("Nord", "Team B", ganz)], [(19, 84, None), (44, 84, None)]),
+            ([("Nord", "Team A", ganz), ("Süd", "Team B", halb), ("Süd", "Team C", rest)], [(30, 56, None), (30, 56, 30), (30, 56, 30)]),
+        ):
+            seite = dienstseite.render_dienstseite([dienste.Dienst(kueche, wer, tuple(MONTAG + timedelta(days=tag) for tag in tage))
+                                                    for kueche, wer, tage in eintraege], MONTAG, JETZT)
+            with self.subTest(karten=eintraege):
+                self.assertEqual([tuple(int(px[1]) if (px := re.search(rf'class="{art}" style="[^"]*font-size:(\d+)px', block)) else None
+                                        for art in ("kueche", "wer", "tage")) for block in seite.split("<section")[1:]], erwartet)
 
     def test_karten_stehen_untereinander(self):
         # Immer zwei Küchen (Nutzer, 18.12.2026): die Karten als gleich breite Zeilen untereinander
@@ -365,7 +396,7 @@ class NurKuechendienste(unittest.TestCase):
     def test_andere_termine_aendern_die_seite_nicht(self):
         # Schärfer als eine Wortliste: Mit und ohne die anderen Termine sind Seite und Plan Byte für Byte gleich
         self.assertEqual(dateien_erzeugen(ics(self.KUECHENDIENST, *self.ANDERE)), dateien_erzeugen(ics(self.KUECHENDIENST)))
-        self.assertEqual(dateien_erzeugen(ics(*self.ANDERE)), dateien_erzeugen(ics()))
+        self.assertEqual(dateien_erzeugen(ics(*self.ANDERE, NAECHSTE_WOCHE)), dateien_erzeugen(ics(NAECHSTE_WOCHE)))
 
 
 class AusPlan(unittest.TestCase):
@@ -439,6 +470,20 @@ class AusPlan(unittest.TestCase):
         self.assertNotIn("zu spät", self.dateien[PLAN])
         with self.assertRaises(plan.PlanFehler):
             self.aus_plan(JETZT + timedelta(weeks=plan.WOCHEN))
+
+    def test_serie_reicht_bis_in_die_letzte_woche_des_plans(self):
+        # Mit Vorkommen von Montag bis Freitag: Auch der letzte Tag des Plans gehört dazu
+        self.dateien = dateien_erzeugen(ics("""
+            UID:serie@test
+            DTSTART;TZID=Europe/Vienna:20261130T160000
+            DTEND;TZID=Europe/Vienna:20261130T170000
+            RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR
+            SUMMARY:Küchendienst Nord- Team A
+        """))
+        self.assertEqual({tuple(date.fromisoformat(tag).weekday() for tag in dienst["tage"])
+                          for woche in json.loads(self.dateien[PLAN])["wochen"].values() for dienst in woche}, {(0, 2, 4)})
+        self.assertEqual(karten(self.aus_plan(JETZT + timedelta(weeks=plan.WOCHEN - 1))),
+                         [("Nord", "Team A", "Montag, Mittwoch, Freitag")])
 
     def test_vor_dem_plan_gilt_er_nicht(self):
         with self.assertRaises(plan.PlanFehler):
@@ -516,7 +561,7 @@ class Ueberschrift(unittest.TestCase):
         self.assertIn("Folgendes Team hat", seite_erzeugen(gleich))
 
     def test_leere_woche_ohne_ueberschrift(self):
-        self.assertNotIn("Folgende", seite_erzeugen(ics()))
+        self.assertNotIn("Folgende", seite_erzeugen(ics(NAECHSTE_WOCHE)))
 
 
 class Mosaik(unittest.TestCase):
@@ -549,7 +594,101 @@ class Wochentext(unittest.TestCase):
     def test_monate(self):
         self.assertEqual(dienstseite.wochen_text(date(2026, 12, 14)), "14.–18. Dezember 2026")
         self.assertEqual(dienstseite.wochen_text(date(2026, 11, 30)), "30. November – 4. Dezember 2026")
-        self.assertEqual(dienstseite.wochen_text(date(2025, 12, 29)), "29. Dezember 2025 – 2. Januar 2026")
+        # Wie auf den Wetterseiten: „Jänner“
+        self.assertEqual(dienstseite.wochen_text(date(2025, 12, 29)), "29. Dezember 2025 – 2. Jänner 2026")
+
+
+# Läuft in der Seite und nennt alles, was nicht passt
+_NACHMESSEN = """() => {
+  const alle = wahl => [...document.querySelectorAll(wahl)], kasten = e => e.getBoundingClientRect(), fehler = [];
+  // Der Text selbst, nicht das Element: Ein Element kann mit zu breitem Text mitwachsen
+  const text = e => { const r = document.createRange(); r.selectNodeContents(e); return kasten(r); };
+  const innerhalb = (a, b) => a.left >= b.left - 1 && a.right <= b.right + 1 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1;
+
+  const [streifen, leiste, stand, links, rechts] = ['.streifen', '.leiste', '.stand', '.links', '.rechts'].map(w => kasten(alle(w)[0]));
+  if (streifen.top !== 0 || streifen.height !== 9) fehler.push('Streifen nicht oben');
+  if (leiste.top !== 1015 || leiste.bottom !== 1080) fehler.push('Fußleiste nicht an ihrem Platz: ' + leiste.top);
+  if (stand.bottom > leiste.top + 1) fehler.push('„Zuletzt aktualisiert“ unter der Fußleiste');
+  if (!innerhalb(kasten(alle('.mosaik')[0]), rechts)) fehler.push('Mosaik ragt hinaus');
+
+  // Von oben nach unten: Überschrift, Karten, „Zuletzt aktualisiert“; keines überdeckt das nächste
+  const reihe = [...alle('.ueberschrift').map(text), ...alle('.dienst, .leer').map(kasten), stand];
+  reihe.forEach((k, i) => {
+    if (k.top < (i ? reihe[i - 1].bottom : streifen.bottom)) fehler.push('überdeckt Teil ' + i);
+    if (k.left < links.left || k.right > links.right) fehler.push('ragt seitlich hinaus: Teil ' + i);
+  });
+  for (const e of alle('.kueche, .wer, .tage, .leer')) {
+    // Ein zu langes Wort bricht nicht um, sondern ragt aus seinem Feld oder schiebt es aus der Karte
+    if (text(e).left < kasten(e).left || text(e).right > kasten(e).right) fehler.push('Text breiter als sein Feld: ' + e.textContent);
+    if (!innerhalb(kasten(e), kasten(e.closest('.dienst, .karten')))) fehler.push('ragt aus der Karte: ' + e.textContent);
+  }
+  const [woche, datum] = alle('.leiste > div').map(text);
+  if (woche.right > datum.left || Math.max(woche.height, datum.height) > 45) fehler.push('Fußleiste zu voll');
+  return fehler;
+}"""
+
+
+class PasstInsBild(unittest.TestCase):
+    """Zeigt Seiten mit langen Namen in echtem Chrome und misst nach (ohne Chrome übersprungen, siehe fenster_oeffnen())."""
+
+    GANZ = (0, 1, 2, 3, 4)
+    # Je Zeile die Tage der Karten; gleiche Küchen wechseln sich ab
+    WOCHEN = (
+        (GANZ,), ((0, 1, 3, 4),),
+        (GANZ, GANZ), ((0, 1, 3, 4), (0, 1, 3, 4)), ((0, 2, 4), (1, 2, 3, 4)), (GANZ, (0, 1, 3, 4)), ((0,), GANZ),
+        ((0, 1, 2), GANZ, (3, 4)), ((0, 2, 4), (0, 1, 3, 4), (1, 3)),
+        ((0, 1, 2), (0, 1, 2), (3, 4), (3, 4)), ((0, 2, 4), (0, 2, 4), (1, 3), (1, 3)), (GANZ, GANZ, GANZ, GANZ),
+    )
+    KUECHEN = (("Nord", "Süd"), ("Maria Magdalena", "Erdgeschoss"), ("Kaffeeküche", "Teeküche 3. Stock"),
+               ("Gemeinschaftsküche", "Süd"))
+    NAMEN = (
+        ("Team A", "Team B", "Team C", "Team D"),
+        ("Customer Service", "People & Culture", "E-Commerce", "HR"),
+        ("Kundenservice Österreich", "Forderungsmanagement", "Business Intelligence", "Risk Management"),
+        ("Customer Service & Backoffice Team Österreich", "Datenschutz und Informationssicherheit", "Team A + Team B", "IT"),
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        cls.fenster = fenster_oeffnen(cls)
+
+    def maengel(self, seite: str) -> list[str]:
+        self.fenster.set_content(seite)
+        return self.fenster.evaluate(_NACHMESSEN)
+
+    @staticmethod
+    def seite(karten_der_woche: list[tuple[str, str, tuple[int, ...]]]) -> str:
+        """Die Seite zu Karten aus Küche, Wer und Tagen (0 = Montag); die Woche mit dem längsten Datum in der Fußleiste."""
+        montag = date(2025, 12, 29)
+        eintraege = [dienste.Dienst(kueche, wer, tuple(montag + timedelta(days=tag) for tag in tage))
+                     for kueche, wer, tage in karten_der_woche]
+        return dienstseite.render_dienstseite(eintraege, montag, JETZT)
+
+    def test_karten_mit_langen_namen(self):
+        for kuechen, namen, woche in itertools.product(self.KUECHEN, self.NAMEN, self.WOCHEN):
+            seite = self.seite([(kuechen[i % 2], namen[i], tage) for i, tage in enumerate(woche)])
+            for schrift, inhalt in (("üblich", seite), ("breit", mit_breiterer_schrift(seite))):
+                with self.subTest(kuechen=kuechen, namen=namen[:len(woche)], woche=woche, schrift=schrift):
+                    self.assertEqual(self.maengel(inhalt), [])
+
+    def test_ohne_kueche_ohne_name_ohne_dienst_und_platzhalter(self):
+        for name, inhalt in {
+            "ohne Küche": self.seite([("", "Customer Service & Backoffice Team Österreich", (0, 1, 3, 4))]),
+            "ohne Name": self.seite([("Nord", "", (0, 1, 3, 4)), ("Süd", "", self.GANZ)]),
+            "ohne Dienst": self.seite([]),
+            "Platzhalter": dienstseite.platzhalter(),
+        }.items():
+            for schrift, seite in (("üblich", inhalt), ("breit", mit_breiterer_schrift(inhalt))):
+                with self.subTest(name, schrift=schrift):
+                    self.assertEqual(self.maengel(seite), [])
+
+    def test_zu_hoher_inhalt_schiebt_die_fussleiste_nicht_hinaus(self):
+        # Zugleich die Gegenprobe: Mit viel zu großer Schrift schlägt die Messung an
+        seite = self.seite([("Nord", "Customer Service", (0, 1, 3, 4)), ("Süd", "People & Culture", (0, 1, 3, 4))])
+        maengel = self.maengel(re.sub(r'(class="wer" style="font-size:)\d+', r"\g<1>200", seite))
+        self.assertIn("„Zuletzt aktualisiert“ unter der Fußleiste", maengel)
+        self.assertIn("ragt aus der Karte: Customer Service", maengel)
+        self.assertEqual([m for m in maengel if m.startswith("Fußleiste")], [])
 
 
 if __name__ == "__main__":

@@ -54,7 +54,9 @@ def melden(env: dict[str, str], jetzt: datetime) -> None:
             stand[ARCHIV] = Ausfall(gesichert, MIN_LAEUFE)
     else:
         # Nichts wurde veröffentlicht: Über die einzelnen Quellen sagt dieser Lauf nichts
-        frueher = github.gescheiterte_laeufe()
+        frueher, beginn_bekannt = github.gescheiterte_laeufe()
+        if not beginn_bekannt and meldung.eigene(issues, VEROEFFENTLICHUNG):
+            return  # dauert schon Tage und ist längst gemeldet; den richtigen Beginn nennt nur noch das Issue
         bereiche = {VEROEFFENTLICHUNG: LAUF}
         stand = {VEROEFFENTLICHUNG: Ausfall(frueher[-1] if frueher else jetzt, len(frueher) + 1)}
     for name, bereich in bereiche.items():

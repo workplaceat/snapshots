@@ -5,13 +5,16 @@ Sammler: die Termine einer oder mehrerer Wochen (Mo–Fr, Wiener Zeit) aus den V
 Einzeltermine, Serien (RRULE, RDATE, EXDATE), Absagen (STATUS:CANCELLED) und geänderte Einzeltermine
 (RECURRENCE-ID). Ein fehlerhafter Termin wird übersprungen und nur über seine laufende Nummer gemeldet,
 nie mit Titel oder anderen Inhalten (öffentliche Logs).
+
+Grenze: RANGE=THISANDFUTURE an der RECURRENCE-ID („dieser und alle folgenden“) wird nicht ausgewertet, geändert wird dann
+nur das eine Vorkommen. Exchange schreibt diese Angabe nicht.
 """
 
 from __future__ import annotations
 
 import sys
 from datetime import date, datetime, time, timedelta
-from typing import Any, Dict, List
+from typing import Any, Dict, Iterator, List, Tuple
 from zoneinfo import ZoneInfo
 
 from .filter import ist_ausgeblendete_klasse, soll_angezeigt_werden
@@ -69,7 +72,7 @@ def termin_ende(component, start_local: datetime, tz_local: ZoneInfo) -> datetim
 
 def ausnahmen(component, tz_local: ZoneInfo) -> tuple[set[datetime], set[date]]:
     """
-    EXDATE einer Serie: Zeitpunkte (exakt) und reine Datumswerte (VALUE=DATE). Ein Datum
+    EXDATE eines Termins: Zeitpunkte (exakt) und reine Datumswerte (VALUE=DATE). Ein Datum
     schließt alle Vorkommen an diesem Kalendertag (Wiener Zeit) aus.
     """
     zeitpunkte: set[datetime] = set()
@@ -102,7 +105,7 @@ class WochenSammler:
         self.wochentage = {woche_start.date() + timedelta(weeks=w, days=i) for w in range(wochen) for i in range(5)}
         self.week_events: Dict[date, List[Dict[str, Any]]] = {d: [] for d in self.wochentage}
 
-        # De-Duping über (UID oder summary|location, Startzeit lokal)
+        # De-Duping über (UID oder summary|location, Startzeit lokal; bei geänderten Einzelterminen die der RECURRENCE-ID)
         self.dedup_keys: set[tuple[str, str]] = set()
         self.abgesagt: set[tuple[str, str]] = set()
 
@@ -111,7 +114,7 @@ class WochenSammler:
 
         # UIDs privater/vertraulicher Serien: deren Overrides erben die Klasse
         self.ausgeblendete_uids: set[str] = set()
-        # UIDs abgesagter Serien (STATUS:CANCELLED am Serientermin): auch deren Overrides entfallen
+        # UIDs abgesagter Reihen (STATUS:CANCELLED am Termin mit RRULE oder RDATE): auch deren Overrides entfallen
         self.abgesagte_uids: set[str] = set()
         # Overrides (RECURRENCE-ID), zugeordnet über (UID, Zeitpunkt)
         self.overrides: Dict[tuple[str, datetime], Any] = {}
@@ -125,7 +128,7 @@ class WochenSammler:
                 elif _uid(c):
                     if ist_ausgeblendete_klasse(c):
                         self.ausgeblendete_uids.add(_uid(c))
-                    if c.get("rrule") and str(c.get("status") or "").strip().upper() == "CANCELLED":
+                    if (c.get("rrule") or c.get("rdate")) and str(c.get("status") or "").strip().upper() == "CANCELLED":
                         self.abgesagte_uids.add(_uid(c))
             except Exception as e:
                 self._fehler(termin_nr, e)
@@ -146,9 +149,9 @@ class WochenSammler:
                 self._fehler(termin_nr, e)
 
         termin_nummern = {id(c): nr for nr, c in enumerate(self.vevents, start=1)}
-        for override in self.overrides.values():
+        for (_, statt), override in self.overrides.items():
             try:
-                self._verarbeite_override(override)
+                self._verarbeite_override(override, statt)
             except Exception as e:
                 self._fehler(termin_nummern.get(id(override), "?"), e, "geänderter Einzeltermin, ")
         return self.week_events
@@ -168,47 +171,40 @@ class WochenSammler:
         if not dtstart_prop:
             return
 
-        uid = _uid(component)
-        dtstart_raw = dtstart_prop.dt
-        start_local = to_local(dtstart_raw, self.tz)
-        end_local = termin_ende(component, start_local, self.tz)
-        duration = end_local - start_local
+        start_local = to_local(dtstart_prop.dt, self.tz)
+        dauer = termin_ende(component, start_local, self.tz) - start_local
 
-        rrule_prop = component.get("rrule")
-        if rrule_prop:
-            self._serie(component, rrule_prop, dtstart_raw, duration, summary_str)
-        else:
-            self._vorkommen(component, start_local, end_local, summary_str)
-
-        # Zusätzliche Einzeltermine (RDATE)
-        for r in _als_liste(component.get("rdate")):
-            for d in r.dts:
-                r_local, r_ende = rdate_zeitraum(d.dt, duration, self.tz)
-                if (uid, r_local) in self.overrides:
-                    continue
-                self._vorkommen(component, r_local, r_ende, summary_str)
-
-    def _serie(self, component, rrule_prop, dtstart_raw, duration: timedelta, summary_str: str) -> None:
         uid = _uid(component)
         ex_zeitpunkte, ex_tage = ausnahmen(component, self.tz)
+        for beginn, ende in self._alle_vorkommen(component, start_local, dauer):
+            if beginn in ex_zeitpunkte or beginn.date() in ex_tage:
+                continue
+            if (uid, beginn) in self.overrides:
+                continue  # stattdessen gilt der geänderte Einzeltermin
+            self._vorkommen(component, beginn, ende, summary_str)
 
+    def _alle_vorkommen(self, component, start_local: datetime, dauer: timedelta) -> Iterator[Tuple[datetime, datetime]]:
+        """Beginn und Ende (lokal): aus der RRULE, sonst der Termin selbst, dazu die zusätzlichen aus RDATE."""
+        rrule_prop = component.get("rrule")
+        if rrule_prop:
+            yield from self._aus_rrule(rrule_prop, component.get("dtstart").dt, dauer)
+        else:
+            yield start_local, start_local + dauer
+        for r in _als_liste(component.get("rdate")):
+            for d in r.dts:
+                yield rdate_zeitraum(d.dt, dauer, self.tz)
+
+    def _aus_rrule(self, rrule_prop, dtstart_raw, dauer: timedelta) -> Iterator[Tuple[datetime, datetime]]:
         # leicht nach vorne ziehen, damit Events, die am Sonntag 24h laufen, montags erscheinen
-        pad = duration if duration > timedelta(0) else timedelta(0)
-        suche_start = self.woche_start - pad
-
+        suche_start = self.woche_start - max(dauer, timedelta(0))
         # In der Zeitzone des DTSTART expandieren, Vorkommen danach nach Wien umrechnen
         for rule in build_rrules(rrule_prop, serien_start(dtstart_raw, self.tz)):
             for occ_start in rule.between(suche_start, self.woche_ende, inc=True):
-                occ_start_local = to_local(occ_start, self.tz)
-                if occ_start_local in ex_zeitpunkte:
-                    continue
-                if occ_start_local.date() in ex_tage:
-                    continue
-                if (uid, occ_start_local) in self.overrides:
-                    continue
-                self._vorkommen(component, occ_start_local, occ_start_local + duration, summary_str)
+                beginn = to_local(occ_start, self.tz)
+                yield beginn, beginn + dauer
 
-    def _verarbeite_override(self, component) -> None:
+    def _verarbeite_override(self, component, statt: datetime) -> None:
+        """statt: der Beginn des Vorkommens, das er ersetzt (RECURRENCE-ID, lokal)."""
         status = str(component.get("status") or "").strip().upper()
         if status == "CANCELLED" or _uid(component) in self.abgesagte_uids:
             return
@@ -217,7 +213,7 @@ class WochenSammler:
             return
         summary_str = str(component.get("summary") or "Ohne Titel")
         start_local = to_local(dtstart_prop.dt, self.tz)
-        self._vorkommen(component, start_local, termin_ende(component, start_local, self.tz), summary_str)
+        self._vorkommen(component, start_local, termin_ende(component, start_local, self.tz), summary_str, statt)
 
     def _absage(self, component, summary_str: str) -> None:
         """Abgesagter Termin (STATUS:CANCELLED): Vorkommen sperren und ggf. schon eingetragenes entfernen."""
@@ -246,11 +242,16 @@ class WochenSammler:
         for events in self.week_events.values():
             events[:] = [ev for ev in events if not ist_abgesagt(ev)]
 
-    def _vorkommen(self, component, start_local: datetime, end_local: datetime, summary_str: str) -> None:
-        """Ein Vorkommen eintragen, sofern nicht abgesagt, doppelt oder ausgefiltert."""
+    def _vorkommen(self, component, start_local: datetime, end_local: datetime, summary_str: str,
+                   statt: datetime | None = None) -> None:
+        """
+        Ein Vorkommen eintragen, sofern nicht abgesagt, doppelt oder ausgefiltert. Ein geänderter Einzeltermin zählt
+        dabei unter der Zeit, die er ersetzt (statt): Zu seiner neuen Zeit kann ein anderes Vorkommen derselben Reihe
+        liegen oder abgesagt sein.
+        """
         uid = _uid(component)
         location_str = str(component.get("location") or "").strip()
-        dedup_key = (uid or f"{summary_str}|{location_str}", start_local.isoformat())
+        dedup_key = (uid or f"{summary_str}|{location_str}", (statt or start_local).isoformat())
         if dedup_key in self.abgesagt or dedup_key in self.dedup_keys:
             return
         if not soll_angezeigt_werden(component, self.ausgeblendete_uids):

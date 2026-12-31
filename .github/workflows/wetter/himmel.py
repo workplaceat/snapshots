@@ -1,7 +1,7 @@
 """
 Was gerade zu sehen ist → Symbol für „Jetzt“ und Bewölkung der nächsten Stunden.
 
-Ob es regnet, weiß die Messstation (Regenmesser und Regenmelder). Wie bewölkt es ist, zeigt bei Tageslicht ihr Sonnenschein
+Ob es regnet, weiß die Messstation (Messung.regnet in modell.py). Wie bewölkt es ist, zeigt bei Tageslicht ihr Sonnenschein
 der letzten zehn Minuten, sonst die letzte Meldung von der Hohen Warte (quellen/beobachter.py). Die Vorhersage gilt für
 „Jetzt“ nur, wo beides fehlt.
 
@@ -18,21 +18,14 @@ from typing import Optional
 from . import modell, sonne, wettercodes
 from .modell import Himmel, Messung, Stunde
 from .wettercodes import BEDECKT, HEITER, STARK_BEWOELKT, TEILWEISE_BEWOELKT
+from .zeitrechnung import vergangen
 
 ABKLINGEN = 0.7  # so viel zählt eine Stunde nach der Beobachtung noch, was zu sehen war; der Rest ist Vorhersage
 
 SONNIG_AB = 0.8       # Anteil der zehn Minuten mit Sonnenschein
 TEILWEISE_AB = 0.1
-REGENZEIT_AB = 5.0    # Minuten: So lange muss der Regenmelder anschlagen, wenn noch nichts messbar ist
 
 _STUNDE = timedelta(hours=1)
-
-
-def _regnet(m: Messung) -> Optional[bool]:
-    """None: Die Station sagt es nicht."""
-    if m.niederschlag is None and m.regenzeit is None:
-        return None
-    return wettercodes.ist_nass(m.niederschlag or 0.0) or (m.regenzeit or 0.0) >= REGENZEIT_AB
 
 
 def _vorhergesagt(stunden: tuple[Stunde, ...], zeit: datetime) -> int:
@@ -60,7 +53,7 @@ def _uebergang(himmel: Optional[Himmel], vorhergesagt: int, zeit: datetime) -> i
     if himmel is None:
         return vorhergesagt
     gesehen, erwartet = min(himmel.code, BEDECKT), min(vorhergesagt, BEDECKT)
-    anteil = ABKLINGEN ** max(0.0, (zeit - himmel.zeit) / _STUNDE)
+    anteil = ABKLINGEN ** max(0.0, vergangen(himmel.zeit, zeit) / _STUNDE)
     stufe = int(anteil * gesehen + (1 - anteil) * erwartet + 0.5)
     return vorhergesagt if stufe == erwartet else stufe
 
@@ -68,11 +61,11 @@ def _uebergang(himmel: Optional[Himmel], vorhergesagt: int, zeit: datetime) -> i
 def symbol(stunden: tuple[Stunde, ...], messung: Messung, himmel: Optional[Himmel]) -> int:
     """Der Code zum Messwert: ob es regnet und wie stark, sonst die Bewölkung. himmel: von beobachtet()."""
     code = _vorhergesagt(stunden, messung.zeit)
-    regnet = _regnet(messung)
-    if regnet:
+    if messung.regnet:
+        # Noch nichts messbar: leichter Regen, nicht das Sechsfache der Mindestmenge
         in_der_stunde = max(6 * (messung.niederschlag or 0.0), wettercodes.NASS_AB)
         return wettercodes.zur_menge(code, in_der_stunde, messung.temperatur)
-    if regnet is None and wettercodes.staerke(code):
+    if messung.regnet is None and wettercodes.staerke(code):
         return code
     return _uebergang(himmel, wettercodes.ohne_niederschlag(code), messung.zeit)
 

@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 Gemeinsame Hilfen der Tests: Pfade im Repo, PNG-Bilder bauen und lesen (nur Standardbibliothek),
-das Render-Skript als eigenen Prozess starten.
+das Render-Skript als eigenen Prozess starten, fertige Seiten in echtem Chrome nachmessen.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ import socket
 import struct
 import subprocess
 import sys
+import unittest
 import zlib
 from pathlib import Path
 
@@ -180,3 +181,36 @@ def skript_lauf(argumente: list[str], umgebung: dict[str, str], timeout: int = 2
     if fremd:
         raise AssertionError(f"{len(fremd)} Zeile(n) der Ausgabe passen auf keine feste Meldung, z. B.: {fremd[0][:120]!r}")
     return p.returncode, ausgabe
+
+
+# ---------------------------------------------------------------------------
+# Seiten in echtem Chrome nachmessen
+# ---------------------------------------------------------------------------
+
+
+def fenster_oeffnen(testklasse: type[unittest.TestCase]):
+    """
+    Ein Fenster so groß wie der TV, für setUpClass(); es schließt sich nach der Testklasse. Ohne Chrome wird sie
+    übersprungen (lokal kann SNAPSHOT_CHROME_PFAD auf eine Chrome- oder Chromium-Datei zeigen); auf GitHub lässt
+    tests.yml übersprungene Tests nicht durchgehen.
+    """
+    try:
+        from playwright.sync_api import Error, sync_playwright
+    except ImportError:
+        raise unittest.SkipTest("Playwright nicht installiert") from None
+    playwright = sync_playwright().start()
+    testklasse.addClassCleanup(playwright.stop)
+    pfad = os.environ.get("SNAPSHOT_CHROME_PFAD")
+    try:
+        browser = playwright.chromium.launch(**({"executable_path": pfad} if pfad else {"channel": "chrome"}))
+    except Error:
+        raise unittest.SkipTest("Chrome nicht verfügbar (SNAPSHOT_CHROME_PFAD setzen)") from None
+    testklasse.addClassCleanup(browser.close)
+    return browser.new_page(viewport={"width": 1920, "height": 1080})
+
+
+def mit_breiterer_schrift(seite_html: str) -> str:
+    """Dieselbe Seite in einer deutlich breiteren Schrift: Welche der TV nimmt, ist nicht genau bekannt."""
+    breiter = re.sub(r"font-family: [^;]+", "font-family: 'DejaVu Sans', Verdana", seite_html)
+    assert breiter != seite_html, "Die Seite nennt keine Schrift"
+    return breiter

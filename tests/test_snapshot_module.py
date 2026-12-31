@@ -14,17 +14,19 @@ from __future__ import annotations
 
 import ast
 import os
+import re
 import signal
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # die Hilfsmodule liegen neben den Tests
-from hilfen import KENNUNGEN, WORKFLOWS
+from hilfen import KENNUNGEN, WORKFLOW, WORKFLOWS
 
 sys.path.insert(0, str(WORKFLOWS))
 from snapshot import (  # noqa: E402
@@ -168,6 +170,17 @@ class Adresse(GeheimeWerteZuruecksetzen):
         adresse.adresse_verbergen("https://benutzer:kennwort-1@beispiel.invalid/GEHEIM")
         text = aufgefangen(lambda: ausgabe.sag("a benutzer b kennwort-1 c benutzer:kennwort-1@beispiel.invalid d"))
         self.assertEqual(text, "a ‹verborgen› b ‹verborgen› c ‹verborgen› d\n")
+
+    def test_secret_mit_zeilenumbruch_am_ende(self):
+        # Einen Wert mit Umbruch nimmt der Runner nicht an. Aufgerufen wird die bereinigte Adresse, also muss sie angemeldet sein.
+        rein = "https://beispiel.invalid/GEHEIM/seite-1/"
+        for ende in ("\n", "\r\n"):
+            with self.subTest(ende=ende), mock.patch.object(ausgabe, "IN_ACTIONS", True):
+                ausgabe._GEHEIM.clear()
+                self.assertEqual(adresse.adresse_pruefen(rein + ende), (rein, "beispiel.invalid"))
+                zeilen = aufgefangen(lambda: adresse.adresse_verbergen(rein + ende)).splitlines()
+                self.assertIn(f"::add-mask::{rein}", zeilen)
+                self.assertEqual([z for z in zeilen if not z.startswith("::add-mask::") or "%0" in z], [])
 
     def test_ungueltige_adresse_wird_trotzdem_verborgen(self):
         for roh in ("GEHEIM-ohne-schema.invalid/seite", "https://GEHEIM.invalid:abc/seite", "https://[kaputt/GEHEIM"):
@@ -514,8 +527,8 @@ class Aufnahme(unittest.TestCase):
 
     def test_aussehen_des_bildes_ist_festgelegt(self):
         # Fenster, Skalierung, Sprache, Zeitzone und die Art der Aufnahme bestimmen das Bild Pixel für Pixel.
-        # Die Werte stehen hier bewusst noch einmal: Wer sie ändert, wiederholt vorher den Bildvergleich mit
-        # dem Screenshot-Dienst (siehe CLAUDE.md, „Aussehen“).
+        # Die Werte stehen hier bewusst noch einmal: Wer sie ändert, vergleicht vorher die Bilder eines Probelaufs
+        # mit den veröffentlichten (siehe CLAUDE.md, „Aussehen“).
         browser_ersatz, _, seite = Waechter.ersatz_browser()
         aufnahme.seite_aufnehmen(browser_ersatz, "https://beispiel.invalid/GEHEIM/x", "beispiel.invalid",
                                  time.monotonic() + 60)
@@ -543,6 +556,64 @@ class Aufnahme(unittest.TestCase):
             aufnahme.seite_aufnehmen(browser_ersatz, "https://beispiel.invalid/GEHEIM/x", "beispiel.invalid",
                                      time.monotonic() + 60)
         self.assertEqual((fehler.exception.grund, fehler.exception.wiederholen), ("umleitung", False))
+
+    def aufnehmen_mit(self, beim_fotografieren, beim_warten=lambda _: None) -> bytes:
+        """
+        seite_aufnehmen() mit einer Ersatz-Seite, ohne Pausen. beim_fotografieren(nummer, bild, zutreffend, ereignisse) liefert
+        das Bild und kann die Seite dabei verändern: zutreffend sind die Prüfungen, die zutreffen, ereignisse („response“ …)
+        die Empfänger, die sich bei der Seite angemeldet haben. beim_warten(zutreffend) läuft bei jeder Pause.
+        """
+        P = pruefungen
+        zutreffend = {P.ANTWORTET_JS, P.BEREIT_JS, P.SCHRIFTEN_GUT_JS}
+        browser_ersatz, _, seite = Waechter.ersatz_browser()
+        bild = seite.screenshot.return_value
+        seite.wait_for_function.side_effect = self.seite(zutreffend).wait_for_function.side_effect
+        seite.wait_for_timeout.side_effect = lambda _: beim_warten(zutreffend)
+        seite.screenshot.side_effect = lambda **_: beim_fotografieren(
+            seite.screenshot.call_count, bild, zutreffend, {a.args[0]: a.args[1] for a in seite.on.call_args_list})
+        with mock.patch.object(aufnahme, "SETZEN_S", 0), mock.patch.object(aufnahme, "KONTROLLE_S", 0), \
+                mock.patch("snapshot.netz.NETZ_RUHE_S", 0):
+            return aufnahme.seite_aufnehmen(browser_ersatz, "https://beispiel.invalid/GEHEIM/x", "beispiel.invalid",
+                                            time.monotonic() + 60)[0]
+
+    def test_nach_der_letzten_aufnahme_wird_noch_einmal_geprueft(self):
+        # Was erst während der letzten Aufnahme schiefgeht, bemerkt keine Prüfung davor mehr
+        def foto_fehlt(nummer, bild, _, ereignisse):
+            if nummer == 2:
+                ereignisse["response"](_Antwort(_Anfrage("https://beispiel.invalid/GEHEIM/foto.png"), 404))
+            return bild
+
+        def schrift_unbrauchbar(nummer, bild, zutreffend, _):
+            if nummer == 2:
+                zutreffend.discard(pruefungen.SCHRIFTEN_GUT_JS)
+            return bild
+
+        self.assertEqual(self.aufnehmen_mit(lambda _, bild, *__: bild), PngPruefen.png(1920, 1080))
+        for beim_fotografieren, erwartet in ((foto_fehlt, "ressource_image_404_eigen"), (schrift_unbrauchbar, "schrift_fehler"),
+                                             (lambda *_: b"<html>kein Bild</html>" * 2000, "bild_ungueltig"),
+                                             (lambda *_: PngPruefen.png(1280, 720), "bild_groesse")):
+            with self.subTest(erwartet=erwartet), self.assertRaises(Fehlschlag) as fehler:
+                self.aufnehmen_mit(beim_fotografieren)
+            self.assertEqual(fehler.exception.grund, erwartet)
+
+    def test_kontrollaufnahme_erst_wenn_die_seite_wieder_bereit_ist(self):
+        # Nach der ersten Aufnahme wechselt die Seite den Beitrag: Fotografiert wird erst wieder, wenn der nächste fertig ist
+        pausen = []
+
+        def wechsel(nummer, bild, zutreffend, _):
+            self.assertIn(pruefungen.BEREIT_JS, zutreffend, f"Aufnahme {nummer}, obwohl die Seite nicht bereit ist")
+            if nummer == 1:
+                zutreffend.discard(pruefungen.BEREIT_JS)
+                pausen.clear()
+            return bild
+
+        def warten(zutreffend):
+            pausen.append(1)
+            if len(pausen) == 4:
+                zutreffend.add(pruefungen.BEREIT_JS)
+
+        self.aufnehmen_mit(wechsel, warten)
+        self.assertGreaterEqual(len(pausen), 4)
 
     def test_warum_nicht_bereit(self):
         P = pruefungen
@@ -972,6 +1043,74 @@ class Abschottung(unittest.TestCase):
     def test_zugangsdaten_des_laufs_stehen_auf_der_liste(self):
         for name in ("GITHUB_TOKEN", "ACTIONS_RUNTIME_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_URL"):
             self.assertIn(name, abschottung.UMGEBUNG_ENTFERNEN)
+
+
+class Zeitbudget(unittest.TestCase):
+    """Wie sich die Zeit auf die Seiten verteilt – mit nachgestellter Uhr und Seiten, die verschieden lange brauchen."""
+
+    NIE = float("inf")   # so lange bräuchte eine Seite, die nie fertig wird
+
+    def lauf(self, *dauern: float) -> tuple[list[float], list[bool], float]:
+        """Rendert je Dauer eine Seite. Liefert, wie viel Zeit jede bekam, ob sie gelang, und wie lange alles dauerte."""
+        uhr, bekommen, gelungen = [1000.0], [], []
+
+        def seite_rendern(_chrome, _kennung, _adresse, _host, _ziel, frist):
+            bekommen.append(frist - uhr[0])
+            dauer = dauern[len(gelungen)]
+            gelungen.append(dauer <= bekommen[-1])
+            uhr[0] += min(dauer, bekommen[-1])
+            return gelungen[-1]
+
+        auftraege = [(f"s-{n}", f"https://beispiel.invalid/GEHEIM/{n}", "beispiel.invalid") for n in range(len(dauern))]
+        with mock.patch.object(ablauf, "seite_rendern", seite_rendern), \
+                mock.patch.object(ablauf, "time", mock.Mock(monotonic=lambda: uhr[0])):
+            gescheitert = ablauf.alle_rendern(mock.Mock(), auftraege, Path("ziel"))
+        self.assertEqual(gescheitert, gelungen.count(False))
+        return bekommen, gelungen, uhr[0] - 1000
+
+    def test_langsame_seiten_kosten_die_letzte_nicht_ihr_bild(self):
+        bekommen, gelungen, dauer = self.lauf(self.NIE, self.NIE, self.NIE, 5)
+        self.assertEqual(gelungen, [False, False, False, True])
+        self.assertEqual(bekommen, [einstellungen.ZEIT_GESAMT_S / 4] * 4)
+        self.assertLess(dauer, einstellungen.ZEIT_GESAMT_S)
+
+    def test_uebrige_zeit_kommt_den_naechsten_seiten_zugute(self):
+        # Eine normale Seite braucht 3 bis 5 s. Danach darf eine langsame länger brauchen als ein Viertel der Zeit.
+        bekommen, gelungen, _ = self.lauf(5, 5, 5, 100)
+        self.assertEqual(gelungen, [True] * 4)
+        self.assertEqual(bekommen[-1], einstellungen.ZEIT_GESAMT_S - 15)
+
+    def test_zusammen_nie_laenger_als_das_budget(self):
+        self.assertEqual(self.lauf(*[self.NIE] * 4)[2], einstellungen.ZEIT_GESAMT_S)
+        self.assertEqual(self.lauf(self.NIE)[0], [einstellungen.ZEIT_GESAMT_S], "eine einzelne Seite bekommt alles")
+
+    def test_alles_endet_vor_dem_zeitlimit_des_workflow_schritts(self):
+        # Griffe „timeout“ im Schritt R4, käme die letzte Seite nicht mehr dran, und niemand erführe warum. Zu Browserstart
+        # und Budget kommen: ein Aufruf, der sein Limit überzieht, das Schließen der Seite und des Browsers (je mit Kulanz)
+        # und 20 s für den Start von Python und Playwright. Nicht eingerechnet ist ein Neustart von Chrome ganz am Ende.
+        limits = re.findall(r"timeout --kill-after=\d+ (\d+) python \.github/workflows/erstelle_snapshot\.py",
+                            WORKFLOW.read_text(encoding="utf-8"))
+        self.assertEqual(len(limits), 1)
+        E = einstellungen
+        reserve = E.KULANZ_S + 2 * (E.ZEIT_AUFRUF_S + E.KULANZ_S) + 20
+        self.assertLess(E.ZEIT_BROWSERSTART_S + E.ZEIT_GESAMT_S + reserve, int(limits[0]))
+
+
+class Versuche(unittest.TestCase):
+    """Wann seite_rendern() eine Seite ein zweites Mal versucht – mit einer Ersatz-Seite."""
+
+    def test_fehler_des_servers_wird_wiederholt_der_eigene_nicht(self):
+        # Ab 500 liegt es am Server, das kann beim zweiten Mal vorbei sein. Darunter käme dieselbe Antwort noch einmal.
+        for status, versuche in ((500, 2), (502, 2), (503, 2), (404, 1), (403, 1), (429, 1), (499, 1)):
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as ordner:
+                browser_ersatz, _, seite = Waechter.ersatz_browser()
+                seite.goto.return_value = mock.Mock(status=status, headers={})
+                chrome = mock.Mock(**{"holen.return_value": browser_ersatz})
+                text = aufgefangen(lambda: self.assertFalse(ablauf.seite_rendern(
+                    chrome, "a-1", "https://beispiel.invalid/GEHEIM/x", "beispiel.invalid", Path(ordner), time.monotonic() + 60)))
+                self.assertEqual(text, f"::warning::Snapshot a-1: Rendern fehlgeschlagen (http_{status}).\n")
+                self.assertEqual(seite.goto.call_count, versuche)
+                self.assertEqual(list(Path(ordner).iterdir()), [])
 
 
 class Aufruf(unittest.TestCase):
