@@ -46,11 +46,10 @@ def _spalte(s, heute, erster_neuer_tag: bool) -> str:
 
 
 def html(w: Wetter) -> str:
-    heute = w.stand.date()
     spalten = []
-    vorheriges = heute
+    vorheriges = w.heute
     for s in w.naechste_stunden(ANZAHL):
-        spalten.append(_spalte(s, heute, s.zeit.date() != vorheriges))
+        spalten.append(_spalte(s, w.heute, s.zeit.date() != vorheriges))
         vorheriges = s.zeit.date()
     inhalt = f'<div class="stunden">{"".join(spalten)}</div>'
-    return layout.seite(TITEL, w.stand, inhalt, CSS, layout.fusszeile(w))
+    return layout.seite(TITEL, w, inhalt, CSS)

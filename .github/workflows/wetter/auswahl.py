@@ -15,8 +15,10 @@ Wetterdienste ab, notfalls mit ihrem letzten Abruf. Das gilt auch, wenn die GeoS
 hilft ihre Vorhersage den anderen beiden noch.
 
 Die Tage nach übermorgen kommen von MET Norway, gleich welche Quelle führt (modell.TAGE_AUS_STUNDEN), die aktuellen Werte
-von der Messstation; beide notfalls vom letzten Abruf. Das Symbol für „Jetzt“ und die Bewölkung der nächsten Stunden
-richten sich nach dem, was gerade zu sehen ist (himmel.py). Weicht etwas vom Normalfall ab, gibt es eine Warnung am Lauf.
+von der Messstation; beide notfalls vom letzten Abruf. Fehlt MET Norway ganz oder endet sein letzter Abruf zu früh, kommen
+die übrigen Tage der Woche aus den Stunden des Deutschen Wetterdienstes. Das Symbol für „Jetzt“ und die Bewölkung der
+nächsten Stunden richten sich nach dem, was gerade zu sehen ist (himmel.py). Weicht etwas vom Normalfall ab, gibt es eine
+Warnung am Lauf.
 
 Wie Messwert, Nowcast und Vorhersage ineinander übergehen, steht in abgleich.py. Welche Quelle in Wien je Größe am besten
 trifft, zeigt vergleiche_wetter.py.
@@ -31,6 +33,7 @@ from typing import Mapping, Optional
 from . import abgleich, himmel, modell
 from .ablage import Ablage
 from .modell import Himmel, Messung, Stunde, Tag
+from .zeitrechnung import ist_nach, vergangen
 
 
 def _warnen(text: str) -> None:
@@ -47,24 +50,27 @@ def _quelle(ablage: Ablage, ausfaelle: Mapping[str, Exception], jetzt: datetime)
     brauchbar = [n for n in modell.QUELLEN if n in ablage.staende and ablage.staende[n].reicht(jetzt)]
     if not brauchbar:
         raise ausfaelle[modell.GEOSPHERE]
-    name = max(brauchbar, key=lambda n: ablage.staende[n].abgerufen)  # bei gleichem Alter die übliche Reihenfolge
+    name = max(brauchbar, key=lambda n: ablage.staende[n].abgerufen.timestamp())  # bei gleichem Alter die übliche Reihenfolge
     _warnen(f"keine Quelle verfügbar – letzte Vorhersage vom {ablage.staende[name].abgerufen:%d.%m., %H:%M} Uhr "
             f"verwendet ({name}).")
     return name
 
 
-def _spaetere_tage(ablage: Ablage, ausfaelle: Mapping[str, Exception], jetzt: datetime, quelle: str) -> tuple[Tag, ...]:
+def _spaetere_tage(ablage: Ablage, ausfaelle: Mapping[str, Exception], jetzt: datetime, quelle: str, mit_dwd: bool
+                   ) -> tuple[Tag, ...]:
+    """Die Tage von MET Norway. mit_dwd: Gibt es Stunden des Deutschen Wetterdienstes, aus denen sie sonst kommen?"""
     stand = ablage.staende.get(modell.METNO)
     tage = tuple(t for t in stand.tage if t.datum >= jetzt.date()) if stand else ()
     if stand is None or not stand.aktuell(jetzt):
         _warnen(f"MET Norway nicht verfügbar ({type(ausfaelle[modell.METNO]).__name__}) – "
-                + ("spätere Tage vom letzten Abruf." if tage else f"Vorschau nur so weit wie {quelle}."))
+                + ("spätere Tage vom letzten Abruf." if tage else
+                   "spätere Tage vom Deutschen Wetterdienst." if mit_dwd else f"Vorschau nur so weit wie {quelle}."))
     return tage
 
 
 def _messung(ablage: Ablage, ausfaelle: Mapping[str, Exception], jetzt: datetime) -> Optional[Messung]:
     messung = ablage.messung
-    if messung and jetzt - messung.zeit > modell.MAX_ALTER_MESSUNG:
+    if messung and vergangen(messung.zeit, jetzt) > modell.MAX_ALTER_MESSUNG:
         messung = None
         if modell.STATION not in ausfaelle:
             _warnen("Messwerte veraltet – Werte aus der Vorhersage.")
@@ -77,13 +83,13 @@ def _messung(ablage: Ablage, ausfaelle: Mapping[str, Exception], jetzt: datetime
 def _gemeldet(ablage: Ablage, jetzt: datetime) -> Optional[Himmel]:
     """Fehlt die Meldung, gilt die Vorhersage; deshalb keine Warnung (sammeln.py nennt den Ausfall im Log)."""
     h = ablage.himmel
-    return h if h and jetzt - h.zeit <= modell.MAX_ALTER_BEOBACHTUNG else None
+    return h if h and vergangen(h.zeit, jetzt) <= modell.MAX_ALTER_BEOBACHTUNG else None
 
 
 def _ergaenzung(ablage: Ablage, name: str, jetzt: datetime) -> tuple[Stunde, ...]:
     """Die Stunden einer Quelle, die eine andere nur ergänzt; leer, wenn sie fehlt oder zu alt ist."""
     stand = ablage.staende.get(name)
-    return stand.stunden if stand and jetzt - stand.abgerufen <= modell.MAX_ALTER_ERGAENZUNG[name] else ()
+    return stand.stunden if stand and vergangen(stand.abgerufen, jetzt) <= modell.MAX_ALTER_ERGAENZUNG[name] else ()
 
 
 def zeigen(ablage: Ablage, ausfaelle: Mapping[str, Exception], jetzt: datetime) -> modell.Wetter:
@@ -91,9 +97,11 @@ def zeigen(ablage: Ablage, ausfaelle: Mapping[str, Exception], jetzt: datetime) 
     quelle = _quelle(ablage, ausfaelle, jetzt)
     stand = ablage.staende[quelle]
     messung = _messung(ablage, ausfaelle, jetzt)
-    stunden, tage = stand.stunden, _spaetere_tage(ablage, ausfaelle, jetzt, quelle)
+    stimmen = {name: _ergaenzung(ablage, name, jetzt) for name in modell.QUELLEN if name != quelle}
+    reserve = stimmen.get(modell.DWD, ())  # leer, wenn er selbst führt
+    stunden, tage = stand.stunden, _spaetere_tage(ablage, ausfaelle, jetzt, quelle, bool(reserve) or quelle == modell.DWD)
     # Führt der Deutsche Wetterdienst selbst, geht es nur noch um die Tage von MET Norway
-    temperaturen = stunden if quelle == modell.TEMPERATUR else _ergaenzung(ablage, modell.TEMPERATUR, jetzt)
+    temperaturen = stunden if quelle == modell.TEMPERATUR else stimmen[modell.TEMPERATUR]
     temperatur_von = None
     if ersetzt := abgleich.mit_temperatur(stunden, tage, temperaturen, jetzt):
         stunden, tage = ersetzt
@@ -101,21 +109,23 @@ def zeigen(ablage: Ablage, ausfaelle: Mapping[str, Exception], jetzt: datetime) 
     else:
         grund = type(ausfaelle[modell.TEMPERATUR]).__name__ if modell.TEMPERATUR in ausfaelle else "Lücken"
         _warnen(f"{modell.TEMPERATUR} nicht verfügbar ({grund}) – Temperatur von {quelle}.")
-    stimmen = {name: _ergaenzung(ablage, name, jetzt) for name in modell.QUELLEN if name != quelle}
     for name, andere in stimmen.items():
         # Auch, wenn nur die stündlichen Werte fehlen. Den Ausfall der GeoSphere meldet schon _quelle()
-        if name != modell.GEOSPHERE and sum(s.zeit > jetzt for s in andere) < modell.MIN_STUNDEN:
+        if name != modell.GEOSPHERE and sum(ist_nach(s.zeit, jetzt) for s in andere) < modell.MIN_STUNDEN:
             _warnen(f"{name} ohne Stundenwerte – Regen und Bewölkung ohne diese Quelle.")
     # Fehlt der Nowcast, gilt der Niederschlag der Vorhersage; deshalb keine Warnung (sammeln.py nennt den Ausfall im Log)
     nowcast = _ergaenzung(ablage, modell.NOWCAST, jetzt)
     stunden = abgleich.abstimmen(abgleich.nach_mehrheit(stunden, stimmen.values()), nowcast, messung)
+    if reserve:  # so, wie sie aussähen, wenn der Deutsche Wetterdienst führte
+        andere = (stand.stunden, *(a for name, a in stimmen.items() if name != modell.DWD))
+        reserve = abgleich.abstimmen(abgleich.nach_mehrheit(reserve, andere), nowcast, messung)
 
     gemeldet = _gemeldet(ablage, jetzt)
     zu_sehen = himmel.beobachtet(messung, gemeldet, stunden)
     wetter = modell.zusammenfuehren(
         messung, himmel.fortsetzen(stunden, zu_sehen), tage, jetzt,
         vorhersage_von=stand.abgerufen if quelle in ausfaelle else None, quelle=quelle,
-        symbol=himmel.symbol(stunden, messung, zu_sehen) if messung else None)
+        symbol=himmel.symbol(stunden, messung, zu_sehen) if messung else None, reserve=reserve)
 
     genutzt = {quelle, *(name for name, andere in stimmen.items() if andere)}  # samt der, von der die Temperatur kommt
     genutzt |= {modell.GEOSPHERE} if messung or nowcast else set()

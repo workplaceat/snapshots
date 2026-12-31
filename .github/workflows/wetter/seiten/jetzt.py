@@ -53,13 +53,12 @@ def _details(w: Wetter) -> str:
 
 def html(w: Wetter) -> str:
     a = w.aktuell
-    heute = w.stand.date()
     tage = w.tage_ab_heute(5)[1:]  # morgen + 3 weitere
     gefuehlt = f"Gefühlt {fmt.grad(a.gefuehlt)}C" if a.gefuehlt is not None else "&nbsp;"
 
     tage_html = "".join(
         '<div class="j-tag"><div class="j-tag-links">'
-        f'<div class="balken">{fmt.tagesname(t.datum, heute)}</div>'
+        f'<div class="balken">{fmt.tagesname(t.datum, w.heute)}</div>'
         f'<div class="j-tag-temp"><span class="tmin gedaempft">{fmt.grad(t.min)}</span>'
         f'<span class="tmax">{fmt.grad(t.max)}</span></div></div>'
         f'<div class="j-tag-rechts">{teile.tag_symbol(t, 110)}'
@@ -82,4 +81,4 @@ def html(w: Wetter) -> str:
         f'<div class="j-tage">{tage_html}</div>'
         "</div>"
     )
-    return layout.seite(TITEL, w.stand, inhalt, CSS, layout.fusszeile(w))
+    return layout.seite(TITEL, w, inhalt, CSS)

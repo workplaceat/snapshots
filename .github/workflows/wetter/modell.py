@@ -22,6 +22,7 @@ from typing import Iterable, Optional
 from zoneinfo import ZoneInfo
 
 from . import sonne, wettercodes
+from .zeitrechnung import ist_nach, plus, vergangen
 
 WIEN = ZoneInfo("Europe/Vienna")
 
@@ -38,18 +39,27 @@ BEOBACHTER = "Wolkenbeobachtung"
 ANGEZEIGT = "Angezeigt"  # was die Seiten daraus machen (abgleich.py)
 ARCHIVIERT = ABGELEGT + (ANGEZEIGT,)  # was archiv.py für den Vergleich aufhebt
 
-# Plausible Grenzen (°C); außerhalb davon ist eine Antwort fehlerhaft
-MIN_TEMP = -45.0
+# Plausible Grenzen; außerhalb davon ist eine Antwort fehlerhaft
+MIN_TEMP = -45.0  # °C
 MAX_TEMP = 50.0
+MAX_MENGE = 300.0  # mm in einer Stunde oder in einem 6-Stunden-Block
+MAX_WIND = 400.0  # km/h, auch für Böen
 
 # So viel brauchen die Seiten mindestens
 MIN_STUNDEN = 12
 MIN_TAGE = 3
+# So viele Tage nach heute zeigt die Woche; nur wenn MET Norway bis dahin reicht, taugt seine Antwort (sammeln.py)
+TAGE_VORAUS = 6
+
+# Älter darf der Modelllauf hinter einer Vorhersage nicht sein (nicht_veraltet())
+MAX_ALTER_LAUF = timedelta(hours=24)
 
 # Messwerte, die älter sind, gelten als ausgefallen (dann Werte aus der Vorhersage)
 MAX_ALTER_MESSUNG = timedelta(hours=2)
 # So alt darf die gemeldete Bewölkung sein; je älter, desto weniger zählt sie (himmel.py)
 MAX_ALTER_BEOBACHTUNG = timedelta(hours=6)
+# So viele Minuten muss der Regenmelder anschlagen, damit es regnet, obwohl noch nichts messbar ist
+REGENZEIT_AB = 5.0
 
 # So lange nach dem Abruf ergänzt eine Quelle noch die Vorhersage einer anderen (der Nowcast reicht nur drei Stunden)
 MAX_ALTER_ERGAENZUNG = {
@@ -85,6 +95,18 @@ class Messung:
     niederschlag: Optional[float] = None  # mm
     regenzeit: Optional[float] = None     # Minuten, in denen der Regenmelder anschlug
     sonne: Optional[float] = None         # Anteil mit Sonnenschein (0 bis 1)
+
+    @property
+    def regnet(self) -> Optional[bool]:
+        """Nach Regenmesser und Regenmelder; None: Die Station sagt es nicht."""
+        if self.niederschlag is None and self.regenzeit is None:
+            return None
+        return wettercodes.ist_nass(self.niederschlag or 0.0) or (self.regenzeit or 0.0) >= REGENZEIT_AB
+
+    @property
+    def gefallen(self) -> float:
+        """Was in den zehn Minuten mindestens gefallen ist (mm): Regnet es, ist es nie weniger als die kleinste gezeigte Menge."""
+        return max(self.niederschlag or 0.0, wettercodes.NASS_AB) if self.regnet else 0.0
 
 
 @dataclass(frozen=True)
@@ -131,7 +153,7 @@ class Block:
 
     @property
     def mitte(self) -> datetime:
-        return self.beginn + timedelta(hours=3)
+        return plus(self.beginn, timedelta(hours=3))
 
     @property
     def ist_tag(self) -> bool:
@@ -141,7 +163,7 @@ class Block:
 @dataclass(frozen=True)
 class Tag:
     """
-    Ein Tag der Vorschau. Für heute gelten max, min und niederschlag nur vom Stand bis Mitternacht
+    Ein Tag der Vorschau. Für heute gelten max, min und niederschlag nur von jetzt bis Mitternacht
     (die Vorhersage beginnt jetzt; was schon gefallen ist, liefert keine Quelle).
     """
     datum: date
@@ -164,11 +186,15 @@ class Stand:
 
     def aktuell(self, jetzt: datetime) -> bool:
         """In diesem Lauf abgerufen oder laut Quelle noch gültig? Sonst ist sie ausgefallen und der Stand nur abgelegt."""
-        return self.abgerufen == jetzt or (self.gueltig_bis is not None and jetzt < self.gueltig_bis)
+        return (self.abgerufen.timestamp() == jetzt.timestamp()
+                or (self.gueltig_bis is not None and ist_nach(self.gueltig_bis, jetzt)))
 
     def reicht(self, jetzt: datetime, stunden: int = MIN_STUNDEN) -> bool:
         """Sind noch so viele Stunden vor uns? Ohne Angabe: genug für die Seiten."""
-        return sum(s.zeit > jetzt for s in self.stunden) >= stunden
+        return sum(ist_nach(s.zeit, jetzt) for s in self.stunden) >= stunden
+
+    def ganze_woche(self, jetzt: datetime) -> bool:
+        return bool(self.tage) and self.tage[-1].datum >= jetzt.date() + timedelta(days=TAGE_VORAUS)
 
 
 @dataclass(frozen=True)
@@ -189,6 +215,8 @@ class Wetter:
     aktuell: Aktuell
     stunden: tuple[Stunde, ...]
     tage: tuple[Tag, ...]
+    # Danach beginnt, was noch kommt, und dieser Tag heißt „Heute“: der Stand oder die letzte volle Stunde, falls er älter ist
+    ab: datetime
     # Nur gesetzt, wenn die Vorhersage aus der Ablage kommt (keine Quelle verfügbar): Zeit ihres Abrufs
     vorhersage_von: Optional[datetime] = None
     # Woher die Stunden kommen: die GeoSphere oder, wenn sie ausfällt, eine Ersatzquelle (siehe auswahl.py)
@@ -203,13 +231,16 @@ class Wetter:
         """Zeitpunkt der aktuellen Werte (auf den Seiten als „Stand“ gezeigt)."""
         return self.aktuell.zeit
 
+    @property
+    def heute(self) -> date:
+        return self.ab.date()
+
     def naechste_stunden(self, anzahl: int) -> tuple[Stunde, ...]:
-        """Die nächsten Stunden nach dem Stand (Stand 14:10 → ab 15:00)."""
-        return tuple([s for s in self.stunden if s.zeit > self.stand][:anzahl])
+        """Die nächsten Stunden (Stand 14:10 → ab 15:00)."""
+        return tuple([s for s in self.stunden if ist_nach(s.zeit, self.ab)][:anzahl])
 
     def tage_ab_heute(self, anzahl: int) -> tuple[Tag, ...]:
-        heute = self.stand.date()
-        return tuple([t for t in self.tage if t.datum >= heute][:anzahl])
+        return tuple([t for t in self.tage if t.datum >= self.heute][:anzahl])
 
 
 # ------------------------------------------------------------------ Prüfhilfen
@@ -242,18 +273,45 @@ def zeitpunkt(wert, feld: str) -> datetime:
     return z.astimezone(WIEN)
 
 
-def km_h(m_s: Optional[float]) -> Optional[float]:
-    return None if m_s is None else m_s * 3.6
+def nicht_veraltet(erstellt: Optional[str], jetzt: datetime, feld: str, pflicht: bool = False) -> None:
+    """
+    Alle drei Wetterdienste rechnen mehrmals am Tag neu. Bleibt das einmal stehen, antworten sie trotzdem weiter, und eine
+    Vorhersage reicht Tage voraus: Ohne diese Prüfung fiele es niemandem auf.
+
+    erstellt: die Zeitangabe aus der Antwort. Fehlt sie, gilt die Antwort trotzdem, außer mit pflicht.
+    """
+    if (erstellt is not None or pflicht) and vergangen(zeitpunkt(erstellt, feld), jetzt) > MAX_ALTER_LAUF:
+        raise DatenFehler(f"Vorhersage veraltet ({feld})")
+
+
+def menge(wert, feld: str) -> Optional[float]:
+    """Niederschlag in mm. Manche Modelle rechnen sich knapp unter null; das zählt als nichts."""
+    mm = zahl(wert, feld)
+    if mm is not None and mm > MAX_MENGE:
+        raise DatenFehler(f"Unplausible Menge ({feld})")
+    return None if mm is None else max(mm, 0.0)
+
+
+def wind(m_s, feld: str) -> Optional[float]:
+    """Wind oder Böen: m/s, wie alle Quellen sie nennen → km/h."""
+    v = zahl(m_s, feld)
+    if v is not None and v * 3.6 > MAX_WIND:
+        raise DatenFehler(f"Unplausibler Wind ({feld})")
+    return None if v is None else v * 3.6
 
 
 # ------------------------------------------------------------------ Berechnungen
 
-def gefuehlte_temperatur(temp: float, wind_km_h: Optional[float]) -> float:
+def gefuehlte_temperatur(temp: float, wind_km_h: Optional[float]) -> Optional[float]:
     """
     Windchill (Formel des kanadischen/US-Wetterdienstes), gilt bis 10 °C und ab 5 km/h.
-    Sonst die gemessene Temperatur.
+    Sonst die gemessene Temperatur. None: Bis 10 °C lässt sich ohne Windwert nichts dazu sagen.
     """
-    if wind_km_h is None or temp > 10 or wind_km_h < 5:
+    if temp > 10:
+        return temp
+    if wind_km_h is None:
+        return None
+    if wind_km_h < 5:
         return temp
     v = wind_km_h ** 0.16
     return 13.12 + 0.6215 * temp - 11.37 * v + 0.3965 * temp * v
@@ -290,12 +348,12 @@ def naechste_stunde(stunden: tuple[Stunde, ...], zeit: datetime) -> Optional[Stu
     """Die Stunde, die `zeit` am nächsten liegt, davor oder danach."""
     if not stunden:
         return None
-    return min(stunden, key=lambda s: abs((s.zeit - zeit).total_seconds()))
+    return min(stunden, key=lambda s: abs(vergangen(zeit, s.zeit)))
 
 
 def _aktuell(messung: Optional[Messung], stunden: tuple[Stunde, ...], jetzt: datetime, symbol: Optional[int]
              ) -> Aktuell:
-    if messung is not None and jetzt - messung.zeit <= MAX_ALTER_MESSUNG:
+    if messung is not None and vergangen(messung.zeit, jetzt) <= MAX_ALTER_MESSUNG:
         bezug = naechste_stunde(stunden, messung.zeit)
         if bezug is None:
             raise DatenFehler("Keine Vorhersagestunden")
@@ -313,7 +371,7 @@ def _aktuell(messung: Optional[Messung], stunden: tuple[Stunde, ...], jetzt: dat
         )
     # Station ausgefallen: Werte der Vorhersage für die laufende Stunde
     bezug = naechste_stunde(stunden, jetzt)
-    if bezug is None or abs(bezug.zeit - jetzt) > timedelta(hours=1):
+    if bezug is None or abs(vergangen(jetzt, bezug.zeit)) > timedelta(hours=1):
         raise DatenFehler("Weder Messwerte noch passende Vorhersage für jetzt")
     zeit = jetzt.replace(second=0, microsecond=0)
     zeit = zeit.replace(minute=zeit.minute - zeit.minute % 10)
@@ -330,24 +388,32 @@ def _aktuell(messung: Optional[Messung], stunden: tuple[Stunde, ...], jetzt: dat
     )
 
 
-def _tage_aus_stunden(stunden: tuple[Stunde, ...], aktuell: Aktuell, quelle: str) -> list[Tag]:
+def _beginn(aktuell: Aktuell, jetzt: datetime) -> datetime:
     """
-    Tage, die die Vorhersagestunden (ab jetzt) bis mindestens STUNDEN_TAG_BIS abdecken.
+    Ab hier zählt, was noch kommt (Wetter.ab). Antwortet die Station nicht, gilt ihre letzte Messung noch bis zu zwei Stunden:
+    Was seither vergangen ist, gehört nicht mehr zur Vorschau, und nach Mitternacht ist ein neuer Tag „Heute“.
+    """
+    return max(aktuell.zeit, jetzt.replace(minute=0, second=0, microsecond=0), key=datetime.timestamp)
+
+
+def _tage_aus_stunden(stunden: tuple[Stunde, ...], aktuell: Aktuell, ab: datetime, quelle: str) -> list[Tag]:
+    """
+    Tage, die die Vorhersagestunden (nach `ab`) bis mindestens STUNDEN_TAG_BIS abdecken.
 
     Die Temperatur gilt um `zeit`, Symbol und Niederschlag für die Stunde bis dahin: Um 0 Uhr gehören sie noch zum Vortag.
     """
-    heute = aktuell.zeit.date()
+    heute = ab.date()
     nach_datum: dict[date, list[Stunde]] = {heute: []}  # kurz vor Mitternacht bleibt für heute nur der aktuelle Wert
     bis: dict[date, list[Stunde]] = {}
     for s in stunden:
-        if s.zeit > aktuell.zeit:
+        if ist_nach(s.zeit, ab):
             nach_datum.setdefault(s.zeit.date(), []).append(s)
-            bis.setdefault((s.zeit - timedelta(hours=1)).date(), []).append(s)
+            bis.setdefault(plus(s.zeit, -timedelta(hours=1)).date(), []).append(s)
     tage = []
     for datum in sorted(nach_datum):
         teil = nach_datum[datum]
         if teil and max(s.zeit for s in teil).time() < STUNDEN_TAG_BIS:
-            break  # Tag nicht abgedeckt → ab hier MET Norway
+            break  # Tag nicht abgedeckt → ab hier eine andere Quelle
         if datum != heute and min(s.zeit for s in teil).time() > time(1, 0):
             break
         jetzt = [aktuell.temperatur] if datum == heute else []  # heute: der restliche Tag samt jetzt
@@ -358,7 +424,7 @@ def _tage_aus_stunden(stunden: tuple[Stunde, ...], aktuell: Aktuell, quelle: str
         tage.append(Tag(
             datum=datum, code=code,  # type: ignore[arg-type]
             max=max([s.hoechst for s in teil] + jetzt), min=min([s.tiefst for s in teil] + jetzt),
-            niederschlag=round(sum(mengen), 1) if mengen else None, quelle=quelle,
+            niederschlag=sum(mengen) if mengen else None, quelle=quelle,
         ))
     return tage
 
@@ -371,6 +437,7 @@ def zusammenfuehren(
     vorhersage_von: Optional[datetime] = None,
     quelle: str = GEOSPHERE,
     symbol: Optional[int] = None,
+    reserve: tuple[Stunde, ...] = (),
 ) -> Wetter:
     """
     Baut das Wetter-Objekt aus Messung (darf fehlen), Vorhersagestunden und den Tagen
@@ -378,18 +445,21 @@ def zusammenfuehren(
     quelle: woher die Stunden kommen.
     vorhersage_von: Zeit des Abrufs, wenn die Stunden aus der Ablage kommen.
     symbol: Code zur Messung (himmel.symbol()); ohne gilt der vorhergesagte.
+    reserve: Stunden des Deutschen Wetterdienstes, wenn die anderen von einer anderen Quelle kommen. Aus ihnen werden die Tage,
+    die danach noch fehlen: So endet die Woche nicht früher, wenn MET Norway ausfällt.
     """
     jetzt = (jetzt or datetime.now(WIEN)).astimezone(WIEN)
-    stunden = tuple(sorted(stunden, key=lambda s: s.zeit))
+    stunden = tuple(sorted(stunden, key=lambda s: s.zeit.timestamp()))
     aktuell = _aktuell(messung, stunden, jetzt, symbol)
-    ab = aktuell.zeit.date() + timedelta(days=TAGE_AUS_STUNDEN)
-    spaetere = {t.datum: t for t in weitere_tage if t.datum >= ab}
-    tage = [spaetere.get(t.datum, t) for t in _tage_aus_stunden(stunden, aktuell, quelle)]
-    belegt = {t.datum for t in tage}
-    letzter = max(belegt) if belegt else aktuell.zeit.date() - timedelta(days=1)
-    tage += [t for t in sorted(weitere_tage, key=lambda t: t.datum) if t.datum > letzter]
+    ab = _beginn(aktuell, jetzt)
+    spaetere = {t.datum: t for t in weitere_tage if t.datum >= ab.date() + timedelta(days=TAGE_AUS_STUNDEN)}
+    tage = [spaetere.get(t.datum, t) for t in _tage_aus_stunden(stunden, aktuell, ab, quelle)]
+    for weitere in (sorted(weitere_tage, key=lambda t: t.datum),
+                    _tage_aus_stunden(reserve, aktuell, ab, DWD) if reserve else ()):
+        letzter = tage[-1].datum if tage else ab.date() - timedelta(days=1)
+        tage += [t for t in weitere if t.datum > letzter]
 
-    wetter = Wetter(aktuell=aktuell, stunden=stunden, tage=tuple(tage), vorhersage_von=vorhersage_von, quelle=quelle)
+    wetter = Wetter(aktuell=aktuell, stunden=stunden, tage=tuple(tage), ab=ab, vorhersage_von=vorhersage_von, quelle=quelle)
     if len(wetter.naechste_stunden(MIN_STUNDEN)) < MIN_STUNDEN:
         raise DatenFehler("Zu wenige Vorhersagestunden")
     if len(wetter.tage_ab_heute(MIN_TAGE)) < MIN_TAGE:

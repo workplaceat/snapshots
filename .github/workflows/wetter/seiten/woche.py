@@ -28,9 +28,8 @@ CSS = teile.CSS + """
 
 def html(w: Wetter) -> str:
     a = w.aktuell
-    heute = w.stand.date()
     gefuehlt = f"Gefühlt {fmt.grad(a.gefuehlt)}C" if a.gefuehlt is not None else "&nbsp;"
-    tage = "".join(teile.tag_spalte(t, heute, 150) for t in w.tage_ab_heute(ANZAHL))
+    tage = "".join(teile.tag_spalte(t, w.heute, 150) for t in w.tage_ab_heute(ANZAHL))
     inhalt = (
         '<div class="w-jetzt">'
         '<div class="balken">Jetzt</div>'
@@ -41,4 +40,4 @@ def html(w: Wetter) -> str:
         "</div>"
         f'<div class="w-tage">{tage}</div>'
     )
-    return layout.seite(TITEL, w.stand, inhalt, CSS, layout.fusszeile(w))
+    return layout.seite(TITEL, w, inhalt, CSS)

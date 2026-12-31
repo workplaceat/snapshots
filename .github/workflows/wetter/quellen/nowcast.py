@@ -39,7 +39,7 @@ def einlesen(daten: dict) -> tuple[Stunde, ...]:
     n = len(zeiten)
     reihen = {p: werte(features[0], p, n, "nowcast") for p in WERTE}
     beginn = [modell.zeitpunkt(z, "nowcast.timestamps") for z in zeiten]
-    mengen = {z.timestamp(): modell.zahl(m, "nowcast.rr") for z, m in zip(beginn, reihen["rr"])}  # kg/m² = mm
+    mengen = {z.timestamp(): modell.menge(m, "nowcast.rr") for z, m in zip(beginn, reihen["rr"])}  # kg/m² = mm
     stunden = []
     for i, zeit in enumerate(beginn):
         temp = modell.temperatur(reihen["t2m"][i], "nowcast.t2m", pflicht=False)
@@ -51,8 +51,8 @@ def einlesen(daten: dict) -> tuple[Stunde, ...]:
             temperatur=temp,
             code=None,
             ist_tag=sonne.ist_tag(zeit),
-            niederschlag=None if None in viertel else max(sum(viertel), 0.0),  # type: ignore[arg-type]
-            wind=modell.km_h(modell.zahl(reihen["ff"][i], "nowcast.ff")),
-            boeen=modell.km_h(modell.zahl(reihen["fx"][i], "nowcast.fx")),
+            niederschlag=None if None in viertel else sum(viertel),  # type: ignore[arg-type]
+            wind=modell.wind(reihen["ff"][i], "nowcast.ff"),
+            boeen=modell.wind(reihen["fx"][i], "nowcast.fx"),
         ))
     return tuple(stunden)

@@ -15,7 +15,8 @@ Datenquellen (frei, CC BY 4.0, auch kommerziell nutzbar):
   Deutscher Wetterdienst – die Temperatur, dazu die gemeldete Bewölkung in Wien
   MET Norway – die weiteren Tage der 7-Tage-Vorschau
   Über Regen und Bewölkung der nächsten Tage stimmen alle drei ab.
-Fallen Messstation oder MET Norway aus, entstehen die Seiten trotzdem (mit Warnung).
+Fallen Messstation oder MET Norway aus, entstehen die Seiten trotzdem (mit Warnung): die aktuellen Werte dann aus der
+Vorhersage, die weiteren Tage vom letzten Abruf oder vom Deutschen Wetterdienst.
 Ohne GeoSphere-Vorhersage springt der Deutsche Wetterdienst ein, dann MET Norway, zuletzt die abgelegte Vorhersage
 (BASE_URL/wetter/vorhersage.json; Reihenfolge in wetter/auswahl.py). Bis zu einem Tag lang zählt auch der letzte Stand der
 GeoSphere noch mit. Ist nichts davon zu gebrauchen, scheitert der Lauf (veröffentlichter Stand bleibt).
@@ -26,8 +27,8 @@ Aufrufe:
                                       nowcast.json, ablage.json, archiv.json statt aus dem Netz (Tests, Vorschau);
                                       --jetzt ZEIT dazu
   erstelle_wetter.py --platzhalter    nur fehlende Seiten durch einen Platzhalter ersetzen
-                                      (erster Lauf ohne Daten, siehe snapshots.yml)
-  erstelle_wetter.py --liste          Namen der Seiten ausgeben (eine pro Zeile, für snapshots.yml)
+                                      (erster Lauf ohne Daten, siehe wetter_schritt.sh)
+  erstelle_wetter.py --liste          Namen der Seiten ausgeben (eine pro Zeile, für wetter_schritt.sh)
 
 Exit-Codes: 0 ok, 2 Daten nicht abrufbar, 3 Daten fehlerhaft oder unerwarteter Fehler.
 Meldungen enthalten nur den Fehlertyp, nie Antworttexte oder einen Traceback (öffentliche Logs).

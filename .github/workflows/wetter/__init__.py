@@ -12,6 +12,7 @@ Aufbau:
 - archiv.py       Was im letzten Monat vorhergesagt und gezeigt wurde (wetter/archiv.json)
 - tagesarchiv.py  Dasselbe für immer, je Tag eine Datei (Ordner wetter-archiv; nur für sichere_wetterarchiv.py)
 - vergleich.py    Archiv gegen Messwerte (nur für vergleiche_wetter.py)
+- zeitrechnung.py Zeitpunkte vergleichen und voneinander abziehen, auch bei der Zeitumstellung
 - modell.py       Datenobjekte, Prüfen der Werte und Zusammenführen von Messung, Stunden und Tagen
 - wettercodes.py  GeoSphere-Symbolcodes 1–32 → deutscher Text, Symbol-Art und Stärke
 - symbole.py      Wettersymbole als Inline-SVG

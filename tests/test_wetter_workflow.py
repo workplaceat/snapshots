@@ -6,8 +6,8 @@ Tests für den Workflow-Schritt „5b. Wetterseiten erstellen“ in snapshots.ym
 Das Skript läuft so, wie der Workflow es aufruft, in einem Arbeitsverzeichnis, in dem der
 Abruf bei GeoSphere, Deutschem Wetterdienst und MET Norway immer scheitert.
 Ein lokaler HTTP-Server spielt die veröffentlichte Seite (BASE_URL). Geprüft wird
-das Fehlerverhalten: abgelegte Vorhersage verwenden, sonst veröffentlichten Stand übernehmen (nur vollständig angekommen),
-Platzhalter nur beim Erstlauf (404), sonst Abbruch. Benötigt bash und curl.
+das Fehlerverhalten: abgelegte Vorhersage verwenden, sonst veröffentlichten Stand samt Ablagen übernehmen (nur vollständig
+angekommen), Platzhalter nur beim Erstlauf (404), sonst Abbruch. Benötigt bash und curl.
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -78,10 +79,13 @@ class WetterSchrittTest(unittest.TestCase):
         ziel = self.arbeit / ".github" / "workflows"
         shutil.copytree(REPO / ".github" / "workflows", ziel,
                         ignore=shutil.ignore_patterns("__pycache__", "*.yml"))
-        for quelle in ("geosphere", "dwd", "metno", "nowcast", "station"):
-            with open(ziel / "wetter" / "quellen" / f"{quelle}.py", "a", encoding="utf-8") as f:
-                f.write("\n\nfrom .abruf import AbrufFehler\n\n"
-                        "def lade():\n    raise AbrufFehler('Test: kein Netz')\n")
+        self.quellen = [p for p in sorted((ziel / "wetter" / "quellen").glob("*.py"))
+                        if "\ndef lade()" in p.read_text(encoding="utf-8")]
+        for quelle in self.quellen:
+            self.anhaengen(quelle, "from .abruf import AbrufFehler\n\n"
+                                   "def lade():\n    raise AbrufFehler('Test: kein Netz')\n")
+        # Zwischen den Versuchen warten die Skripte einige Sekunden; hier kostete das nur Zeit
+        self.anhaengen(ziel / "wetter" / "quellen" / "abruf.py", "time = type('', (), {'sleep': lambda sekunden: None})\n")
         # "Veröffentlichte Seite"
         self.web = tmp / "web"
         (self.web / "base").mkdir(parents=True)
@@ -103,19 +107,45 @@ class WetterSchrittTest(unittest.TestCase):
         self.server.server_close()
         self.tmp.cleanup()
 
+    @staticmethod
+    def anhaengen(modul: Path, code: str) -> None:
+        with open(modul, "a", encoding="utf-8") as f:
+            f.write("\n\n" + code)
+
     def veroeffentlichen(self, name: str, inhalt: str) -> None:
         pfad = self.web / "base" / "wetter" / name / "index.html"
         pfad.parent.mkdir(parents=True, exist_ok=True)
         pfad.write_text(inhalt, encoding="utf-8")
 
-    def ausfuehren(self) -> subprocess.CompletedProcess:
+    def ausfuehren(self, **umgebung: str) -> subprocess.CompletedProcess:
         env = dict(os.environ, BASE_URL=self.base,
-                   PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}")
+                   PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}", **umgebung)
         return subprocess.run(schritt_aus_workflow(), cwd=self.arbeit, env=env,
                               capture_output=True, text=True, timeout=120)
 
     def seite(self, name: str) -> str:
         return (self.arbeit / "public" / "wetter" / name / "index.html").read_text(encoding="utf-8")
+
+    def test_kein_abruf_bei_einem_wetterdienst(self):
+        """Jede Quelle ist oben abgeschaltet: Sonst hinge der Test am Netz und fragte bei jedem Lauf echte Server."""
+        self.assertGreaterEqual({p.stem for p in self.quellen},
+                                {"geosphere", "dwd", "metno", "nowcast", "station", "beobachter"})
+        r = self.ausfuehren()
+        gemeldet = [z for z in r.stderr.splitlines() if "nicht verwendbar (AbrufFehler)" in z]
+        self.assertEqual(len(gemeldet), len(self.quellen), r.stderr)
+
+    def test_haengende_quelle_haelt_den_lauf_nicht_auf(self):
+        # Kommt die Antwort nur tröpfelnd an, greift keines der Zeitlimits beim Abruf
+        self.anhaengen(next(p for p in self.quellen if p.stem == "geosphere"),
+                       "def lade():\n    import time\n    time.sleep(60)\n")
+        for name in SEITEN:
+            self.veroeffentlichen(name, GUELTIG.format(name=name))
+        beginn = time.monotonic()
+        r = self.ausfuehren(WETTER_ZEITLIMIT="3")
+        self.assertLess(time.monotonic() - beginn, 30)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("vorheriger Stand wird beibehalten", r.stdout)
+        self.assertEqual(self.seite("jetzt"), GUELTIG.format(name="jetzt"))
 
     def test_veroeffentlichter_stand_wird_uebernommen(self):
         for name in SEITEN:
@@ -193,17 +223,28 @@ class WetterSchrittTest(unittest.TestCase):
         self.assertEqual(self.abgelegt().read_text(encoding="utf-8"), inhalt)
         self.assertEqual(self.abgelegt().with_name("archiv.json").read_text(encoding="utf-8"), '{"Archiv": {}}')
 
-    def test_nicht_abrufbare_ablage_haelt_den_lauf_nicht_auf(self):
+    def test_nicht_abrufbare_ablage_bricht_ab(self):
+        # Ein Deploy ohne sie löschte die Vorhersagen für den nächsten Ausfall und das Archiv eines Monats
         for name in SEITEN:
             self.veroeffentlichen(name, GUELTIG.format(name=name))
-        self.vorhersage_veroeffentlichen(datetime.now(timezone.utc))
-        for fehler, halb in (({"vorhersage.json"}, {}), (set(), {"vorhersage.json": 99})):
-            with self.subTest(fehler=fehler, halb=halb):
-                _Handler.fehler, _Handler.halb = fehler, halb
+        self.vorhersage_veroeffentlichen(datetime.now(timezone.utc) - timedelta(days=5))
+        archiv = self.abgelegt().with_name("archiv.json")
+        (self.web / "base" / "wetter" / "archiv.json").write_text('{"Archiv": {}}', encoding="utf-8")
+        for datei, fehler, halb in (("vorhersage.json", {"vorhersage.json"}, {}), ("archiv.json", {"archiv.json"}, {}),
+                                    ("archiv.json", set(), {"archiv.json": 99})):
+            with self.subTest(datei=datei, halb=halb):
+                _Handler.fehler, _Handler.halb, _Handler.abrufe = fehler, halb, []
                 r = self.ausfuehren()
-                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-                self.assertEqual(self.seite("jetzt"), GUELTIG.format(name="jetzt"))
-                self.assertFalse(self.abgelegt().exists())
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertIn(f"::error::Wetter: {datei} ", r.stdout)
+                self.assertFalse(self.abgelegt().with_name(datei).exists())
+                versuche = sum(p.endswith(datei) for p in _Handler.abrufe)
+                self.assertEqual(versuche, {"vorhersage.json": 3, "archiv.json": 4}[datei] + 3)  # erst das Skript, dann curl
+        # Kurz gestört: Der nächste Versuch holt die ganze Datei
+        _Handler.fehler, _Handler.halb = set(), {"archiv.json": 5}
+        r = self.ausfuehren()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(archiv.read_text(encoding="utf-8"), '{"Archiv": {}}')
 
     # ---- die veröffentlichte Seite kommt nur zum Teil an ----
 
