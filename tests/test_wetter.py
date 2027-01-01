@@ -801,7 +801,7 @@ class AblageTest(unittest.TestCase):
         archiviert = json.loads((self.ziel / "archiv.json").read_text(encoding="utf-8"))
         self.assertEqual(list(archiviert[modell.GEOSPHERE]), ["2026-12-03T14:16+01:00"])
         gezeigt = archiviert[modell.ANGEZEIGT]["2026-12-03T14:16+01:00"]
-        self.assertEqual((gezeigt["vorhersage"], gezeigt["messung"]), (modell.GEOSPHERE, ["2026-12-03T14:10+01:00", -2.2]))
+        self.assertEqual((gezeigt["vorhersage"], gezeigt["messung"]), (modell.GEOSPHERE, ["2026-12-03T14:10+01:00", -2.2, 4.7]))
         self.assertEqual(gezeigt["niederschlag"], archiviert[modell.GEOSPHERE]["2026-12-03T14:16+01:00"]["niederschlag"])
         self.assertNotEqual(gezeigt["temperatur"], archiviert[modell.GEOSPHERE]["2026-12-03T14:16+01:00"]["temperatur"])
         for name in SEITEN:
@@ -1156,6 +1156,26 @@ class ErsatzTest(unittest.TestCase):
         for name in SEITEN:
             self.assertIn("Datenquelle: GeoSphere Austria – data.hub.geosphere.at · Deutscher Wetterdienst – "
                           "opendata.dwd.de · MET Norway – api.met.no (CC BY 4.0", self.seite(name))
+
+    def test_der_wind_ist_das_mittel_von_geosphere_und_deutschem_wetterdienst(self):
+        self.mit_geosphere()
+        self.erzeugen()
+        geo, dwd_, met, gezeigt = (self.neues_archiv()[n]["2026-12-29T21:25+01:00"]["wind"]
+                                   for n in (modell.GEOSPHERE, modell.DWD, modell.METNO, modell.ANGEZEIGT))
+        self.assertGreater(max(abs(m - g) for m, g in zip(met[12:48], gezeigt[12:])), 3)  # sonst prüfte das nichts
+        for g, d, w in zip(geo[12:48], dwd_[12:48], gezeigt[12:]):  # bis dahin ist der Abgleich mit dem Messwert abgeklungen
+            self.assertAlmostEqual(w, (g + d) / 2, delta=0.11)
+
+    def test_wind_bei_einem_ausfall(self):
+        # Ohne GeoSphere zählt der Deutsche Wetterdienst allein, ohne beide MET Norway
+        for fehlt, quelle in ((), modell.DWD), (("dwd.kml",), modell.METNO):
+            for datei in fehlt:
+                (self.daten / datei).unlink()
+            self.erzeugen()
+            archiviert = self.neues_archiv()
+            with self.subTest(quelle=quelle):
+                self.assertEqual(self.angezeigt()["vorhersage"], quelle)
+                self.assertEqual(self.angezeigt()["wind"][12:], archiviert[quelle]["2026-12-29T21:25+01:00"]["wind"][12:48])
 
     def test_auch_die_spaeteren_tage(self):
         self.mit_geosphere()
@@ -1824,6 +1844,38 @@ class AbgleichTest(unittest.TestCase):
         # Weiter weg sagt die Vorhersage nichts über den Zeitpunkt der Messung
         self.assertEqual(self.temperaturen(self.stunden(5, 5, ab=2), (), self.messung(7.0, 30)), [5, 5])
 
+    def mit_wind(self, *winde, ab=0) -> tuple[modell.Stunde, ...]:
+        return tuple(replace(s, wind=w, boeen=None if w is None else 2 * w)
+                     for s, w in zip(self.stunden(*[5.0] * len(winde), ab=ab), winde))
+
+    def test_wind_und_boeen_als_mittel(self):
+        eine, andere = self.mit_wind(10.0, None, 30.0, None), self.mit_wind(20.0, 8.0, ab=0)
+        fuehrend = self.mit_wind(40.0, 40.0, 40.0, 40.0)
+        s = abgleich.mit_wind(fuehrend, [eine, andere])
+        self.assertEqual([x.wind for x in s], [15.0, 8.0, 30.0, 40.0])  # nennt ihn keine der beiden, bleibt der eigene
+        self.assertEqual([x.boeen for x in s], [30.0, 16.0, 60.0, 80.0])
+        self.assertEqual([replace(x, wind=None, boeen=None) for x in s], [replace(x, wind=None, boeen=None) for x in fuehrend])
+        self.assertEqual(abgleich.mit_wind(fuehrend, []), fuehrend)
+
+    def test_der_wind_beginnt_beim_messwert(self):
+        r = abgleich.ABKLINGEN_WIND
+        self.assertLess(r, abgleich.ABKLINGEN)
+        for gemessen in (30.0, 12.0):
+            m = replace(self.messung(5.0, 30), wind=gemessen)
+            s = abgleich.abstimmen(self.mit_wind(20.0, 20.0, 20.0, 20.0), (), m)
+            for x, erwartet in zip(s, (gemessen, *(20 + (gemessen - 20) * r ** (i + 0.5) for i in range(3)))):
+                self.assertAlmostEqual(x.wind, erwartet)
+            self.assertEqual([x.temperatur for x in s], [5.0] * 4)
+
+    def test_wind_nie_unter_null_und_auch_ohne_angabe(self):
+        still = replace(self.messung(5.0), wind=0.0)
+        self.assertEqual([x.wind for x in abgleich.abstimmen(self.mit_wind(20.0, 2.0, 2.0), (), still)][:2], [0.0, 0.0])
+        luecke = self.mit_wind(None, 20.0, None)
+        self.assertEqual([x.wind for x in abgleich.abstimmen(luecke, (), self.messung(5.0))], [None, 20.0, None])
+        self.assertEqual([x.wind for x in abgleich.abstimmen(luecke, (), still)], [None, 20 - 20 * abgleich.ABKLINGEN_WIND, None])
+        nur_spaeter = self.mit_wind(20.0, ab=2)
+        self.assertEqual(abgleich.abstimmen(nur_spaeter, (), still), nur_spaeter)
+
     def test_die_temperatur_des_nowcasts_zaehlt_nicht(self):
         # Er fällt rasch zum Modell der GeoSphere zurück und machte am 29.12.2026 jede Vorhersage schlechter
         for messung in (None, self.messung(7.0)):
@@ -2463,7 +2515,7 @@ class VergleichTest(unittest.TestCase):
         gezeigt = a[modell.ANGEZEIGT]["2026-12-29T12:20+01:00"]
         self.assertEqual(gezeigt["temperatur"], [4.0] * 48)
         self.assertNotIn("sonne", gezeigt)
-        self.assertEqual((gezeigt["vorhersage"], gezeigt["messung"]), (modell.DWD, ["2026-12-29T12:20+01:00", 4.5]))
+        self.assertEqual((gezeigt["vorhersage"], gezeigt["messung"]), (modell.DWD, ["2026-12-29T12:20+01:00", 4.5, None]))
         # Die Woche, wie sie zu sehen war: Datum, Code, Höchst- und Tiefstwert, Niederschlag
         self.assertEqual(gezeigt["tage"][:2], [["2026-12-29", 8, 10.0, -1.3, 0.3], ["2026-12-30", 8, 11.0, -1.3, 0.3]])
         self.assertEqual(len(gezeigt["tage"]), 7)

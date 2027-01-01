@@ -5,8 +5,9 @@ Alle Zeiten sind zeitzonenbewusst in Wiener Ortszeit (Europe/Vienna).
 
 - Aktuell: Messwerte der Station (GeoSphere), auch das Wettersymbol nach dem, was gerade zu sehen ist (himmel.py)
 - Stunden: Vorhersagemodell der GeoSphere (etwa 2,5 Tage), bei einem Ausfall eine Ersatzquelle; die Temperatur vom
-  Deutschen Wetterdienst, Regen und Bewölkung nach der Mehrheit der drei Wetterdienste (auswahl.py). Die nächsten Stunden
-  abgestimmt mit Messwert und Nowcast (abgleich.py) und mit der beobachteten Bewölkung (himmel.py)
+  Deutschen Wetterdienst, der Wind gemittelt aus beiden, Regen und Bewölkung nach der Mehrheit der drei Wetterdienste
+  (auswahl.py). Die nächsten Stunden abgestimmt mit Messwert und Nowcast (abgleich.py) und mit der beobachteten Bewölkung
+  (himmel.py)
 - Tage: heute, morgen und übermorgen aus diesen Stunden, soweit sie den Tag abdecken, danach MET Norway
 
 Fehlt Wesentliches oder sind Werte unplausibel, wird DatenFehler ausgelöst: Dann
@@ -32,6 +33,7 @@ DWD = "Deutscher Wetterdienst"
 METNO = "MET Norway"
 QUELLEN = (GEOSPHERE, DWD, METNO)  # in der Reihenfolge, in der sie gelten (auswahl.py)
 TEMPERATUR = DWD  # von ihr kommt die Temperatur, gleich welche Quelle sonst gilt
+WIND = (GEOSPHERE, DWD)  # aus ihnen wird der Wind gemittelt (abgleich.mit_wind())
 NOWCAST = "GeoSphere-Nowcast"  # nur drei Stunden, ohne Wettersymbol: allein keine Vorhersage für die Seiten
 ABGELEGT = QUELLEN + (NOWCAST,)  # was jeder Lauf holt und ablegt (ablage.py)
 STATION = "Messstation"

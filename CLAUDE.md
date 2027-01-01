@@ -691,6 +691,15 @@ kommen, steht in `docs/wetter-auswertungen.md`.
     zählt sie zu der Zeit, für die MET Norway den Schnee nennt: Jeder seiner 6-Stunden-Blöcke wird für sich geprüft, mit dem
     Mittel seiner Stunden (`Tag.bloecke`). Bis 30.12.2026 zählte der kälteste Wert des Tages; so stand für den 3.1.2027
     Schneeregen bei 3 bis 5 °C auf den Seiten, weil es erst um 23 Uhr unter 3 °C hatte.
+- **Wind in der Stundenansicht** (seit Jänner 2027; Nutzer: „die genauesten Zahlen als Vorhersage“, „bis zu vier Jahre Daten für den
+  Vergleich“): unter der Regenmenge die Windstärke jeder Stunde in km/h, ohne Böen (eine zweite Zahl wäre am TV schwerer zu lesen).
+  - Gezeigt wird das Mittel von GeoSphere und DWD (`abgleich.mit_wind()`, `modell.WIND`), auch aus der Ablage (24 Stunden). Fehlt
+    einer, gilt der andere, fehlen beide, MET Norway. Der zählt sonst nicht mit, ebenso wenig der Nowcast: Beide sagen zu viel voraus.
+  - Der Verlauf beginnt beim Messwert, der Unterschied klingt je Stunde auf 40 % ab (`ABKLINGEN_WIND`).
+  - So lag die Vorhersage im November und Dezember 2026 in der ersten Stunde 2,4 km/h daneben (GeoSphere allein 3,3, DWD 3,1), bis zur
+    zwölften rund 3 (3,7 und 3,4). Dass ein Mittel besser ist als der DWD allein, gilt in jedem Jahr seit 2023 und jeder Jahreszeit.
+  - Das Windsymbol (`layout.windsymbol()`) ist selbst gezeichnet, im Stil der Riverty-Bediensymbole und in Charcoal (Nutzer: „Vergiss
+    nicht den Style-Guide“).
 - **Über Regen und Sonne entscheidet die Mehrheit** (`abgleich.nach_mehrheit()`, seit 30.12.2026; Wünsche des Nutzers: „Finde
   den Sweetspot bei der Kombination der Quellen“, „Prüfe, ob du den Sweetspot … gefunden hast“). GeoSphere, DWD und MET Norway
   sagen allein alle zu oft Regen voraus. Regen steht nur da, wenn ihn zwei von ihnen sehen (ab 0,1 mm in der
@@ -795,8 +804,8 @@ kommen, steht in `docs/wetter-auswertungen.md`.
   Laufs da (`nwp-v2` nach 4,5) und brachte in der Näherung nichts. Bei einem Ausfall hilft ihr letzter Lauf aus der Ablage.
 - **Archiv für den Vergleich** (`archiv.py`, `wetter/archiv.json`; Wunsch des Nutzers, 29.12.2026: „Lege gerne eine History
   an und merke dir einen Monat, damit wir später nachbessern können“): was jede Quelle in den letzten 31 Tagen vorhergesagt
-  hat und was die Seiten nach dem Abgleich zeigten („Angezeigt“, dazu die Messung, von der sie ausgingen, und die Woche mit
-  Höchst- und Tiefstwerten, wie sie zu sehen war). Alle drei Stunden ein Eintrag für alle zugleich mit 48 Stunden (Nowcast: drei;
+  hat und was die Seiten nach dem Abgleich zeigten („Angezeigt“, dazu Temperatur und Wind der Messung, von der sie ausgingen, und die
+  Woche mit Höchst- und Tiefstwerten, wie sie zu sehen war). Alle drei Stunden ein Eintrag für alle zugleich mit 48 Stunden (Nowcast: drei;
   DWD: sieben Tage, weil es seine alten Vorhersagen sonst nirgends vollständig gibt), je Größe getrennt (Temperatur,
   Niederschlag, Symbolcode, Wind, Sonnenschein, vom DWD auch die Regenwahrscheinlichkeit), zusammen rund 2 MB. Die Datei muss wie
   die Ablage in jedem Deploy dabei sein. Lässt sie sich einmal nicht holen, beginnt sie neu (`::notice::`); deshalb sichert
@@ -804,7 +813,7 @@ kommen, steht in `docs/wetter-auswertungen.md`.
   `vergleiche_wetter.py --datei` mehrere Stände zusammen. Zweck: je Größe die Quelle zeigen, die in Wien besser trifft, und den
   Abgleich nachstellen, mit Zahlen aus `python .github/workflows/vergleiche_wetter.py` (Fehler je Quelle und Vorlaufzeit, gegen
   die Messwerte der Station Innere Stadt). Dabei beachten: Symbol und Niederschlag müssen zusammenpassen, sonst steht eine Sonne
-  neben 2 mm Regen. Feuchte und Wind zeigen die Seiten nur als Messwert.
+  neben 2 mm Regen. Die Feuchte zeigen die Seiten nur als Messwert.
   Kleine Unterschiede sagen nichts: Die GeoSphere sagt für den Hauptbahnhof vorher, gemessen wird 1,6 km weiter.
 - **Für immer aufgehoben** wird das Archiv in `wetter-archiv/` (Frage des Nutzers, 30.12.2026: „Sollten wir mehr als nur ein
   Monat aufheben? Vielleicht ein Jahr oder sogar noch mehr?“). Ein Monat zeigt nur eine Jahreszeit, und die Woche des DWD, den
