@@ -57,23 +57,25 @@ def wetter(
     boeen: Optional[float] = 31.0,
     feuchte: Optional[float] = 78.0,
     niederschlag: Optional[Callable[[int, int], float]] = None,
+    uv: Optional[float] = 1.7,
 ) -> Wetter:
     """
     Baut ein Wetter-Objekt. codes_stunden gilt für die Stunden ab der nächsten vollen
     Stunde (wird wiederholt, bis 24 Stunden gefüllt sind), der erste auch für jetzt, codes_tage für
     heute und die folgenden Tage (Anzahl = Anzahl der Tage auf der Wochenseite).
     gemessen=False: Die Messstation antwortet nicht; temp, wind und boeen sind dann vorhergesagt.
+    uv: UV-Index für jetzt und jede Stunde.
     """
     codes_stunden = list(codes_stunden)
     codes_tage = list(codes_tage)
     voll = jetzt.replace(minute=0, second=0, microsecond=0)
-    stunden = [Stunde(voll, temp, codes_stunden[0], _ist_tag(voll), menge(codes_stunden[0]), wind, boeen)]
+    stunden = [Stunde(voll, temp, codes_stunden[0], _ist_tag(voll), menge(codes_stunden[0]), wind, boeen, uv=uv)]
     for i in range(24):
         zeit = voll + timedelta(hours=i + 1)
         code = codes_stunden[i % len(codes_stunden)]
         t = stunden_temp(i) if stunden_temp else temp + (i % 5) * 0.4 - 0.8
         mm = niederschlag(i, code) if niederschlag else menge(code)
-        stunden.append(Stunde(zeit, t, code, _ist_tag(zeit), mm, wind, boeen))
+        stunden.append(Stunde(zeit, t, code, _ist_tag(zeit), mm, wind, boeen, uv=uv))
     tage = []
     for i, code in enumerate(codes_tage):
         lo, hi = tage_temp(i) if tage_temp else (temp - 3 - i % 3, temp + 2 + i % 4)
@@ -102,14 +104,14 @@ WETTERLAGEN: dict[str, Callable[[], Wetter]] = {
     "gemischt-13-24": lambda: _gemischt(list(range(13, 25))),
     "gemischt-25-32": lambda: _gemischt(list(range(25, 33)) + [1, 2, 3, 6]),
     # Nacht: Mond statt Sonne, Tageswechsel in der Stundenleiste
-    "nacht-klar": lambda: wetter([1, 2, 3, 1, 2, 3], [1, 2, 3, 2, 1, 3, 2], jetzt=ABEND, temp=-4.3),
+    "nacht-klar": lambda: wetter([1, 2, 3, 1, 2, 3], [1, 2, 3, 2, 1, 3, 2], jetzt=ABEND, temp=-4.3, uv=0.0),
     # Längster Text auf allen Seiten
-    "langer-text": lambda: wetter([30], [30, 32, 29, 31, 30, 32, 29], temp=0.4),
+    "langer-text": lambda: wetter([30], [30, 32, 29, 31, 30, 32, 29], temp=0.4, uv=10.4),
     # Extremwerte
     "hitze": lambda: wetter(
         [1, 2, 26, 28], [1, 2, 3, 28, 1, 1, 2], temp=38.6,
         stunden_temp=lambda i: 39.4 - i * 0.6, tage_temp=lambda i: (24.8 + i, 39.9 - i),
-        wind=4.0, boeen=9.0, feuchte=21.0,
+        wind=4.0, boeen=9.0, feuchte=21.0, uv=11.2,
     ),
     "kaelte": lambda: wetter(
         [16, 25, 15, 14], [16, 25, 1, 1, 5, 14, 16], temp=-24.4,
@@ -127,12 +129,13 @@ WETTERLAGEN: dict[str, Callable[[], Wetter]] = {
         wind=0.0, boeen=0.0,
     ),
     # Ausfälle
-    "station-ausgefallen": lambda: wetter([3, 8, 9], [3, 8, 9, 5, 3, 2, 1], gemessen=False),
+    "station-ausgefallen": lambda: wetter([3, 8, 9], [3, 8, 9, 5, 3, 2, 1], gemessen=False, uv=10.4),
     # Alles zugleich in der Fußzeile: beide Hinweise und alle drei Wetterdienste
     "alles-ausgefallen": lambda: replace(wetter([3, 8, 9], [3, 8, 9, 5, 3, 2, 1], jetzt=ABEND, gemessen=False),
                                          vorhersage_von=ABEND),
     "nur-3-tage": lambda: wetter([3, 4, 5], [3, 4, 5]),
     "ohne-wind": lambda: wetter([4], [4, 5, 4, 5, 4, 5, 4], wind=None, boeen=None),
+    "ohne-uv": lambda: wetter([4], [4, 5, 4, 5, 4, 5, 4], uv=None),
 }
 
 

@@ -151,8 +151,8 @@ def einlesen(kml: bytes, jetzt: datetime) -> tuple[Stunde, ...]:
 
     temperatur, ww, bewoelkung, menge, wind, boeen = (
         _werte(wurzel, element, len(zeiten)) for element in ("TTT", "ww", "N", "RR1c", "FF", "FX1"))
-    sonnenschein, hoechst, tiefst, regenchance = (
-        _werte_oder_nichts(wurzel, element, len(zeiten)) for element in ("SunD1", "TX", "TN", "R101"))
+    sonnenschein, hoechst, tiefst, regenchance, strahlung = (
+        _werte_oder_nichts(wurzel, element, len(zeiten)) for element in ("SunD1", "TX", "TN", "R101", "Rad1h"))
     waermer, kaelter = _abstand(temperatur, hoechst, 1), _abstand(temperatur, tiefst, -1)
     stunden = []
     for i, zeit in enumerate(zeiten):
@@ -171,5 +171,7 @@ def einlesen(kml: bytes, jetzt: datetime) -> tuple[Stunde, ...]:
             waermer=round(waermer[i], 2),
             kaelter=round(kaelter[i], 2),
             regenchance=None if prozent is None else prozent / 100,
+            # kJ/m² in der Stunde davor
+            strahlung=None if (kj := strahlung[i]) is None else modell.strahlung(kj / 3.6, "dwd.Rad1h"),
         ))
     return tuple(stunden)

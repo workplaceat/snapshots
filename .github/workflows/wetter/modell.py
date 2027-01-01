@@ -6,8 +6,8 @@ Alle Zeiten sind zeitzonenbewusst in Wiener Ortszeit (Europe/Vienna).
 - Aktuell: Messwerte der Station (GeoSphere), auch das Wettersymbol nach dem, was gerade zu sehen ist (himmel.py)
 - Stunden: Vorhersagemodell der GeoSphere (etwa 2,5 Tage), bei einem Ausfall eine Ersatzquelle; die Temperatur vom
   Deutschen Wetterdienst, der Wind gemittelt aus beiden, Regen und Bewölkung nach der Mehrheit der drei Wetterdienste
-  (auswahl.py). Die nächsten Stunden abgestimmt mit Messwert und Nowcast (abgleich.py) und mit der beobachteten Bewölkung
-  (himmel.py)
+  (auswahl.py), der UV-Index aus der Sonnenstrahlung (uv.py). Die nächsten Stunden abgestimmt mit Messwert und Nowcast
+  (abgleich.py) und mit der beobachteten Bewölkung (himmel.py)
 - Tage: heute, morgen und übermorgen aus diesen Stunden, soweit sie den Tag abdecken, danach MET Norway
 
 Fehlt Wesentliches oder sind Werte unplausibel, wird DatenFehler ausgelöst: Dann
@@ -33,7 +33,7 @@ DWD = "Deutscher Wetterdienst"
 METNO = "MET Norway"
 QUELLEN = (GEOSPHERE, DWD, METNO)  # in der Reihenfolge, in der sie gelten (auswahl.py)
 TEMPERATUR = DWD  # von ihr kommt die Temperatur, gleich welche Quelle sonst gilt
-WIND = (GEOSPHERE, DWD)  # aus ihnen wird der Wind gemittelt (abgleich.mit_wind())
+GEMITTELT = (GEOSPHERE, DWD)  # aus ihnen werden Wind und Sonnenstrahlung gemittelt (abgleich.mit_mittel())
 NOWCAST = "GeoSphere-Nowcast"  # nur drei Stunden, ohne Wettersymbol: allein keine Vorhersage für die Seiten
 ABGELEGT = QUELLEN + (NOWCAST,)  # was jeder Lauf holt und ablegt (ablage.py)
 STATION = "Messstation"
@@ -46,6 +46,8 @@ MIN_TEMP = -45.0  # °C
 MAX_TEMP = 50.0
 MAX_MENGE = 300.0  # mm in einer Stunde oder in einem 6-Stunden-Block
 MAX_WIND = 400.0  # km/h, auch für Böen
+MAX_STRAHLUNG = 1500.0  # W/m²: Mehr kommt nicht einmal über den Wolken an
+MAX_UV = 20.0
 
 # So viel brauchen die Seiten mindestens
 MIN_STUNDEN = 12
@@ -97,6 +99,7 @@ class Messung:
     niederschlag: Optional[float] = None  # mm
     regenzeit: Optional[float] = None     # Minuten, in denen der Regenmelder anschlug
     sonne: Optional[float] = None         # Anteil mit Sonnenschein (0 bis 1)
+    strahlung: Optional[float] = None     # Sonnenstrahlung auf ebenem Boden (W/m²)
 
     @property
     def regnet(self) -> Optional[bool]:
@@ -137,6 +140,11 @@ class Stunde:
     # Wahrscheinlichkeit für mehr als 0,1 mm in der Stunde bis `zeit` (0 bis 1, nur Deutscher Wetterdienst). Sie steht nur im
     # Archiv: Erst muss sich zeigen, ob sie besser trifft als die Menge
     regenchance: Optional[float] = None
+    # Woraus der UV-Index entsteht (uv.py): Sonnenstrahlung (W/m², Mittel der Stunde bis `zeit`) und der UV-Index, den MET
+    # Norway um `zeit` bei wolkenlosem Himmel erwartet
+    strahlung: Optional[float] = None
+    uv_klar: Optional[float] = None
+    uv: Optional[float] = None  # um `zeit`, mit Wolken: erst für die Seiten berechnet
 
     @property
     def hoechst(self) -> float:
@@ -210,6 +218,7 @@ class Aktuell:
     boeen: Optional[float]
     feuchte: Optional[float]
     gemessen: bool  # False: Station ausgefallen, Werte aus der Vorhersage
+    uv: Optional[float] = None
 
 
 @dataclass(frozen=True)
@@ -302,6 +311,23 @@ def wind(m_s, feld: str) -> Optional[float]:
     return None if v is None else v * 3.6
 
 
+def _fuer_uv(wert, hoechstens: float, feld: str) -> Optional[float]:
+    """Ohne UV-Index taugt alles andere trotzdem: Ein fehlender oder unmöglicher Wert gilt deshalb nur als unbekannt."""
+    try:
+        w = zahl(wert, feld)
+    except DatenFehler:
+        return None
+    return None if w is None or w > hoechstens else max(w, 0.0)
+
+
+def strahlung(w_m2, feld: str) -> Optional[float]:
+    return _fuer_uv(w_m2, MAX_STRAHLUNG, feld)
+
+
+def uv_index(wert, feld: str) -> Optional[float]:
+    return _fuer_uv(wert, MAX_UV, feld)
+
+
 # ------------------------------------------------------------------ Berechnungen
 
 def gefuehlte_temperatur(temp: float, wind_km_h: Optional[float]) -> Optional[float]:
@@ -353,8 +379,21 @@ def naechste_stunde(stunden: tuple[Stunde, ...], zeit: datetime) -> Optional[Stu
     return min(stunden, key=lambda s: abs(vergangen(zeit, s.zeit)))
 
 
-def _aktuell(messung: Optional[Messung], stunden: tuple[Stunde, ...], jetzt: datetime, symbol: Optional[int]
-             ) -> Aktuell:
+def wert_um(stunden: Iterable[Stunde], zeit: datetime, groesse: str) -> Optional[float]:
+    """Der Verlauf zwischen den Stunden davor und danach; beginnt er erst danach, der Wert der ersten Stunde."""
+    bekannt = [s for s in stunden if getattr(s, groesse) is not None]
+    davor = max((s for s in bekannt if not ist_nach(s.zeit, zeit)), key=lambda s: s.zeit.timestamp(), default=None)
+    danach = min((s for s in bekannt if timedelta(0) < vergangen(zeit, s.zeit) <= timedelta(hours=1)),
+                 key=lambda s: s.zeit.timestamp(), default=None)
+    if davor is None or danach is None:
+        eine = davor or danach
+        return getattr(eine, groesse) if eine else None
+    anteil = vergangen(davor.zeit, zeit) / vergangen(davor.zeit, danach.zeit)
+    return getattr(davor, groesse) + anteil * (getattr(danach, groesse) - getattr(davor, groesse))
+
+
+def _aktuell(messung: Optional[Messung], stunden: tuple[Stunde, ...], jetzt: datetime, symbol: Optional[int],
+             uv: Optional[float]) -> Aktuell:
     if messung is not None and vergangen(messung.zeit, jetzt) <= MAX_ALTER_MESSUNG:
         bezug = naechste_stunde(stunden, messung.zeit)
         if bezug is None:
@@ -370,6 +409,7 @@ def _aktuell(messung: Optional[Messung], stunden: tuple[Stunde, ...], jetzt: dat
             boeen=messung.boeen,
             feuchte=messung.feuchte,
             gemessen=True,
+            uv=bezug.uv if uv is None else uv,
         )
     # Station ausgefallen: Werte der Vorhersage für die laufende Stunde
     bezug = naechste_stunde(stunden, jetzt)
@@ -387,6 +427,7 @@ def _aktuell(messung: Optional[Messung], stunden: tuple[Stunde, ...], jetzt: dat
         boeen=bezug.boeen,
         feuchte=None,
         gemessen=False,
+        uv=bezug.uv,
     )
 
 
@@ -440,6 +481,7 @@ def zusammenfuehren(
     quelle: str = GEOSPHERE,
     symbol: Optional[int] = None,
     reserve: tuple[Stunde, ...] = (),
+    uv: Optional[float] = None,
 ) -> Wetter:
     """
     Baut das Wetter-Objekt aus Messung (darf fehlen), Vorhersagestunden und den Tagen
@@ -449,10 +491,11 @@ def zusammenfuehren(
     symbol: Code zur Messung (himmel.symbol()); ohne gilt der vorhergesagte.
     reserve: Stunden des Deutschen Wetterdienstes, wenn die anderen von einer anderen Quelle kommen. Aus ihnen werden die Tage,
     die danach noch fehlen: So endet die Woche nicht früher, wenn MET Norway ausfällt.
+    uv: UV-Index zur Messung (uv.jetzt()); ohne gilt der vorhergesagte.
     """
     jetzt = (jetzt or datetime.now(WIEN)).astimezone(WIEN)
     stunden = tuple(sorted(stunden, key=lambda s: s.zeit.timestamp()))
-    aktuell = _aktuell(messung, stunden, jetzt, symbol)
+    aktuell = _aktuell(messung, stunden, jetzt, symbol, uv)
     ab = _beginn(aktuell, jetzt)
     spaetere = {t.datum: t for t in weitere_tage if t.datum >= ab.date() + timedelta(days=TAGE_AUS_STUNDEN)}
     tage = [spaetere.get(t.datum, t) for t in _tage_aus_stunden(stunden, aktuell, ab, quelle)]

@@ -8,13 +8,19 @@ Läufe der GeoSphere und des Modells hinter MET Norway gibt es auch anderswo (do
 Wetterdienst dagegen nur die ersten 24 Stunden eines Laufs am Tag: Von ihm steht deshalb die ganze Woche hier.
 
 Aufbau: {Name: {Zeit des Abrufs: {"ab": erste Stunde, "temperatur": […], "niederschlag": […], "code": […], "wind": […],
-"sonne": […], "regenchance": […]}}}. „sonne“ (Anteil der Stunde mit Sonnenschein) haben nur die drei Wetterdienste, „regenchance“
-nur der Deutsche. Name ist eine Quelle oder „Angezeigt“; dort stehen auch die Quellen von Vorhersage und Temperatur, die
-Messung, von der die Seiten ausgingen („messung“: [Zeit, Temperatur, Wind], der Wind erst seit Jänner 2027), und die Woche, wie
-sie zu sehen war („tage“: [Datum, Code, Höchstwert, Tiefstwert, Niederschlag]). Höchstens alle drei Stunden ein Eintrag, dann für
-alle zugleich, damit sich nachrechnen lässt, was andere Zahlen im Abgleich (abgleich.py) gebracht hätten. Stündliche Werte für
-die nächsten zwei Tage (Nowcast: drei Stunden, Deutscher Wetterdienst: sieben Tage), für den ganzen Monat etwa 2 MB. „sonne“,
-„tage“ und „regenchance“ gibt es seit Ende Dezember 2026.
+"sonne": […], "regenchance": […], "strahlung": […], "uv_klar": […], "uv": […]}}}. Name ist eine Quelle oder „Angezeigt“.
+
+- „sonne“ (Anteil der Stunde mit Sonnenschein) haben nur die drei Wetterdienste, „regenchance“ nur der Deutsche.
+- Der UV-Index („uv“) steht nur bei „Angezeigt“. Woraus er entsteht (uv.py), steht bei den Quellen: „strahlung“ (W/m²) bei
+  GeoSphere und Deutschem Wetterdienst, „uv_klar“ (bei wolkenlosem Himmel) bei MET Norway.
+- Bei „Angezeigt“ stehen auch die Quellen von Vorhersage und Temperatur, die Messung, von der die Seiten ausgingen („messung“:
+  [Zeit, Temperatur, Wind, UV-Index]), und die Woche, wie sie zu sehen war („tage“: [Datum, Code, Höchstwert, Tiefstwert,
+  Niederschlag]).
+- „sonne“, „tage“ und „regenchance“ gibt es seit Ende Dezember 2026, den gemessenen Wind und alles zum UV-Index seit Jänner 2027.
+
+Höchstens alle drei Stunden ein Eintrag, dann für alle zugleich, damit sich nachrechnen lässt, was andere Zahlen im Abgleich
+(abgleich.py) gebracht hätten. Stündliche Werte für die nächsten zwei Tage (Nowcast: drei Stunden, Deutscher Wetterdienst:
+sieben Tage), für den ganzen Monat etwa 2 MB.
 
 Die Datei muss in jedem Deploy dabei sein, sonst ist sie weg. Lässt sie sich einmal nicht holen, beginnt sie neu; was davor
 war, steht im Ordner wetter-archiv, der laufende Tag nur im Artefakt „wetter-archiv“ jedes Laufs (snapshots.yml).
@@ -69,10 +75,11 @@ def _eintrag(stand: Stand, jetzt: datetime, stunden: int) -> Optional[dict]:
     anzahl = min(stunden, int(max(nach_zeit) - ab) // 3600 + 1)
     reihe = [nach_zeit.get(ab + 3600 * i) for i in range(anzahl)]
 
-    def werte(name: str, stellen: int = 1) -> list:
+    def werte(name: str, stellen: Optional[int] = 1) -> list:
         return [None if s is None or getattr(s, name) is None else round(getattr(s, name), stellen) for s in reihe]
 
-    nicht_von_allen = {name: werte(name, 2) for name in ("sonne", "regenchance")}
+    nicht_von_allen = {name: werte(name, stellen) for name, stellen in (
+        ("sonne", 2), ("regenchance", 2), ("strahlung", None), ("uv_klar", 1), ("uv", 1))}
     return {
         "ab": _schluessel(datetime.fromtimestamp(ab, modell.WIEN)),
         "temperatur": werte("temperatur"), "niederschlag": werte("niederschlag"),
@@ -85,7 +92,8 @@ def _ausgangslage(wetter: Wetter) -> dict:
     """Woraus die gezeigten Stunden entstanden sind, dazu die gezeigten Tage."""
     a = wetter.aktuell
     return {"vorhersage": wetter.quelle, "temperatur_von": wetter.temperatur_von or wetter.quelle,
-            "messung": [_schluessel(a.zeit), a.temperatur, None if a.wind is None else round(a.wind, 1)] if a.gemessen else None,
+            "messung": [_schluessel(a.zeit), a.temperatur, *(None if w is None else round(w, 1) for w in (a.wind, a.uv))]
+                       if a.gemessen else None,
             "tage": [[t.datum.isoformat(), t.code, round(t.max, 1), round(t.min, 1),
                       None if t.niederschlag is None else round(t.niederschlag, 1)] for t in wetter.tage_ab_heute(TAGE)]}
 

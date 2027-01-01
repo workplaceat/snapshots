@@ -8,6 +8,7 @@ Aufbau:
 - auswahl.py      Ablage → Anzeige: welche Quelle auf die Seiten kommt
 - abgleich.py     Messwert, Nowcast und Vorhersage so abstimmen, dass sie ohne Sprung ineinander übergehen
 - bewoelkung.py   Wie bewölkt eine trockene Stunde aussieht: bei Tag nach dem Sonnenschein
+- uv.py           UV-Index aus dem bei klarem Himmel und der Sonnenstrahlung, die durch die Wolken kommt
 - himmel.py       Was gerade zu sehen ist → Symbol für „Jetzt“ und Bewölkung der nächsten Stunden
 - archiv.py       Was im letzten Monat vorhergesagt und gezeigt wurde (wetter/archiv.json)
 - tagesarchiv.py  Dasselbe für immer, je Tag eine Datei (Ordner wetter-archiv; nur für sichere_wetterarchiv.py)

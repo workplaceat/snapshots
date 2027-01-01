@@ -44,6 +44,8 @@ def _details(w: Wetter) -> str:
         zeilen.append(" · ".join(wind))
     if a.feuchte is not None:
         zeilen.append(f"Luftfeuchte {fmt.prozent(a.feuchte)}")
+    if a.uv is not None:
+        zeilen.append(f"UV-Index {fmt.uv_index(a.uv)}" + (f" ({fmt.uv_stufe(a.uv)})" if fmt.runden(a.uv) else ""))
     # Nur noch erwartet: Die Vorhersage beginnt jetzt, gefallene Mengen kennt keine Quelle.
     zeilen.append(f"Niederschlag bis 24 Uhr {fmt.millimeter(heute.niederschlag)}")
     if not a.gemessen:

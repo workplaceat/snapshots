@@ -22,11 +22,12 @@ STATIONEN = ("11034", "11035")  # Wien Innere Stadt, Wien Hohe Warte
 DATEI = "messung.json"
 
 WERTE = ("TL", "RF", "FF", "FFX")  # Temperatur, Feuchte, Wind, Böen
-# Was gerade zu sehen ist (himmel.py), je zehn Minuten: Niederschlag (mm), Regenmelder (Minuten), Sonnenschein (Sekunden)
-SICHTBAR = ("RR", "RRM", "SO")
+# Was gerade zu sehen ist (himmel.py), je zehn Minuten: Niederschlag (mm), Regenmelder (Minuten), Sonnenschein (Sekunden), und
+# wie viel Sonnenstrahlung ankommt (W/m², uv.py)
+SICHTBAR = ("RR", "RRM", "SO", "GLOW")
 
 KLIMASTATION = "5925"  # Wien Innere Stadt
-REIHE = ("tl", "rr", "ff")  # Temperatur, Niederschlag, Wind
+REIHE = ("tl", "rr", "ff", "cglo")  # Temperatur, Niederschlag, Wind, Sonnenstrahlung
 JE_ANFRAGE = timedelta(days=365)  # die API gibt höchstens eine Million Werte auf einmal her
 
 
@@ -64,6 +65,7 @@ def einlesen(daten: dict) -> Optional[Messung]:
             niederschlag=_sichtbar(f, "RR", len(zeiten), modell.menge),
             regenzeit=_sichtbar(f, "RRM", len(zeiten)),
             sonne=None if (s := _sichtbar(f, "SO", len(zeiten))) is None else s / 600,
+            strahlung=_sichtbar(f, "GLOW", len(zeiten), modell.strahlung),
         )
     return None
 
@@ -81,15 +83,18 @@ def lade_reihe(von: datetime, bis: datetime) -> list[dict]:
 
 
 def reihe_einlesen(antworten: list[dict]) -> dict[str, dict[datetime, float]]:
-    """Gemessene Werte zur vollen Stunde je Größe (wie in archiv.py); Niederschlag: Summe der Stunde davor."""
+    """
+    Gemessene Werte zur vollen Stunde je Größe (wie in archiv.py); Niederschlag: Summe der Stunde davor, Strahlung: ihr Mittel,
+    nur bei Tag.
+    """
     nach_zeit = {}
     for daten in antworten:
         zeiten, features = zeitreihen(daten, "messreihe")
         spalten = [werte(features[0], p, len(zeiten), "messreihe") for p in REIHE]
         for z, *gemessen in zip(zeiten, *spalten):
             nach_zeit[modell.zeitpunkt(z, "messreihe.timestamps").timestamp()] = gemessen
-    reihen: dict[str, dict[datetime, float]] = {"temperatur": {}, "niederschlag": {}, "wind": {}}
-    for z, (t, _, w) in nach_zeit.items():
+    reihen: dict[str, dict[datetime, float]] = {"temperatur": {}, "niederschlag": {}, "wind": {}, "strahlung": {}}
+    for z, (t, _, w, _) in nach_zeit.items():
         if z % 3600:
             continue
         stunde = datetime.fromtimestamp(z, timezone.utc)
@@ -97,7 +102,10 @@ def reihe_einlesen(antworten: list[dict]) -> dict[str, dict[datetime, float]]:
             reihen["temperatur"][stunde] = t
         if w is not None:
             reihen["wind"][stunde] = w * 3.6
-        mengen = [nach_zeit.get(z - 600 * i, (None, None, None))[1] for i in range(6)]
+        davor = [nach_zeit.get(z - 600 * i, (None,) * len(REIHE)) for i in range(6)]
+        mengen, strahlung = [x[1] for x in davor], [x[3] for x in davor]
         if None not in mengen:
             reihen["niederschlag"][stunde] = round(sum(mengen), 1)
+        if None not in strahlung and any(strahlung):
+            reihen["strahlung"][stunde] = sum(strahlung) / 6
     return reihen

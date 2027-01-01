@@ -27,7 +27,8 @@ from wetter.quellen import station
 from wetter.quellen.abruf import AbrufFehler
 
 BASIS = "https://workplaceat.github.io/snapshots"
-GROESSEN = {"temperatur": "Temperatur (°C)", "niederschlag": "Niederschlag (mm je Stunde)", "wind": "Wind (km/h)"}
+GROESSEN = {"temperatur": "Temperatur (°C)", "niederschlag": "Niederschlag (mm je Stunde)", "wind": "Wind (km/h)",
+            "strahlung": "Sonnenstrahlung (W/m², nur bei Tag)", "uv": "UV-Index (nur bei Tag)"}
 
 
 def zusammenlegen(archive: list[dict]) -> dict:
@@ -36,6 +37,7 @@ def zusammenlegen(archive: list[dict]) -> dict:
 
 
 def bericht(archiviert: dict, messreihen: dict[str, dict[datetime, float]]) -> str:
+    messreihen = messreihen | {"uv": vergleich.gemessener_uv(archiviert, messreihen["strahlung"])}
     zeilen = []
     for groesse, titel in GROESSEN.items():
         zeilen.append(titel)

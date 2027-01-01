@@ -97,6 +97,7 @@ class AlleWetterlagenTest(unittest.TestCase):
         self.assertNotIn("Wind", ohne_wind)
         self.assertNotIn("Böen", ohne_wind)
         self.assertNotIn(fmt.STRICH + " ·", ohne_wind)
+        self.assertNotIn("UV-Index", self.seiten[("ohne-uv", "jetzt")])
         drei_tage = self.seiten[("nur-3-tage", "woche")]
         self.assertEqual(drei_tage.count('<div class="tag">'), 3)
 
@@ -128,11 +129,12 @@ class SichtbareWerteTest(unittest.TestCase):
         mengen = (0.0, 0.04, 0.25, 1.0, 2.0, 5.0)
         stunden = tuple(
             Stunde(beginn + timedelta(hours=i), -5.0 - i, 1 if i < 2 else 14 if i < 6 else 2, i >= 10,
-                   mengen[i] if i < 6 else 0.0, None if i == 11 else 20.4 - i) for i in range(24))
+                   mengen[i] if i < 6 else 0.0, None if i == 11 else 20.4 - i,
+                   uv=None if i == 10 else i + 0.5) for i in range(24))
         tage = tuple(Tag(date(2026, 12, 3) + timedelta(days=i), code, 9.0 - i, -11.0 - i, menge, "MET Norway")
                      for i, (code, menge) in enumerate(((1, 0.3), (14, 8.3), (2, 0.0), (3, 0.0), (9, 12.4), (4, 0.0), (5, 0.0))))
         messung = Messung(datetime(2026, 12, 3, 21, 40, tzinfo=WIEN), -4.3, 78.4, 14.2, 31.0)
-        w = replace(modell.zusammenfuehren(messung, stunden, tage, messung.zeit), tage=tage)
+        w = replace(modell.zusammenfuehren(messung, stunden, tage, messung.zeit, uv=3.2), tage=tage)
         cls.seiten = {name: modul.html(w) for name, modul in SEITEN.items()}
 
     def texte(self, seite: str, klasse: str) -> list[str]:
@@ -155,7 +157,8 @@ class SichtbareWerteTest(unittest.TestCase):
         self.assertIn('class="j-wert">−4<span class="einheit">°C</span>', self.seiten["jetzt"])
         self.assertEqual(self.texte("jetzt", "j-text"), ["Klar"])
         self.assertEqual(self.symbole("jetzt", "j-lage"), ["nacht"])
-        self.assertIn(">Wind 14 km/h · Böen 31 km/h<br>Luftfeuchte 78 %<br>Niederschlag bis 24 Uhr 0,3 mm<", self.seiten["jetzt"])
+        self.assertIn(">Wind 14 km/h · Böen 31 km/h<br>Luftfeuchte 78 %<br>UV-Index 3 (mäßig)<br>"
+                      "Niederschlag bis 24 Uhr 0,3 mm<", self.seiten["jetzt"])
         self.assertEqual(self.texte("jetzt", "balken"), ["Morgen", "Samstag", "Sonntag", "Montag"])
         self.assertEqual(self.texte("jetzt", "tmax"), ["8°", "7°", "6°", "5°"])
         self.assertEqual(self.texte("jetzt", "tmin"), ["−12°", "−13°", "−14°", "−15°"])
@@ -169,6 +172,7 @@ class SichtbareWerteTest(unittest.TestCase):
                          ["0 mm", "0 mm", "0,3 mm", "1,0 mm", "2,0 mm", "5,0 mm"] + ["0 mm"] * 6)
         # Gerundet; fehlt der Wind einer Stunde, steht dort ein Strich
         self.assertEqual(self.texte("stunden", "std-wind"), [f"{w} km/h" for w in range(20, 9, -1)] + ["–"])
+        self.assertEqual(self.texte("stunden", "std-uv"), [f"UV {i}" for i in range(1, 11)] + ["UV –", "UV 12"])
         self.assertEqual(re.findall(r'class="fuell" style="height:(\d+)px"', self.seiten["stunden"]),
                          ["0", "0", "14", "55", "110", "220"] + ["0"] * 6)
         self.assertEqual(self.symbole("stunden", "std-sym"),
