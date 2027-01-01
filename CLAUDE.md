@@ -892,6 +892,8 @@ Linkliste `public/stoerungen/index.html`; Workflow-Schritt **5c** (ohne Secrets)
   Stammstrecke) oder „Baustelle“ (Stadt Wien: Der Titel ist dort nur die Straße). Rechts Überschrift, Text und
   Zeitraum. Der Zeitraum ist rot, wenn die Störung heute begonnen hat („Seit 09:32“, „Seit heute“), sonst grün.
   Pfeile (→ ↔) sind als SVG gezeichnet, weil „↔“ auf manchen Geräten als buntes Emoji erscheint.
+- **In der Fußleiste „ÖPNV-Meldungen“, nicht „Störungen“** (Nutzer, 01.01.2027), weil auch Geplantes dabei ist. Adressen,
+  Dateien und Code heißen weiter `stoerungen`: Die Adressen der zehn Seiten stehen in der Playlist.
 - **Farben der Bahn** wie bei der ÖBB (Frage des Nutzers, 22.12.2026), nach dem Netzplan „Nahverkehr Ostregion“ von ÖBB
   und VOR: S-Bahn blau, S45 gelbgrün, REX dunkelgrau, R hellgrau, CJX rot; Fernzüge (RJ, IC, NJ …) stehen dort nicht und
   sind grau wie REX. Auf Gelbgrün und Hellgrau ist die Schrift dunkel statt weiß wie im Plan, sonst wäre sie am TV kaum
