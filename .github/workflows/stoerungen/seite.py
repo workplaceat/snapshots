@@ -31,7 +31,8 @@ WEISS = "#FFFFFF"
 # Erkennungsmerkmal einer gültigen Seite: Der Workflow übernimmt den veröffentlichten Stand nur damit.
 MERKMAL = 'class="stoerung"'
 
-NAME = "ÖPNV-Störungen Wien & Pendler"
+# So heißen die Seiten in der Fußleiste: „Meldungen“, weil auch Geplantes dabei ist, nicht nur Störungen
+NAME = "ÖPNV-Meldungen Wien & Pendler"
 
 # So oft lädt sich die Seite selbst neu, in Sekunden. Kürzer als auf den anderen Seiten (1800), weil es hier um
 # aktuelle Störungen geht; noch kürzer brächte nichts, so lange darf der Browser eine Seite von GitHub Pages behalten.

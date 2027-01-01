@@ -249,7 +249,7 @@ jobs:
             printf '%s\n' '  <li><a href="./715-733-686/">Snapshot 715-733-686</a></li>'
             printf '%s\n' '  <li><a href="./kuechendienst/">Küchendienst</a></li>'
             printf '%s\n' '  <li><a href="./wetter/">Wetter</a></li>'
-            printf '%s\n' '  <li><a href="./stoerungen/">ÖPNV-Störungen</a></li>'
+            printf '%s\n' '  <li><a href="./stoerungen/">ÖPNV-Meldungen</a></li>'
             printf '%s\n' '</ul>'
           } > public/index.html
 

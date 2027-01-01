@@ -450,7 +450,7 @@ class Seite(unittest.TestCase):
             sichtbar(s),
             "U4 13A N31R Bahnsteigsanierung Teststation Die Züge halten nur in einer Richtung. Bis 15.03.2027 "
             "Quelle: Wiener Linien – data.wien.gv.at (CC BY 4.0), gekürzt und bearbeitet, ohne Gewähr "
-            "ÖPNV-Störungen Wien & Pendler Meldung 3 von 10 Stand 22.12.2026, 11:02 Uhr")
+            "ÖPNV-Meldungen Wien & Pendler Meldung 3 von 10 Stand 22.12.2026, 11:02 Uhr")
         self.assertEqual(kacheln(s), ["U4", "13A", "N31R"])
         self.assertIn(f"background:{linien.U_BAHN['U4'].flaeche}", s)
 
@@ -709,7 +709,7 @@ class Ablauf(unittest.TestCase):
         self.assertEqual(code, 0)
         for n in range(1, 11):
             self.assertEqual(sichtbar(self.lies(n)), "Derzeit sind keine Störungen gemeldet. "
-                                                     "ÖPNV-Störungen Wien & Pendler Stand 22.12.2026, 11:02 Uhr")
+                                                     "ÖPNV-Meldungen Wien & Pendler Stand 22.12.2026, 11:02 Uhr")
 
     def test_uebersicht(self):
         self.lauf(feed=feed_xml(*zehn()))
