@@ -10,10 +10,11 @@ Wetterdienst dagegen nur die ersten 24 Stunden eines Laufs am Tag: Von ihm steht
 Aufbau: {Name: {Zeit des Abrufs: {"ab": erste Stunde, "temperatur": […], "niederschlag": […], "code": […], "wind": […],
 "sonne": […], "regenchance": […]}}}. „sonne“ (Anteil der Stunde mit Sonnenschein) haben nur die drei Wetterdienste, „regenchance“
 nur der Deutsche. Name ist eine Quelle oder „Angezeigt“; dort stehen auch die Quellen von Vorhersage und Temperatur, die
-Messung, von der die Seiten ausgingen, und die Woche, wie sie zu sehen war („tage“: [Datum, Code, Höchstwert, Tiefstwert,
-Niederschlag]). Höchstens alle drei Stunden ein Eintrag, dann für alle zugleich, damit sich nachrechnen lässt, was andere
-Zahlen im Abgleich (abgleich.py) gebracht hätten. Stündliche Werte für die nächsten zwei Tage (Nowcast: drei Stunden, Deutscher
-Wetterdienst: sieben Tage), für den ganzen Monat etwa 2 MB. „sonne“, „tage“ und „regenchance“ gibt es seit Ende Dezember 2026.
+Messung, von der die Seiten ausgingen („messung“: [Zeit, Temperatur, Wind], der Wind erst seit Jänner 2027), und die Woche, wie
+sie zu sehen war („tage“: [Datum, Code, Höchstwert, Tiefstwert, Niederschlag]). Höchstens alle drei Stunden ein Eintrag, dann für
+alle zugleich, damit sich nachrechnen lässt, was andere Zahlen im Abgleich (abgleich.py) gebracht hätten. Stündliche Werte für
+die nächsten zwei Tage (Nowcast: drei Stunden, Deutscher Wetterdienst: sieben Tage), für den ganzen Monat etwa 2 MB. „sonne“,
+„tage“ und „regenchance“ gibt es seit Ende Dezember 2026.
 
 Die Datei muss in jedem Deploy dabei sein, sonst ist sie weg. Lässt sie sich einmal nicht holen, beginnt sie neu; was davor
 war, steht im Ordner wetter-archiv, der laufende Tag nur im Artefakt „wetter-archiv“ jedes Laufs (snapshots.yml).
@@ -84,7 +85,7 @@ def _ausgangslage(wetter: Wetter) -> dict:
     """Woraus die gezeigten Stunden entstanden sind, dazu die gezeigten Tage."""
     a = wetter.aktuell
     return {"vorhersage": wetter.quelle, "temperatur_von": wetter.temperatur_von or wetter.quelle,
-            "messung": [_schluessel(a.zeit), a.temperatur] if a.gemessen else None,
+            "messung": [_schluessel(a.zeit), a.temperatur, None if a.wind is None else round(a.wind, 1)] if a.gemessen else None,
             "tage": [[t.datum.isoformat(), t.code, round(t.max, 1), round(t.min, 1),
                       None if t.niederschlag is None else round(t.niederschlag, 1)] for t in wetter.tage_ab_heute(TAGE)]}
 

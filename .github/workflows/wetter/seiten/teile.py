@@ -12,6 +12,10 @@ def niederschlag(menge: float | None, tropfen_px: int) -> str:
     return f'{layout.tropfen(tropfen_px)}<span class="menge">{fmt.millimeter(menge)}</span>'
 
 
+def wind(km_h: float | None, symbol_px: int) -> str:
+    """Windsymbol + Windstärke."""
+    return f'{layout.windsymbol(symbol_px)}<span class="menge">{fmt.km_h(km_h)}</span>'
+
 
 def wert_klasse(basis: str, temperatur: float | None) -> str:
     """CSS-Klasse für die große Temperatur; dreistellig (z. B. „−24“) zusätzlich „lang“ (kleinere Schrift)."""

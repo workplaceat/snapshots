@@ -10,6 +10,9 @@ geantwortet hat:
 Die Temperatur kommt immer vom Deutschen Wetterdienst (modell.TEMPERATUR), notfalls vom letzten Abruf: Er sagt für die
 Station vorher, an der auch gemessen wird, und lag dort viel näher als die GeoSphere (docs/wetter-auswertungen.md).
 
+Der Wind ist das Mittel von GeoSphere und Deutschem Wetterdienst (modell.WIND), notfalls von ihrem letzten Abruf. Nur wenn
+beide fehlen, gilt der von MET Norway.
+
 Symbol und Niederschlag gehören zusammen, sonst stünde eine Sonne neben 2 mm Regen. Über beides stimmen alle drei
 Wetterdienste ab, notfalls mit ihrem letzten Abruf. Das gilt auch, wenn die GeoSphere ausfällt: Selbst einen Tag alt
 hilft ihre Vorhersage den anderen beiden noch.
@@ -109,6 +112,7 @@ def zeigen(ablage: Ablage, ausfaelle: Mapping[str, Exception], jetzt: datetime) 
     else:
         grund = type(ausfaelle[modell.TEMPERATUR]).__name__ if modell.TEMPERATUR in ausfaelle else "Lücken"
         _warnen(f"{modell.TEMPERATUR} nicht verfügbar ({grund}) – Temperatur von {quelle}.")
+    stunden = abgleich.mit_wind(stunden, [a for name, a in ((quelle, stand.stunden), *stimmen.items()) if name in modell.WIND])
     for name, andere in stimmen.items():
         # Auch, wenn nur die stündlichen Werte fehlen. Den Ausfall der GeoSphere meldet schon _quelle()
         if name != modell.GEOSPHERE and sum(ist_nach(s.zeit, jetzt) for s in andere) < modell.MIN_STUNDEN:

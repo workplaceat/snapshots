@@ -128,7 +128,7 @@ class SichtbareWerteTest(unittest.TestCase):
         mengen = (0.0, 0.04, 0.25, 1.0, 2.0, 5.0)
         stunden = tuple(
             Stunde(beginn + timedelta(hours=i), -5.0 - i, 1 if i < 2 else 14 if i < 6 else 2, i >= 10,
-                   mengen[i] if i < 6 else 0.0) for i in range(24))
+                   mengen[i] if i < 6 else 0.0, None if i == 11 else 20.4 - i) for i in range(24))
         tage = tuple(Tag(date(2026, 12, 3) + timedelta(days=i), code, 9.0 - i, -11.0 - i, menge, "MET Norway")
                      for i, (code, menge) in enumerate(((1, 0.3), (14, 8.3), (2, 0.0), (3, 0.0), (9, 12.4), (4, 0.0), (5, 0.0))))
         messung = Messung(datetime(2026, 12, 3, 21, 40, tzinfo=WIEN), -4.3, 78.4, 14.2, 31.0)
@@ -165,8 +165,10 @@ class SichtbareWerteTest(unittest.TestCase):
     def test_stunden(self):
         self.assertEqual(self.texte("stunden", "std-zeit"), [f"{h} Uhr" for h in (22, 23, *range(10))])
         self.assertEqual(self.texte("stunden", "std-temp"), [f"−{5 + i}°" for i in range(12)])
-        self.assertEqual(self.texte("stunden", "menge"),
+        self.assertEqual(self.texte("stunden", "std-regen"),
                          ["0 mm", "0 mm", "0,3 mm", "1,0 mm", "2,0 mm", "5,0 mm"] + ["0 mm"] * 6)
+        # Gerundet; fehlt der Wind einer Stunde, steht dort ein Strich
+        self.assertEqual(self.texte("stunden", "std-wind"), [f"{w} km/h" for w in range(20, 9, -1)] + ["–"])
         self.assertEqual(re.findall(r'class="fuell" style="height:(\d+)px"', self.seiten["stunden"]),
                          ["0", "0", "14", "55", "110", "220"] + ["0"] * 6)
         self.assertEqual(self.symbole("stunden", "std-sym"),

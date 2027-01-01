@@ -80,6 +80,37 @@ weiter. Am 29.12.2026 um 20 Uhr war es am Hauptbahnhof laut Analyse der GeoSpher
   Vorhersage der GeoSphere ohne ihn 0,75 °C, mit einem Viertel seines Unterschieds 0,94, mit der Hälfte 1,23; DWD 0,45, 0,58 und 0,82.
   Das war nur ein Abend.
 
+## Wind: das Mittel aus GeoSphere und DWD
+
+Gerechnet am 1.1.2027, Innere Stadt, Zehn-Minuten-Mittel zur vollen Stunde in km/h. Klammern: im Mittel zu viel (+) oder zu wenig (−).
+
+- **DWD über fünf Jahre** (2022 bis 2026, jede Stunde, 1 bis 24 Stunden voraus): in jedem Jahr im Mittel 2,8 bis 3,0 km/h daneben,
+  kaum einseitig (−0,3 bis +0,5). Gemessen wurden im Mittel 12 km/h.
+- **November und Dezember 2026**, 58 Tage, mit den Läufen, die jeweils schon da waren, Blick um :10 und :40 wie bei den Seiten:
+
+| | GeoSphere | DWD | MET Norway | Mittel GeoSphere und DWD | dazu ab Messwert (so auf der Seite) |
+| --- | --- | --- | --- | --- | --- |
+| 1. Stunde | 3,3 (+0,7) | 3,1 (+0,2) | 4,3 (+2,6) | 2,9 (+0,5) | 2,4 (+0,2) |
+| 2. und 3. Stunde | 3,4 (+0,7) | 3,2 (+0,2) | 4,5 (+2,6) | 3,0 (+0,4) | 2,9 (+0,4) |
+| 4. bis 12. Stunde | 3,7 (+0,8) | 3,4 (+0,2) | 4,6 (+2,7) | 3,3 (+0,5) | 3,2 (+0,5) |
+
+- Gegen die GeoSphere allein ist der Gewinn in allen drei Zeilen gesichert, gegen den DWD allein nur in der ersten Stunde.
+- **Dass ein Mittel besser ist als der DWD allein**, zeigen die früheren Jahre. Alte Läufe der GeoSphere gibt es dafür nicht, an ihrer
+  Stelle steht ICON-D2 (ebenfalls ein feines Modell für die Region): Mai 2023 bis Dezember 2026, 23.700 Stunden, DWD allein → Mittel
+  2,86 → 2,62 (gesichert), in jedem Jahr (2,93 → 2,74, 2,95 → 2,66, 2,75 → 2,50, 2,77 → 2,59) und jeder Jahreszeit (Winter 2,93 → 2,59,
+  Frühling 2,91 → 2,68, Sommer 2,87 → 2,65, Herbst 2,79 → 2,57).
+- **MET Norway bleibt draußen:** Er sagt zu viel Wind voraus. In den ersten drei Tagen des eigenen Archivs (30.12. bis 1.1.) waren es 3,6
+  bis 4,3 km/h zu viel, das Mittel aller drei war dort schlechter als das aus GeoSphere und DWD (3,2 bis 3,5 statt 2,8 bis 3,2).
+  Vorsicht beim Nachrechnen: Seine Angaben liegen ein Drittel über `ecmwf_ifs` bei Open-Meteo, in der Tabelle ist das eingerechnet
+  (Faktor 1,32, bei der GeoSphere 1,09). Mit den Werten von dort sähe das Mittel aller drei am besten aus.
+- **Auch der Nowcast zählt nicht:** In denselben drei Tagen lag er in den ersten drei Stunden 5,8 km/h daneben, die GeoSphere 3,0.
+- **Übergang vom Messwert (40 %):** mit dem DWD in jedem Jahr von 2022 bis 2026 bestimmt, am besten waren für die erste Stunde 30 bis
+  40 %, für die zweite und dritte 40 bis 50 %. Erste Stunde 2,8 bis 3,1 → 2,3 bis 2,5, ab der vierten kein Unterschied mehr.
+- Starker Wind wird unterschätzt: In den Stunden mit mindestens 30 km/h (380 seit 2023) lagen DWD und ICON-D2 im Mittel 8 bis 9 km/h
+  zu tief.
+- Das eigene Archiv reicht dafür noch nicht weit genug zurück. Mit ihm nachrechnen, sobald ein paar Monate beisammen sind
+  (`vergleiche_wetter.py`, „Wind“).
+
 ## Regen: die Mehrheit aus drei Wetterdiensten
 
 Mit den echten Vorhersagen des DWD, GeoSphere allein → Mehrheit. Nov/Dez mit allen Läufen von GeoSphere und MET Norway, Blick um 7 Uhr

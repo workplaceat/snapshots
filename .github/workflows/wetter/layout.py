@@ -71,10 +71,22 @@ _TROPFEN = (
     f'<path d="M10 2C10 2 4 9.5 4 13a6 6 0 0 0 12 0C16 9.5 10 2 10 2Z" fill="{REGEN}"/></svg>'
 )
 
+# Selbst gezeichnet, im Stil der Riverty-Bediensymbole
+_WINDSYMBOL = (
+    '<svg class="wind" width="{g}" height="{g}" viewBox="0 0 26 26" aria-hidden="true">'
+    f'<path d="M1 9.5H12.5A3.5 3.5 0 1 0 9 6M1 14.5H20.5A3.75 3.75 0 1 1 16.75 18.25M1 19.5H12" '
+    f'fill="none" stroke="{F.text}" stroke-width="2.2"/></svg>'
+)
+
 
 def tropfen(groesse: int) -> str:
     """Kleines Regentropfen-Symbol vor der Niederschlagsmenge."""
     return _TROPFEN.format(g=groesse)
+
+
+def windsymbol(groesse: int) -> str:
+    """Kleines Windsymbol vor der Windstärke."""
+    return _WINDSYMBOL.format(g=groesse)
 
 
 def _quellen(namen: tuple[str, ...]) -> str:
