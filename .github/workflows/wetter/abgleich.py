@@ -20,9 +20,9 @@ Danach zählt beim Niederschlag die Menge vom Nowcast, soweit er reicht, und in 
 gemessen hat. Weniger als 0,1 mm (wettercodes.NASS_AB) zählen als 0. Das Symbol richtet sich nach der gezeigten Menge
 (wettercodes.zur_menge()). Nur ein Gewitter lässt der Nowcast samt Menge stehen: Neue sieht er nicht kommen.
 
-Wind: das Mittel von GeoSphere und Deutschem Wetterdienst (mit_wind(), modell.WIND), das wie die Temperatur beim Messwert
+Wind: das Mittel von GeoSphere und Deutschem Wetterdienst (mit_mittel(), modell.GEMITTELT), das wie die Temperatur beim Messwert
 beginnt, nur klingt der Unterschied viel schneller ab. Der Nowcast und MET Norway zählen hier nicht: Beide sagten zu viel
-Wind voraus.
+Wind voraus. Auch die Sonnenstrahlung ist ihr Mittel; was daraus wird, steht in uv.py.
 
 Wie aus der beobachteten Bewölkung die der nächsten Stunden wird, steht in himmel.py.
 
@@ -113,28 +113,15 @@ def nach_mehrheit(stunden: tuple[Stunde, ...], andere: Iterable[tuple[Stunde, ..
                  for s in stunden)
 
 
-def mit_wind(stunden: tuple[Stunde, ...], quellen: Iterable[tuple[Stunde, ...]]) -> tuple[Stunde, ...]:
-    """Wind und Böen als Mittel der Quellen, die sie für die Stunde nennen; nennt sie keine, bleibt der Wert der Stunde."""
+def mit_mittel(stunden: tuple[Stunde, ...], quellen: Iterable[tuple[Stunde, ...]]) -> tuple[Stunde, ...]:
+    """Wind, Böen und Strahlung als Mittel der Quellen, die sie für die Stunde nennen. Nennt sie keine, gilt der eigene."""
     nach_zeit = [{s.zeit.timestamp(): s for s in q} for q in quellen]
 
     def mittel(s: Stunde, groesse: str) -> Optional[float]:
         werte = [w for q in nach_zeit if (x := q.get(s.zeit.timestamp())) and (w := getattr(x, groesse)) is not None]
         return sum(werte) / len(werte) if werte else getattr(s, groesse)
 
-    return tuple(replace(s, wind=mittel(s, "wind"), boeen=mittel(s, "boeen")) for s in stunden)
-
-
-def _wert_um(stunden: tuple[Stunde, ...], zeit: datetime, groesse: str) -> Optional[float]:
-    """Der Verlauf zwischen den Stunden davor und danach; beginnt er erst danach, der Wert der ersten Stunde."""
-    bekannt = [s for s in stunden if getattr(s, groesse) is not None]
-    davor = max((s for s in bekannt if not ist_nach(s.zeit, zeit)), key=lambda s: s.zeit.timestamp(), default=None)
-    danach = min((s for s in bekannt if timedelta(0) < vergangen(zeit, s.zeit) <= _STUNDE),
-                 key=lambda s: s.zeit.timestamp(), default=None)
-    if davor is None or danach is None:
-        eine = davor or danach
-        return getattr(eine, groesse) if eine else None
-    anteil = vergangen(davor.zeit, zeit) / vergangen(davor.zeit, danach.zeit)
-    return getattr(davor, groesse) + anteil * (getattr(danach, groesse) - getattr(davor, groesse))
+    return tuple(replace(s, **{g: mittel(s, g) for g in ("wind", "boeen", "strahlung")}) for s in stunden)
 
 
 def _ab_messwert(stunden: tuple[Stunde, ...], messung: Messung, groesse: str, abklingen: float,
@@ -143,7 +130,7 @@ def _ab_messwert(stunden: tuple[Stunde, ...], messung: Messung, groesse: str, ab
     Verschiebt den Verlauf einer Größe (temperatur, wind) zum Messwert. Bis zur Messung gilt der Unterschied ganz (die Stunde
     davor liefert das Symbol zum Messwert), danach klingt er ab.
     """
-    gemessen, erwartet = getattr(messung, groesse), _wert_um(stunden, messung.zeit, groesse)
+    gemessen, erwartet = getattr(messung, groesse), modell.wert_um(stunden, messung.zeit, groesse)
     if gemessen is None or erwartet is None:
         return stunden
 

@@ -45,7 +45,8 @@ def packen(ablage: Ablage) -> dict:
             name: {
                 "abgerufen": s.abgerufen.isoformat(timespec="seconds"),
                 "stunden": [[x.zeit.isoformat(timespec="minutes"), _rund(x.temperatur), x.code, _rund(x.niederschlag),
-                             _rund(x.wind), _rund(x.boeen), _rund(x.sonne), _rund(x.waermer), _rund(x.kaelter)]
+                             _rund(x.wind), _rund(x.boeen), _rund(x.sonne), _rund(x.waermer), _rund(x.kaelter),
+                             _rund(x.strahlung), _rund(x.uv_klar)]
                             for x in s.stunden],
                 "tage": [[t.datum.isoformat(), t.code, t.max, t.min, t.niederschlag,
                           [[b.beginn.isoformat(timespec="minutes"), b.code] for b in t.bloecke]] for t in s.tage],
@@ -54,14 +55,14 @@ def packen(ablage: Ablage) -> dict:
         },
         "messung": None if m is None else [m.zeit.isoformat(timespec="minutes"), _rund(m.temperatur), _rund(m.feuchte),
                                            _rund(m.wind), _rund(m.boeen), _rund(m.niederschlag), _rund(m.regenzeit),
-                                           _rund(m.sonne)],
+                                           _rund(m.sonne), _rund(m.strahlung)],
         "himmel": None if h is None else [h.zeit.isoformat(timespec="minutes"), h.code],
     }
 
 
 def _stunde(werte: list, quelle: str) -> Stunde:
-    # Sonnenschein, Abstand zum Höchst- und zum Tiefstwert gibt es erst seit Ende Dezember 2026
-    zeit, temperatur, code, menge, wind, boeen, sonnenschein, waermer, kaelter = (*werte, None, None, None)[:9]
+    # Sonnenschein, Abstand zum Höchst- und zum Tiefstwert gibt es erst seit Ende Dezember 2026, Strahlung und UV seit Jänner 2027
+    zeit, temperatur, code, menge, wind, boeen, sonnenschein, waermer, kaelter, strahlung, uv_klar = (*werte, *[None] * 5)[:11]
     beginn = modell.zeitpunkt(zeit, "ablage.zeit")
     symbol = modell.zahl(code, "ablage.code", pflicht=quelle != modell.NOWCAST)
     return Stunde(
@@ -75,6 +76,8 @@ def _stunde(werte: list, quelle: str) -> Stunde:
         sonne=modell.zahl(sonnenschein, "ablage.sonne"),
         waermer=modell.zahl(waermer, "ablage.waermer") or 0.0,
         kaelter=modell.zahl(kaelter, "ablage.kaelter") or 0.0,
+        strahlung=modell.zahl(strahlung, "ablage.strahlung"),
+        uv_klar=modell.zahl(uv_klar, "ablage.uv_klar"),
     )
 
 
@@ -95,8 +98,11 @@ def _tag(werte: list, quelle: str) -> Tag:
 def _messung(werte: Optional[list]) -> Optional[Messung]:
     if werte is None:
         return None
-    zeit, temperatur, feuchte, wind, boeen, *sichtbar = werte  # Niederschlag und Sonne gibt es erst seit 30.12.2026
-    niederschlag, regenzeit, sonnenschein = sichtbar or (None, None, None)
+    # Niederschlag und Sonne gibt es erst seit 30.12.2026, die Strahlung seit Jänner 2027
+    zeit, temperatur, feuchte, wind, boeen, *sichtbar = werte
+    if len(sichtbar) in (0, 3):
+        sichtbar += [None] * (4 - len(sichtbar))
+    niederschlag, regenzeit, sonnenschein, strahlung = sichtbar
     return Messung(
         zeit=modell.zeitpunkt(zeit, "ablage.zeit"),
         temperatur=modell.temperatur(temperatur, "ablage.temperatur"),  # type: ignore[arg-type]
@@ -106,6 +112,7 @@ def _messung(werte: Optional[list]) -> Optional[Messung]:
         niederschlag=modell.zahl(niederschlag, "ablage.niederschlag"),
         regenzeit=modell.zahl(regenzeit, "ablage.regenzeit"),
         sonne=modell.zahl(sonnenschein, "ablage.sonne"),
+        strahlung=modell.zahl(strahlung, "ablage.strahlung"),
     )
 
 

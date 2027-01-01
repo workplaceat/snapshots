@@ -693,13 +693,27 @@ kommen, steht in `docs/wetter-auswertungen.md`.
     Schneeregen bei 3 bis 5 °C auf den Seiten, weil es erst um 23 Uhr unter 3 °C hatte.
 - **Wind in der Stundenansicht** (seit Jänner 2027; Nutzer: „die genauesten Zahlen als Vorhersage“, „bis zu vier Jahre Daten für den
   Vergleich“): unter der Regenmenge die Windstärke jeder Stunde in km/h, ohne Böen (eine zweite Zahl wäre am TV schwerer zu lesen).
-  - Gezeigt wird das Mittel von GeoSphere und DWD (`abgleich.mit_wind()`, `modell.WIND`), auch aus der Ablage (24 Stunden). Fehlt
+  - Gezeigt wird das Mittel von GeoSphere und DWD (`abgleich.mit_mittel()`, `modell.GEMITTELT`), auch aus der Ablage (24 Stunden). Fehlt
     einer, gilt der andere, fehlen beide, MET Norway. Der zählt sonst nicht mit, ebenso wenig der Nowcast: Beide sagen zu viel voraus.
   - Der Verlauf beginnt beim Messwert, der Unterschied klingt je Stunde auf 40 % ab (`ABKLINGEN_WIND`).
   - So lag die Vorhersage im November und Dezember 2026 in der ersten Stunde 2,4 km/h daneben (GeoSphere allein 3,3, DWD 3,1), bis zur
     zwölften rund 3 (3,7 und 3,4). Dass ein Mittel besser ist als der DWD allein, gilt in jedem Jahr seit 2023 und jeder Jahreszeit.
   - Das Windsymbol (`layout.windsymbol()`) ist selbst gezeichnet, im Stil der Riverty-Bediensymbole und in Charcoal (Nutzer: „Vergiss
     nicht den Style-Guide“).
+- **UV-Index auf „Jetzt“ und in der Stundenansicht** (`uv.py`, seit Jänner 2027; Nutzer: „die Daten der letzten Jahre …, um wieder die
+  besten Zahlen zu liefern“, „die cleverste Lösung“): in der Stundenansicht unter dem Wind („UV 4“), bei „Jetzt“ mit der Stufe der WHO
+  („UV-Index 4 (mäßig)“). Nachts steht 0 da.
+  - Keine offene Quelle nennt ihn für Wien je Stunde mit Wolken. MET Norway sagt ihn für wolkenlosen Himmel voraus (praktisch der
+    Wert von Copernicus), die Wolken rechnet `uv.py` aus der Sonnenstrahlung am Boden ein, nach derselben Formel wie der DWD für seinen
+    UV-Index: für „Jetzt“ mit der an der Station gemessenen, für die Stunden mit dem Mittel von GeoSphere (`ssrd`) und DWD (`Rad1h`).
+    Der Unterschied zur Messung klingt je Stunde auf die Hälfte ab (`ABKLINGEN`). Keine weitere Anfrage.
+  - Verglichen mit dem UV-Index, der sich aus der gemessenen Strahlung ergibt, lag diese Rechnung von 2023 bis 2026 tagsüber im Mittel
+    0,24 daneben und zeigte in 78 % der Stunden dieselbe Zahl. Ohne Wolken wären es 0,55 und 62 %, mit dem Wert von Copernicus samt
+    Wolken (den zeigt auch Open-Meteo) 0,28 und 75 %. Besser als beide in jedem Sommerhalbjahr und jeder Jahreszeit.
+  - Den beiden noch Copernicus beizumischen, brächte fast nichts (0,237 statt 0,241) und bräuchte eine weitere Quelle.
+  - Fehlt MET Norway, steht bei Tag kein UV-Index da („–“, bei „Jetzt“ entfällt die Zeile). Fehlt von GeoSphere und DWD einer, gilt der
+    andere. Misst die Station keine Strahlung, zeigt „Jetzt“ den vorhergesagten.
+  - Gemessenen UV-Index gibt es für Wien nicht offen: Die Station der Vetmeduni steht nur auf uv-index.at, ohne Download und Lizenz.
 - **Über Regen und Sonne entscheidet die Mehrheit** (`abgleich.nach_mehrheit()`, seit 30.12.2026; Wünsche des Nutzers: „Finde
   den Sweetspot bei der Kombination der Quellen“, „Prüfe, ob du den Sweetspot … gefunden hast“). GeoSphere, DWD und MET Norway
   sagen allein alle zu oft Regen voraus. Regen steht nur da, wenn ihn zwei von ihnen sehen (ab 0,1 mm in der
@@ -807,7 +821,8 @@ kommen, steht in `docs/wetter-auswertungen.md`.
   hat und was die Seiten nach dem Abgleich zeigten („Angezeigt“, dazu Temperatur und Wind der Messung, von der sie ausgingen, und die
   Woche mit Höchst- und Tiefstwerten, wie sie zu sehen war). Alle drei Stunden ein Eintrag für alle zugleich mit 48 Stunden (Nowcast: drei;
   DWD: sieben Tage, weil es seine alten Vorhersagen sonst nirgends vollständig gibt), je Größe getrennt (Temperatur,
-  Niederschlag, Symbolcode, Wind, Sonnenschein, vom DWD auch die Regenwahrscheinlichkeit), zusammen rund 2 MB. Die Datei muss wie
+  Niederschlag, Symbolcode, Wind, Sonnenschein, Sonnenstrahlung und UV-Index, vom DWD auch die Regenwahrscheinlichkeit), zusammen
+  rund 2 MB. Die Datei muss wie
   die Ablage in jedem Deploy dabei sein. Lässt sie sich einmal nicht holen, beginnt sie neu (`::notice::`); deshalb sichert
   Schritt 5d sie bei jedem Lauf 31 Tage lang als Artefakt `wetter-archiv`. Kein Workflow liest das Artefakt; von Hand legt
   `vergleiche_wetter.py --datei` mehrere Stände zusammen. Zweck: je Größe die Quelle zeigen, die in Wien besser trifft, und den

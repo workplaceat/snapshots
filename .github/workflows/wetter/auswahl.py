@@ -10,8 +10,11 @@ geantwortet hat:
 Die Temperatur kommt immer vom Deutschen Wetterdienst (modell.TEMPERATUR), notfalls vom letzten Abruf: Er sagt für die
 Station vorher, an der auch gemessen wird, und lag dort viel näher als die GeoSphere (docs/wetter-auswertungen.md).
 
-Der Wind ist das Mittel von GeoSphere und Deutschem Wetterdienst (modell.WIND), notfalls von ihrem letzten Abruf. Nur wenn
-beide fehlen, gilt der von MET Norway.
+Der Wind ist das Mittel von GeoSphere und Deutschem Wetterdienst (modell.GEMITTELT), notfalls von ihrem letzten Abruf. Nur
+wenn beide fehlen, gilt der von MET Norway.
+
+Der UV-Index entsteht aus dem von MET Norway für wolkenlosen Himmel und der Sonnenstrahlung, die an der Station gemessen und
+von GeoSphere und Deutschem Wetterdienst vorhergesagt wird (uv.py). Fehlt eines davon, steht bei Tag keiner da.
 
 Symbol und Niederschlag gehören zusammen, sonst stünde eine Sonne neben 2 mm Regen. Über beides stimmen alle drei
 Wetterdienste ab, notfalls mit ihrem letzten Abruf. Das gilt auch, wenn die GeoSphere ausfällt: Selbst einen Tag alt
@@ -33,7 +36,7 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Mapping, Optional
 
-from . import abgleich, himmel, modell
+from . import abgleich, himmel, modell, uv
 from .ablage import Ablage
 from .modell import Himmel, Messung, Stunde, Tag
 from .zeitrechnung import ist_nach, vergangen
@@ -112,7 +115,8 @@ def zeigen(ablage: Ablage, ausfaelle: Mapping[str, Exception], jetzt: datetime) 
     else:
         grund = type(ausfaelle[modell.TEMPERATUR]).__name__ if modell.TEMPERATUR in ausfaelle else "Lücken"
         _warnen(f"{modell.TEMPERATUR} nicht verfügbar ({grund}) – Temperatur von {quelle}.")
-    stunden = abgleich.mit_wind(stunden, [a for name, a in ((quelle, stand.stunden), *stimmen.items()) if name in modell.WIND])
+    stunden = abgleich.mit_mittel(
+        stunden, [a for name, a in ((quelle, stand.stunden), *stimmen.items()) if name in modell.GEMITTELT])
     for name, andere in stimmen.items():
         # Auch, wenn nur die stündlichen Werte fehlen. Den Ausfall der GeoSphere meldet schon _quelle()
         if name != modell.GEOSPHERE and sum(ist_nach(s.zeit, jetzt) for s in andere) < modell.MIN_STUNDEN:
@@ -124,12 +128,16 @@ def zeigen(ablage: Ablage, ausfaelle: Mapping[str, Exception], jetzt: datetime) 
         andere = (stand.stunden, *(a for name, a in stimmen.items() if name != modell.DWD))
         reserve = abgleich.abstimmen(abgleich.nach_mehrheit(reserve, andere), nowcast, messung)
 
+    wolkenlos = stand.stunden if quelle == modell.METNO else stimmen[modell.METNO]
+    stunden = uv.mit_uv(stunden, wolkenlos, messung)
+
     gemeldet = _gemeldet(ablage, jetzt)
     zu_sehen = himmel.beobachtet(messung, gemeldet, stunden)
     wetter = modell.zusammenfuehren(
         messung, himmel.fortsetzen(stunden, zu_sehen), tage, jetzt,
         vorhersage_von=stand.abgerufen if quelle in ausfaelle else None, quelle=quelle,
-        symbol=himmel.symbol(stunden, messung, zu_sehen) if messung else None, reserve=reserve)
+        symbol=himmel.symbol(stunden, messung, zu_sehen) if messung else None, reserve=reserve,
+        uv=uv.jetzt(wolkenlos, messung))
 
     genutzt = {quelle, *(name for name, andere in stimmen.items() if andere)}  # samt der, von der die Temperatur kommt
     genutzt |= {modell.GEOSPHERE} if messung or nowcast else set()

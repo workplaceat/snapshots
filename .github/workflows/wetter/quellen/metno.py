@@ -8,7 +8,8 @@ und Niederschlag (einlesen()). Bleibt es bei Tag trocken, zählt statt des Symbo
 
 Dazu stündliche Werte für die ersten rund 2,5 Tage (stunden_einlesen()): eine der drei Stimmen bei Regen und Bewölkung und
 die zweite Reserve, wenn weder die GeoSphere noch der Deutsche Wetterdienst antwortet (siehe auswahl.py). Außerhalb
-Nordeuropas stammen sie vom globalen Modell des ECMWF (rund 9 km), Böen gibt es dort nicht.
+Nordeuropas stammen sie vom globalen Modell des ECMWF (rund 9 km), Böen gibt es dort nicht. Nur von hier kommt der UV-Index, und
+zwar der bei wolkenlosem Himmel (uv.py). Am 1.1.2027 an 18 Orten der Welt verglichen, ist es der von Copernicus (CAMS).
 
 Bedingungen (https://api.met.no/doc/TermsOfService): aussagekräftiger User-Agent (siehe abruf.py), höchstens
 20 Anfragen/s (ein Lauf braucht eine), und dieselbe Vorhersage erst wieder abrufen, wenn die Zeit in der Kopfzeile
@@ -165,6 +166,7 @@ def stunden_einlesen(daten: dict) -> tuple[Stunde, ...]:
             wind=modell.wind(werte.get("wind_speed"), "metno.wind_speed"),
             boeen=modell.wind(werte.get("wind_speed_of_gust"), "metno.wind_speed_of_gust"),
             sonne=_sonnenschein(werte, plus(zeit, -timedelta(minutes=30))) if sonne.ist_tag(zeit) else None,
+            uv_klar=modell.uv_index(werte.get("ultraviolet_index_clear_sky"), "metno.ultraviolet_index_clear_sky"),
         ))
         davor = (zeit.timestamp() + 3600, code, menge)
     return tuple(stunden)

@@ -1,6 +1,6 @@
 """
 Seite „Nächste Stunden“: die kommenden 12 Stunden als Spalten, darunter die
-Niederschlagsmenge als Balken und die Windstärke.
+Niederschlagsmenge als Balken, die Windstärke und der UV-Index.
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ CSS = teile.CSS + f"""
 .std-balken .fuell {{ position: absolute; left: 0; right: 0; bottom: 0; background: {layout.REGEN}; }}
 .std-wind {{ font-size: 26px; margin-top: 14px; white-space: nowrap; }}
 .std-wind svg {{ vertical-align: -4px; margin-right: 4px; }}
+.std-uv {{ font-size: 26px; margin-top: 14px; white-space: nowrap; }}
 .std.neuer-tag {{ border-left: 2px dashed {layout.F.trenner}; padding-left: 8px; }}
 .std-tag {{ font-size: 22px; height: 28px; }}
 """
@@ -44,6 +45,7 @@ def _spalte(s, heute, erster_neuer_tag: bool) -> str:
         f'<div class="std-balken"><div class="fuell" style="height:{hoehe}px"></div></div>'
         f'<div class="std-regen">{teile.niederschlag(s.niederschlag, 22)}</div>'
         f'<div class="std-wind">{teile.wind(s.wind, 24)}</div>'
+        f'<div class="std-uv">UV {fmt.uv_index(s.uv)}</div>'
         "</div>"
     )
 

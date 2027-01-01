@@ -42,7 +42,7 @@ import erstelle_wetter  # noqa: E402
 import vergleiche_wetter  # noqa: E402
 from wetter import format as fmt  # noqa: E402
 from wetter import (  # noqa: E402
-    abgleich, ablage, archiv, auswahl, bewoelkung, farben, himmel, layout, modell, sammeln, sonne, symbole, vergleich,
+    abgleich, ablage, archiv, auswahl, bewoelkung, farben, himmel, layout, modell, sammeln, sonne, symbole, uv, vergleich,
     wettercodes, zeitrechnung)
 from wetter.quellen import VORHERSAGEN, abruf, beobachter, dwd, geosphere, metno, nowcast, station  # noqa: E402
 from wetter.seiten import SEITEN  # noqa: E402
@@ -96,6 +96,12 @@ class FormatTest(unittest.TestCase):
                 self.assertEqual(fmt.millimeter(menge), text)
         self.assertEqual(fmt.prozent(71), "71 %")
         self.assertEqual(fmt.km_h(11.16), "11 km/h")
+
+    def test_uv_index(self):
+        self.assertEqual([fmt.uv_index(w) for w in (None, 0.0, 0.49, 0.5, 2.5, 10.6)], ["–", "0", "0", "1", "3", "11"])
+        # Die Stufe passt zur gezeigten Zahl
+        self.assertEqual([fmt.uv_stufe(w) for w in (0.0, 1.0, 2.4, 2.5, 5.4, 5.5, 7.4, 7.5, 10.4, 10.5, 14.0)],
+                         ["niedrig"] * 3 + ["mäßig"] * 2 + ["hoch"] * 2 + ["sehr hoch"] * 2 + ["extrem"] * 2)
 
     def test_datum(self):
         self.assertEqual(fmt.datum_lang(date(2026, 12, 3)), "Donnerstag, 3. Dezember 2026")
@@ -366,7 +372,30 @@ class QuellenTest(unittest.TestCase):
         antwort = mock.Mock(**{"json.return_value": {}})
         with mock.patch.object(abruf.requests, "get", return_value=antwort) as get:
             geosphere.lade()
-        self.assertEqual(get.call_args.kwargs["params"]["parameters"], "2t,sy,tp,10u,10v,10fg,sund")
+        self.assertEqual(get.call_args.kwargs["params"]["parameters"], "2t,sy,tp,10u,10v,10fg,sund,ssrd")
+
+    def test_strahlung_und_uv_index_der_quellen(self):
+        def geo(werte) -> list:
+            d = roh("vorhersage")
+            d["features"][0]["properties"]["parameters"]["ssrd"] = {"data": werte}
+            return [s.strahlung for s in geosphere.einlesen(d)]
+
+        self.assertEqual(geo([233.9, None, -0.2, 1500.0, 1501.0] + [0.0] * 49)[:6], [233.9, None, 0.0, 1500.0, None, 0.0])
+        d = roh("messung")
+        reihe = d["features"][0]["properties"]["parameters"]
+        for gemessen, erwartet in ((212.0, 212.0), (-1.0, 0.0), (1600.0, None), (None, None), ("x", None)):
+            reihe["GLOW"] = {"data": [gemessen]}
+            m = station.einlesen(d)
+            self.assertEqual((m.temperatur, m.strahlung), (-2.2, erwartet))
+        met = json.loads((AUSFALL / "metno.json").read_text(encoding="utf-8"))
+        self.assertEqual({s.uv_klar for s in metno.stunden_einlesen(met)}, {None})
+        for genannt, erwartet in ((0.7, 0.7), (0, 0.0), (21.0, None), ("x", None)):
+            met["properties"]["timeseries"][3]["data"]["instant"]["details"]["ultraviolet_index_clear_sky"] = genannt
+            stunden = metno.stunden_einlesen(met)
+            # Er gilt um diese Zeit, nicht wie Symbol und Menge für die Stunde danach
+            self.assertEqual([s.uv_klar for s in stunden[2:5]], [None, erwartet, None])
+        # Fehlt die Strahlung ganz, gilt die Vorhersage trotzdem
+        self.assertEqual(set(geo([0.0] * 53)), {None})
 
     def test_met_tage(self):
         tage = {t.datum.day: t for t in metno.einlesen(roh("metno"))}
@@ -801,7 +830,8 @@ class AblageTest(unittest.TestCase):
         archiviert = json.loads((self.ziel / "archiv.json").read_text(encoding="utf-8"))
         self.assertEqual(list(archiviert[modell.GEOSPHERE]), ["2026-12-03T14:16+01:00"])
         gezeigt = archiviert[modell.ANGEZEIGT]["2026-12-03T14:16+01:00"]
-        self.assertEqual((gezeigt["vorhersage"], gezeigt["messung"]), (modell.GEOSPHERE, ["2026-12-03T14:10+01:00", -2.2, 4.7]))
+        self.assertEqual((gezeigt["vorhersage"], gezeigt["messung"]),
+                         (modell.GEOSPHERE, ["2026-12-03T14:10+01:00", -2.2, 4.7, None]))
         self.assertEqual(gezeigt["niederschlag"], archiviert[modell.GEOSPHERE]["2026-12-03T14:16+01:00"]["niederschlag"])
         self.assertNotEqual(gezeigt["temperatur"], archiviert[modell.GEOSPHERE]["2026-12-03T14:16+01:00"]["temperatur"])
         for name in SEITEN:
@@ -834,11 +864,26 @@ class AblageTest(unittest.TestCase):
             del frueher["quellen"][modell.DWD]["stunden"][0][spalten:]
             self.assertEqual(ablage.auspacken(frueher).staende[modell.DWD].stunden, (erwartet,))
 
+    def test_strahlung_und_uv_in_der_ablage(self):
+        s = modell.Stunde(datetime(2026, 12, 3, 15, 0, tzinfo=WIEN), 1.5, 5, True, 0.0, 5.0, 9.0, 0.42, 0.7, 0.3,
+                          strahlung=138.5, uv_klar=0.6)
+        a = abgelegt(modell.DWD, (s, replace(s, strahlung=None), replace(s, uv_klar=None)), JETZT)
+        self.assertEqual(ablage.auspacken(json.loads(json.dumps(ablage.packen(a)))), a)
+        # So stand es bis zum 1.1.2027 in der Ablage
+        frueher = ablage.packen(abgelegt(modell.DWD, (s,), JETZT))
+        del frueher["quellen"][modell.DWD]["stunden"][0][9:]
+        self.assertEqual(ablage.auspacken(frueher).staende[modell.DWD].stunden, (replace(s, strahlung=None, uv_klar=None),))
+
     def test_beobachtungen_in_der_ablage(self):
         zeit = datetime(2026, 12, 3, 14, 10, tzinfo=WIEN)
-        for m in (modell.Messung(zeit, 1.5, 80.0, 5.0, 9.0, 0.3, 10.0, 0.75), modell.Messung(zeit, 1.5, None, None, None)):
+        ganz = modell.Messung(zeit, 1.5, 80.0, 5.0, 9.0, 0.3, 10.0, 0.75, 212.0)
+        for m in (ganz, modell.Messung(zeit, 1.5, None, None, None)):
             a = ablage.Ablage({}, m, modell.Himmel(zeit - timedelta(minutes=10), 2))
             self.assertEqual(ablage.auspacken(json.loads(json.dumps(ablage.packen(a)))), a)
+        # So stand es bis zum 1.1.2027 in der Ablage: ohne die Strahlung
+        frueher = ablage.packen(ablage.Ablage({}, ganz))
+        del frueher["messung"][8:]
+        self.assertEqual(ablage.auspacken(frueher).messung, replace(ganz, strahlung=None))
         # So stand es bis 30.12.2026 in der Ablage: ohne Niederschlag, Sonnenschein und Bewölkung
         frueher = {"quellen": {}, "messung": ["2026-12-03T14:10+01:00", 1.5, 80.0, 5.0, 9.0]}
         self.assertEqual(ablage.auspacken(frueher), ablage.Ablage({}, modell.Messung(zeit, 1.5, 80.0, 5.0, 9.0)))
@@ -1012,6 +1057,12 @@ class DwdTest(unittest.TestCase):
         self.assertEqual({s.regenchance for s in dwd.einlesen(self.kml, AUSFALL_JETZT)}, {None})
         stunden = self.mit_reihen(R101=["35.00", "-", "0.00", *["100.00"] * 177])
         self.assertEqual([s.regenchance for s in stunden[:4]], [0.35, None, 0.0, 1.0])
+
+    def test_strahlung_in_watt(self):
+        # Der DWD nennt kJ/m² in der Stunde, also das 3,6-Fache
+        stunden = self.mit_reihen(Rad1h=["720.00", "-", "0.00", *["99999.00"] * 177])
+        self.assertEqual([s.strahlung for s in stunden[:4]], [200.0, None, 0.0, None])
+        self.assertEqual({s.strahlung for s in dwd.einlesen(self.kml, AUSFALL_JETZT)}, {None})
 
     def test_sonnenschein(self):
         def gelesen(*sekunden) -> list:
@@ -1851,11 +1902,13 @@ class AbgleichTest(unittest.TestCase):
     def test_wind_und_boeen_als_mittel(self):
         eine, andere = self.mit_wind(10.0, None, 30.0, None), self.mit_wind(20.0, 8.0, ab=0)
         fuehrend = self.mit_wind(40.0, 40.0, 40.0, 40.0)
-        s = abgleich.mit_wind(fuehrend, [eine, andere])
+        s = abgleich.mit_mittel(fuehrend, [eine, andere])
         self.assertEqual([x.wind for x in s], [15.0, 8.0, 30.0, 40.0])  # nennt ihn keine der beiden, bleibt der eigene
         self.assertEqual([x.boeen for x in s], [30.0, 16.0, 60.0, 80.0])
+        hell, truebe = (tuple(replace(x, strahlung=w) for x in fuehrend) for w in (400.0, 100.0))
+        self.assertEqual([x.strahlung for x in abgleich.mit_mittel(fuehrend, [hell, truebe])], [250.0] * 4)
         self.assertEqual([replace(x, wind=None, boeen=None) for x in s], [replace(x, wind=None, boeen=None) for x in fuehrend])
-        self.assertEqual(abgleich.mit_wind(fuehrend, []), fuehrend)
+        self.assertEqual(abgleich.mit_mittel(fuehrend, []), fuehrend)
 
     def test_der_wind_beginnt_beim_messwert(self):
         r = abgleich.ABKLINGEN_WIND
@@ -2307,6 +2360,206 @@ class BewoelkungTest(unittest.TestCase):
         self.assertEqual(gezeigt((8, 0.9, 0.3)).code, 8)
 
 
+class UvTest(unittest.TestCase):
+    """UV-Index (uv.py). Im Sommer, weil er im Winter kaum über 1 kommt; 11 Uhr UTC ist 13 Uhr in Wien."""
+
+    MITTAG = datetime(2026, 6, 26, 11, 0, tzinfo=timezone.utc)
+
+    def tag(self, anteil=1.0, ab=-2, anzahl=5, **mehr) -> tuple[modell.Stunde, ...]:
+        """Stunden um den Mittag, in denen so viel Sonnenstrahlung ankommt (Anteil von der bei klarem Himmel)."""
+        zeiten = [self.MITTAG + timedelta(hours=ab + i) for i in range(anzahl)]
+        return tuple(modell.Stunde(z.astimezone(WIEN), 25.0, 1, True, 0.0, strahlung=self.strahlung(anteil, z), **mehr)
+                     for z in zeiten)
+
+    @staticmethod
+    def strahlung(anteil: float, bis: datetime, minuten: int = 60) -> float:
+        return anteil * sum(uv.klare_strahlung(bis - timedelta(minutes=(i + 0.5) * minuten / 60)) for i in range(60)) / 60
+
+    def messung(self, anteil, zeit=None) -> modell.Messung:
+        zeit = (zeit or self.MITTAG).astimezone(WIEN)
+        return modell.Messung(zeit, 25.0, 40.0, 5.0, 9.0, strahlung=None if anteil is None else self.strahlung(anteil, zeit, 10))
+
+    @staticmethod
+    def klar(stunden, wert=8.0) -> tuple[modell.Stunde, ...]:
+        """MET Norway: der UV-Index für klaren Himmel, derselbe für alle Stunden."""
+        return tuple(replace(s, strahlung=None, uv_klar=wert) for s in stunden)
+
+    def test_strahlung_bei_klarem_himmel(self):
+        # Gemessen an wolkenlosen Tagen an der Station Innere Stadt (Mittel der zehn Minuten davor)
+        for zeit, gemessen in (("2026-06-26T11:00", 920), ("2026-06-26T08:00", 705), ("2026-06-27T11:00", 914),
+                               ("2026-09-08T11:00", 757), ("2025-12-29T11:00", 359)):
+            with self.subTest(zeit=zeit):
+                mitte = datetime.fromisoformat(zeit + "+00:00") - timedelta(minutes=5)
+                self.assertAlmostEqual(uv.klare_strahlung(mitte) / gemessen, 1, delta=0.08)
+        self.assertEqual(uv.klare_strahlung(datetime(2026, 6, 26, 23, 0, tzinfo=timezone.utc)), 0)
+
+    def test_wolken_halten_uv_weniger_zurueck(self):
+        # Getrennt davon nachgerechnet (Staiger u. a. 2008, Gleichungen 2 und 4)
+        for zeit, anteil, erwartet in ((datetime(2026, 6, 21, 11), 0.5, 0.5259), (datetime(2026, 6, 21, 11), 0.2, 0.2172),
+                                       (datetime(2026, 6, 21, 6), 0.5, 0.6792), (datetime(2026, 12, 21, 11), 0.5, 0.7181)):
+            self.assertAlmostEqual(uv.durchlass(anteil, zeit.replace(tzinfo=timezone.utc)), erwartet, places=3)
+        self.assertEqual([uv.durchlass(a, self.MITTAG) for a in (0.0, 1.0)], [0.0, 1.0])
+
+    def test_klarer_und_bewoelkter_himmel(self):
+        for anteil, erwartet in ((1.0, 8.0), (0.5, 8 * 0.5259), (0.0, 0.0)):
+            stunden = self.tag(anteil)
+            s = uv.mit_uv(stunden, self.klar(stunden), None)
+            with self.subTest(anteil=anteil):
+                self.assertAlmostEqual(s[2].uv, erwartet, delta=0.03)
+                # Was nur zum Rechnen da war, steht nicht mehr darin, alles andere bleibt
+                self.assertEqual([replace(x, uv=None) for x in s], [replace(x, strahlung=None) for x in stunden])
+        # Zwischen hellen Wolken kommt etwas mehr an, aber nie viel mehr
+        hell = self.tag(3.0)
+        self.assertLess(uv.mit_uv(hell, self.klar(hell), None)[2].uv, 8 * uv.MAX_ANTEIL)
+
+    def test_die_stunde_davor_und_danach_zaehlen_gleich(self):
+        davor, danach = self.tag(0.2, anzahl=3), self.tag(0.8, ab=1, anzahl=1)
+        klar = self.klar(self.tag())
+        s = uv.mit_uv((*davor, *danach), klar, None)
+        self.assertAlmostEqual(s[2].uv, 8 * uv.durchlass(0.5, self.MITTAG), delta=0.02)
+        # Reicht die Vorhersage nicht weiter, zählt nur die davor; fehlt die davor, nur die danach
+        self.assertAlmostEqual(uv.mit_uv(davor, klar, None)[2].uv, 8 * uv.durchlass(0.2, self.MITTAG), delta=0.02)
+        ohne = (*davor[:2], replace(davor[2], strahlung=None), *danach)
+        self.assertAlmostEqual(uv.mit_uv(ohne, klar, None)[2].uv, 8 * uv.durchlass(0.8, self.MITTAG), delta=0.02)
+
+    def test_fehlt_etwas_steht_bei_tag_kein_wert_da(self):
+        stunden = self.tag()
+        ohne_strahlung = tuple(replace(s, strahlung=None) for s in stunden)
+        for s in (uv.mit_uv(stunden, (), self.messung(1.0)), uv.mit_uv(ohne_strahlung, self.klar(stunden), self.messung(1.0))):
+            self.assertEqual({x.uv for x in s}, {None})
+        self.assertIsNone(uv.jetzt((), self.messung(1.0)))
+
+    def test_nachts_null_auch_ohne_jede_angabe(self):
+        nacht = self.tag(ab=10, anzahl=4)  # 23 bis 2 Uhr
+        for klar in ((), self.klar(nacht, 0.0)):
+            self.assertEqual({s.uv for s in uv.mit_uv(nacht, klar, None)}, {0.0})
+        self.assertEqual(uv.jetzt((), self.messung(None, nacht[0].zeit)), 0.0)
+
+    def test_fast_null_gilt_ohne_wolken(self):
+        # Morgens und im Winter: „0“ steht dann immer da, die Strahlung sagt bei so tiefer Sonne nichts Genaues
+        stunden = self.tag(0.3)
+        ohne = tuple(replace(s, strahlung=None) for s in stunden)
+        for x in (stunden, ohne):
+            self.assertEqual({s.uv for s in uv.mit_uv(x, self.klar(x, 0.4), None)}, {0.4})
+        self.assertEqual(uv.jetzt(self.klar(stunden, 0.4), self.messung(None)), 0.4)
+
+    def test_bei_tiefer_sonne_sagt_die_strahlung_nichts(self):
+        frueh = datetime(2026, 6, 26, 3, 10, tzinfo=timezone.utc)  # Die Sonne steht 1,5° hoch
+        self.assertGreater(sonne.hoehe(frueh), 0)
+        self.assertIsNone(uv._anteil(3.0, frueh, timedelta(minutes=10)))
+        # Die Messung zählt erst, wenn die Sonne 6° hoch steht, wie beim Sonnenschein (himmel.py)
+        flach = datetime(2026, 6, 26, 3, 40, tzinfo=timezone.utc)
+        self.assertFalse(sonne.steht_hoch(flach))
+        stunden = tuple(replace(s, zeit=(flach + timedelta(minutes=20 + 60 * i)).astimezone(WIEN))
+                        for i, s in enumerate(self.tag()))
+        self.assertIsNone(uv.jetzt(self.klar(stunden), self.messung(0.2, flach)))
+        klar = self.klar(stunden)
+        self.assertEqual(uv.mit_uv(stunden, klar, self.messung(0.2, flach)), uv.mit_uv(stunden, klar, None))
+
+    def test_jetzt_nach_der_gemessenen_strahlung(self):
+        stunden = self.tag()
+        klar = (*self.klar(stunden[:3], 8.0), *self.klar(stunden[3:], 6.0))
+        for anteil, minuten, erwartet in ((1.0, 0, 8.0), (1.0, 30, 7.0), (0.5, 0, 8 * 0.5259), (0.0, 0, 0.0)):
+            with self.subTest(anteil=anteil, minuten=minuten):
+                m = self.messung(anteil, self.MITTAG + timedelta(minutes=minuten))
+                self.assertAlmostEqual(uv.jetzt(klar, m), erwartet, delta=0.03)
+        self.assertIsNone(uv.jetzt(klar, self.messung(None)))
+        self.assertIsNone(uv.jetzt(klar, None))
+
+    def test_der_verlauf_beginnt_bei_der_messung(self):
+        vorhergesagt, gemessen = 0.8, 0.3
+        stunden = self.tag(vorhergesagt, ab=-1, anzahl=6)
+        klar = self.klar(stunden)
+        ohne, mit = uv.mit_uv(stunden, klar, None), uv.mit_uv(stunden, klar, self.messung(gemessen))
+        unterschied = uv.jetzt(klar, self.messung(gemessen)) - ohne[1].uv
+        self.assertLess(unterschied, -2)
+        # Was vor der Messung war, bleibt, auch die Stunde zur selben Zeit: Gezeigt werden erst die danach
+        self.assertEqual(mit[:2], ohne[:2])
+        for i in range(2, 6):
+            self.assertAlmostEqual(mit[i].uv - ohne[i].uv, unterschied * uv.ABKLINGEN ** (i - 1), delta=0.02)
+        # Eine halbe Stunde vor der vollen ist schon die Hälfte der Zeit um
+        spaeter = uv.mit_uv(stunden, klar, self.messung(gemessen, self.MITTAG + timedelta(minutes=30)))
+        self.assertAlmostEqual(spaeter[2].uv - ohne[2].uv, unterschied * uv.ABKLINGEN ** 0.5, delta=0.1)
+
+    def test_der_wert_bleibt_im_moeglichen(self):
+        # Die Vorhersage kippt nach der Messung: Der Unterschied dazu ginge dann über das Mögliche hinaus
+        for jetzt, spaeter, gemessen, grenze in ((0.9, 0.05, 0.0, 0.0), (0.1, 1.2, 1.2, 8 * uv.MAX_ANTEIL)):
+            stunden = (*self.tag(jetzt, ab=-1, anzahl=2), *self.tag(spaeter, ab=1, anzahl=3))
+            klar = self.klar(stunden)
+            werte = [s.uv for s in uv.mit_uv(stunden, klar, self.messung(gemessen))]
+            with self.subTest(gemessen=gemessen):
+                self.assertEqual(werte[2], grenze)
+                self.assertTrue(all(0 <= w <= 8 * uv.MAX_ANTEIL for w in werte), werte)
+
+    def wetter(self, messung, **ohne) -> modell.Wetter:
+        """Ein Sommertag über alle Schritte: Die GeoSphere sagt viel Sonne voraus, der Deutsche Wetterdienst wenig."""
+        jetzt = self.MITTAG.astimezone(WIEN)
+        staende = {n: modell.Stand(jetzt, s) for n, s in {
+            modell.GEOSPHERE: self.tag(0.9, anzahl=60), modell.DWD: self.tag(0.5, anzahl=60),
+            modell.METNO: self.klar(self.tag(anzahl=60))}.items() if n not in ohne.get("fehlt", ())}
+        ausfaelle = {n: abruf.AbrufFehler("aus") for n in ohne.get("fehlt", ())}
+        with contextlib.redirect_stdout(io.StringIO()):
+            return auswahl.zeigen(ablage.Ablage(staende, messung), ausfaelle, jetzt)
+
+    def test_ueber_alle_schritte(self):
+        w = self.wetter(self.messung(None))
+        # Ohne Messung zählt das Mittel der beiden, auch für „Jetzt“
+        self.assertAlmostEqual(w.aktuell.uv, 8 * uv.durchlass(0.7, self.MITTAG), delta=0.05)
+        self.assertAlmostEqual(w.naechste_stunden(1)[0].uv, 8 * uv.durchlass(0.7, w.naechste_stunden(1)[0].zeit), delta=0.05)
+        w = self.wetter(self.messung(0.2))
+        self.assertAlmostEqual(w.aktuell.uv, 8 * uv.durchlass(0.2, self.MITTAG), delta=0.05)
+        self.assertLess(w.aktuell.uv, w.naechste_stunden(1)[0].uv)
+        self.assertIn(f"UV-Index {fmt.uv_index(w.aktuell.uv)} ({fmt.uv_stufe(w.aktuell.uv)})", SEITEN["jetzt"].html(w))
+        self.assertIn(f"UV {fmt.uv_index(w.naechste_stunden(1)[0].uv)}<", SEITEN["stunden"].html(w))
+
+    def test_bei_einem_ausfall(self):
+        for fehlt, anteil in ((modell.GEOSPHERE, 0.5), (modell.DWD, 0.9)):
+            w = self.wetter(self.messung(None), fehlt=(fehlt,))
+            self.assertAlmostEqual(w.aktuell.uv, 8 * uv.durchlass(anteil, self.MITTAG), delta=0.05)
+        # Ohne MET Norway sagt niemand, wie hoch er bei klarem Himmel wäre
+        w = self.wetter(self.messung(1.0), fehlt=(modell.METNO,))
+        self.assertIsNone(w.aktuell.uv)
+        self.assertNotIn("UV-Index", SEITEN["jetzt"].html(w))
+        self.assertIn("UV –<", SEITEN["stunden"].html(w))
+        # MET Norway allein nennt keine Strahlung. Misst die Station, steht er bei „Jetzt“ trotzdem da
+        w = self.wetter(self.messung(1.0), fehlt=(modell.GEOSPHERE, modell.DWD))
+        self.assertAlmostEqual(w.aktuell.uv, 8.0, delta=0.05)
+        self.assertIsNone(w.naechste_stunden(1)[0].uv)
+
+    def test_im_archiv(self):
+        w = self.wetter(self.messung(0.2))
+        staende = {n: modell.Stand(w.stand, s) for n, s in (
+            (modell.GEOSPHERE, self.tag(0.9, anzahl=60)), (modell.METNO, self.klar(self.tag(anzahl=60), 7.46)))}
+        a = archiv.ergaenzen({}, staende, w, w.stand)
+        geo, met, gezeigt = (next(iter(a[n].values())) for n in (modell.GEOSPHERE, modell.METNO, modell.ANGEZEIGT))
+        self.assertEqual(geo["strahlung"][0], round(self.strahlung(0.9, self.MITTAG + timedelta(hours=1))))
+        self.assertEqual(met["uv_klar"][:3], [7.5] * 3)
+        self.assertEqual(gezeigt["uv"][:3], [round(s.uv, 1) for s in w.naechste_stunden(3)])
+        self.assertEqual(gezeigt["messung"][3], round(w.aktuell.uv, 1))
+        # Jede Größe steht nur dort, wo es sie gibt
+        self.assertEqual([("strahlung" in e, "uv_klar" in e, "uv" in e) for e in (geo, met, gezeigt)],
+                         [(True, False, False), (False, True, False), (False, False, True)])
+        # Und der Vergleich rechnet damit: Gemessen war immer ein Fünftel der Strahlung
+        gemessen = {z: self.strahlung(0.2, z) for z in (self.MITTAG + timedelta(hours=i) for i in range(1, 5))}
+        text = vergleiche_wetter.bericht(a, {**dict.fromkeys(("temperatur", "niederschlag", "wind"), {}), "strahlung": gemessen})
+        self.assertRegex(text, r"Sonnenstrahlung .*\n   1– 3 h voraus  GeoSphere Austria +3 Stunden  Fehler \d{3}")
+        self.assertRegex(text, r"UV-Index .*\n   1– 3 h voraus  Angezeigt +3 Stunden  Fehler +[1-3]\.\d\d  Verzerrung +\+[1-3]\.")
+
+    def test_gemessener_uv_index_fuer_den_vergleich(self):
+        a = {modell.METNO: {
+            # Der jüngste Abruf zählt, auch wenn er nicht zuletzt dasteht
+            "2026-06-26T12:00+02:00": {"ab": "2026-06-26T13:00+02:00", "uv_klar": [8.0, 7.0]},
+            "2026-06-26T09:00+02:00": {"ab": "2026-06-26T10:00+02:00", "uv_klar": [2.0, 3.0, 4.0, 5.0, 6.0]}}}
+        strahlung = {self.MITTAG + timedelta(hours=i): self.strahlung(0.5, self.MITTAG + timedelta(hours=i)) for i in (-1, 0, 1)}
+        strahlung[self.MITTAG + timedelta(hours=12)] = 0.0
+        gemessen = vergleich.gemessener_uv(a, strahlung)
+        self.assertEqual(sorted(gemessen), [self.MITTAG + timedelta(hours=i) for i in (-1, 0, 1)])
+        for i, klar in ((-1, 4.0), (0, 8.0), (1, 7.0)):
+            zeit = self.MITTAG + timedelta(hours=i)
+            self.assertAlmostEqual(gemessen[zeit], klar * uv.durchlass(0.5, zeit), delta=0.05)
+        self.assertEqual(vergleich.gemessener_uv({}, strahlung), {})
+
+
 class HimmelTest(unittest.TestCase):
     """Was gerade zu sehen ist → Symbol für „Jetzt“ und Bewölkung der nächsten Stunden (himmel.py)."""
 
@@ -2399,12 +2652,13 @@ class Aufbau(unittest.TestCase):
         "ablage": {"modell", "sonne", "quellen/abruf"},
         "archiv": {"modell", "zeitrechnung", "quellen/abruf"},
         "tagesarchiv": set(),  # nur Standardbibliothek (siehe dort)
-        "vergleich": {"modell"},
+        "vergleich": {"modell", "uv"},
         "sammeln": {"modell", "ablage", "quellen/__init__", "quellen/station", "quellen/beobachter"},
         # Ablage → Anzeige: kennt keine Quelle, nur deren Namen (modell)
-        "auswahl": {"modell", "ablage", "abgleich", "himmel", "zeitrechnung"},
+        "auswahl": {"modell", "ablage", "abgleich", "himmel", "uv", "zeitrechnung"},
         "abgleich": {"modell", "bewoelkung", "wettercodes", "zeitrechnung"},
         "himmel": {"modell", "sonne", "wettercodes", "zeitrechnung"},
+        "uv": {"modell", "sonne", "zeitrechnung"},
         "symbole": {"farben"},
         "layout": {"modell", "farben", "format"},
         "seiten/teile": {"modell", "format", "layout", "symbole", "wettercodes"},
@@ -2478,7 +2732,9 @@ class VergleichTest(unittest.TestCase):
     def test_eintrag_alle_drei_stunden_und_einen_monat_lang(self):
         a: dict = {}
         sonst = (60, {"sonne": 0.55})
-        umfang = {modell.NOWCAST: (3, {}), modell.DWD: (240, {"sonne": 0.55, "regenchance": 0.35})}
+        umfang = {modell.NOWCAST: (3, {}), modell.DWD: (240, {"sonne": 0.55, "regenchance": 0.35, "strahlung": 412.3}),
+                  modell.GEOSPHERE: (60, {"sonne": 0.55, "strahlung": 412.3}),
+                  modell.METNO: (60, {"sonne": 0.55, "uv_klar": 6.5})}
         for i in range(0, 34 * 24):  # 34 Tage lang jede Stunde ein Lauf
             jetzt = self.BEGINN + timedelta(hours=i)
             a = self.ergaenzen(a, {n: self.stand(jetzt, 5.0, stunden, **mehr)
@@ -2487,7 +2743,8 @@ class VergleichTest(unittest.TestCase):
             zeiten = [datetime.fromisoformat(z) for z in a[name]]
             self.assertEqual(len(zeiten), 31 * 8)
             self.assertEqual({b - a for a, b in zip(zeiten, zeiten[1:])}, {timedelta(hours=3)})
-        self.assertLess(len(json.dumps(a, separators=(",", ":"))), 2_000_000)
+        # Obere Grenze: Die Sonne scheint hier auch nachts, in Wirklichkeit sind es etwa 2 MB
+        self.assertLess(len(json.dumps(a, separators=(",", ":"))), 2_250_000)
 
     def test_alle_quellen_zugleich(self):
         # Die GeoSphere fehlt im ersten Lauf: Sie bekommt keinen eigenen Zeitpunkt, sonst ließe sich nicht nachrechnen,
@@ -2515,7 +2772,7 @@ class VergleichTest(unittest.TestCase):
         gezeigt = a[modell.ANGEZEIGT]["2026-12-29T12:20+01:00"]
         self.assertEqual(gezeigt["temperatur"], [4.0] * 48)
         self.assertNotIn("sonne", gezeigt)
-        self.assertEqual((gezeigt["vorhersage"], gezeigt["messung"]), (modell.DWD, ["2026-12-29T12:20+01:00", 4.5, None]))
+        self.assertEqual((gezeigt["vorhersage"], gezeigt["messung"]), (modell.DWD, ["2026-12-29T12:20+01:00", 4.5, None, None]))
         # Die Woche, wie sie zu sehen war: Datum, Code, Höchst- und Tiefstwert, Niederschlag
         self.assertEqual(gezeigt["tage"][:2], [["2026-12-29", 8, 10.0, -1.3, 0.3], ["2026-12-30", 8, 11.0, -1.3, 0.3]])
         self.assertEqual(len(gezeigt["tage"]), 7)
@@ -2572,13 +2829,15 @@ class VergleichTest(unittest.TestCase):
     def test_messreihe_und_bericht(self):
         zeiten = [f"2026-12-29T{h:02}:{m:02}+00:00" for h in (11, 12, 13) for m in range(0, 60, 10)]
         daten = {"timestamps": zeiten, "features": [{"properties": {"parameters": {
-            "tl": {"data": [5.0] * 18}, "rr": {"data": [None] + [0.1] * 17}, "ff": {"data": [10 / 3.6] * 18}}}}]}
+            "tl": {"data": [5.0] * 18}, "rr": {"data": [None] + [0.1] * 17}, "ff": {"data": [10 / 3.6] * 18},
+            "cglo": {"data": [100.0] * 12 + [0.0] * 6}}}}]}
         with mock.patch.object(abruf.requests, "get", return_value=mock.Mock(**{"json.return_value": daten})) as get:
             reihen = station.reihe_einlesen(station.lade_reihe(self.BEGINN, self.BEGINN))
         self.assertEqual(get.call_args.kwargs["params"]["start"], "2026-12-29T11:20")
         eins = datetime(2026, 12, 29, 13, 0, tzinfo=WIEN)
         self.assertEqual(len(reihen["temperatur"]), 3)
         self.assertEqual(reihen["niederschlag"], {eins: 0.6, eins + timedelta(hours=1): 0.6})
+        self.assertEqual({z: round(w, 1) for z, w in reihen["strahlung"].items()}, {eins: 100.0, eins + timedelta(hours=1): 83.3})
         a = self.ergaenzen({}, {modell.DWD: self.stand(self.BEGINN, 6.0)})
         text = vergleiche_wetter.bericht(a, reihen)
         self.assertRegex(text, r"1– 3 h voraus  Deutscher Wetterdienst +2 Stunden  Fehler  1.00  Verzerrung  \+1.00")
@@ -2603,7 +2862,7 @@ class VergleichTest(unittest.TestCase):
             erste = von + timedelta(minutes=-von.minute % 10)
             zeiten = [erste + timedelta(minutes=10 * i) for i in range((bis - erste) // timedelta(minutes=10) + 1)]
             return mock.Mock(**{"json.return_value": {"timestamps": [z.isoformat() for z in zeiten], "features": [
-                {"properties": {"parameters": {p: {"data": [0.1] * len(zeiten)} for p in ("tl", "rr", "ff")}}}]}})
+                {"properties": {"parameters": {p: {"data": [0.1] * len(zeiten)} for p in ("tl", "rr", "ff", "cglo")}}}]}})
 
         tage = 800
         with mock.patch.object(abruf.requests, "get", side_effect=antwort) as get:
@@ -2613,7 +2872,8 @@ class VergleichTest(unittest.TestCase):
         # Von 13 Uhr am ersten Tag (Regen: 14 Uhr, die Stunde davor ist nicht ganz dabei) bis 12 Uhr am letzten: ohne Lücke,
         # wo zwei Antworten aneinanderstoßen, und am Ende der Sommerzeit mit beiden Stunden ab 2 Uhr
         self.assertEqual({groesse: len(r) for groesse, r in reihen.items()},
-                         {"temperatur": tage * 24, "niederschlag": tage * 24 - 1, "wind": tage * 24})
+                         {"temperatur": tage * 24, "niederschlag": tage * 24 - 1, "wind": tage * 24,
+                          "strahlung": tage * 24 - 1})
 
 
 class FarbenTest(unittest.TestCase):
@@ -2673,7 +2933,7 @@ class AbrufTest(unittest.TestCase):
         self.assertEqual(get.call_args_list[0].args[0],
                          "https://opendata.dwd.de/weather/weather_reports/poi/11035-BEOB.csv")
         # Regen und Sonnenschein kommen mit den übrigen Messwerten, ohne weitere Anfrage
-        self.assertEqual(get.call_args_list[1].kwargs["params"]["parameters"], "TL,RF,FF,FFX,RR,RRM,SO")
+        self.assertEqual(get.call_args_list[1].kwargs["params"]["parameters"], "TL,RF,FF,FFX,RR,RRM,SO,GLOW")
         self.assertEqual(get.call_count, 2)
         with mock.patch.object(abruf.requests, "get", side_effect=abruf.requests.ConnectionError()) as get, \
                 mock.patch.object(abruf.time, "sleep"), contextlib.redirect_stderr(io.StringIO()):

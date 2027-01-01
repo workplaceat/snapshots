@@ -111,6 +111,53 @@ Gerechnet am 1.1.2027, Innere Stadt, Zehn-Minuten-Mittel zur vollen Stunde in km
 - Das eigene Archiv reicht dafür noch nicht weit genug zurück. Mit ihm nachrechnen, sobald ein paar Monate beisammen sind
   (`vergleiche_wetter.py`, „Wind“).
 
+## UV-Index: klarer Himmel von MET Norway, Wolken aus der Sonnenstrahlung
+
+Gerechnet am 1.1.2027 für Wien, 2023 bis 2026, jede volle Stunde mit Tageslicht (15.845).
+
+- **Woran gemessen?** Offene UV-Messwerte für Wien gibt es nicht. Als Maßstab dient der UV-Index, der sich aus der gemessenen
+  Sonnenstrahlung der Station Innere Stadt (zehn Minuten vor und nach der vollen Stunde) und dem Wert bei klarem Himmel ergibt. Er sagt
+  also, wie gut eine Vorhersage die Wolken trifft, nicht, ob der Wert bei klarem Himmel stimmt. Unabhängig davon geprüft: Die
+  Satellitendaten der NASA (CERES) laufen damit eng mit (Korrelation 0,95), und mit der Hohen Warte statt der Inneren Stadt kommt in 85 %
+  der Stunden im Sommerhalbjahr dieselbe Zahl heraus.
+- **Der Wert bei klarem Himmel** (`ultraviolet_index_clear_sky` von MET Norway) ist praktisch der von Copernicus (CAMS): an 18 Orten
+  weltweit, 514 Stunden, 0,5 % Unterschied in der Summe. Der DWD sagte vom 1. bis 3.1.2027 an 61 wolkenlosen Punkten im Mittel 1,6 %
+  mehr, die NASA nennt für Wien 13 % weniger.
+- **Ergebnis:** Abweichung im Mittel, in Klammern die Stunden, in denen dieselbe ganze Zahl dasteht:
+
+| | nur klarer Himmel | Copernicus mit Wolken (wie Open-Meteo) | unsere Rechnung |
+| --- | --- | --- | --- |
+| alle Stunden | 0,55 (62 %) | 0,28 (75 %) | 0,24 (78 %) |
+| April bis September 2023 | 0,79 (56 %) | 0,37 (70 %) | 0,32 (72 %) |
+| April bis September 2024 | 0,71 (56 %) | 0,36 (70 %) | 0,31 (74 %) |
+| April bis September 2025 | 0,69 (59 %) | 0,37 (69 %) | 0,33 (71 %) |
+| April bis September 2026 | 0,60 (64 %) | 0,36 (71 %) | 0,30 (75 %) |
+| Winter | 0,25 (66 %) | 0,12 (83 %) | 0,10 (87 %) |
+| Frühling | 0,63 (59 %) | 0,30 (73 %) | 0,27 (75 %) |
+| Sommer | 0,72 (59 %) | 0,41 (69 %) | 0,35 (72 %) |
+| Herbst | 0,41 (66 %) | 0,20 (79 %) | 0,16 (83 %) |
+| Stunden mit mindestens 3 | 0,58 (61 %) | 0,48 (62 %) | 0,39 (65 %) |
+
+- Der Gewinn gegen Copernicus ist in jeder Zeile gesichert. Um zwei oder mehr daneben lagen 2 statt 4 % der Stunden (ohne Wolken 11 %).
+- **Stellvertreter:** Die Strahlung von GeoSphere und DWD (MOSMIX) hebt für diese Jahre niemand auf. In der Tabelle steht dafür das Mittel
+  aus der Strahlung des ECMWF und dem Sonnenschein, den MOSMIX damals wirklich vorhergesagt hat. Einzeln, April bis September 2026: ICON-D2
+  0,29, ECMWF 0,31, MOSMIX (Sonnenschein) 0,33, das frühere Modell der GeoSphere 0,35, Copernicus 0,36. Im November und Dezember 2026:
+  das heutige Modell der GeoSphere 0,11, ICON-D2 0,09, ihr Mittel 0,09, Copernicus 0,11. Mit dem eigenen Archiv nachrechnen, sobald der
+  Sommer darin steht (`vergleiche_wetter.py`, „UV-Index“).
+- **Copernicus beimischen** bringt fast nichts: mit 20 oder 30 % 0,237 statt 0,241, im Sommerhalbjahr 2026 gar nichts.
+- **Die Stunde davor und danach** zu mitteln ist besser als nur die davor, für die die Strahlung genannt wird (ICON-D2, April bis
+  September 2026: 0,315 → 0,29).
+- **„Jetzt“ nach der gemessenen Strahlung:** In der halben Stunde, in der die Seite so steht, lag der Wert von April bis September 0,39
+  daneben, die Vorhersage 0,47. Beide gemischt (70 zu 30) wären es 0,37; der Einfachheit halber zählt nur die Messung.
+- **Übergang zur Vorhersage (50 %):** Am besten waren 40 bis 60 %. Nach einer Stunde 0,34 → 0,28, nach zwei 0,36 → 0,34, nach drei 0,38
+  → 0,37, danach kaum noch ein Unterschied.
+- **Strahlung bei klarem Himmel** (`KLAR`, `STEILHEIT`): an den gleichmäßig wolkenlosen Stunden von 2022 bis 2026 bestimmt, 4.800 Werte
+  der Inneren Stadt und 6.500 der Hohen Warte. Im Mittel auf 1 % genau, bei Sonnenhöhen unter 20° kommt in der Inneren Stadt bis zu 6 %
+  mehr an.
+- **Wolken:** Staiger u. a. 2008 ([Gleichungen 2 und 4](https://acp.copernicus.org/articles/8/2493/2008/)); danach rechnet auch der
+  [DWD](https://kunden.dwd.de/uvi/data/UV_forecast.pdf). Offen gibt es dort nur den Höchstwert des Tages als Raster.
+- Alle Vorhersagen in der Tabelle sind die jeweils neuesten Läufe, also nur wenige Stunden alt. Für die zwölf Stunden der Seite passt das.
+
 ## Regen: die Mehrheit aus drei Wetterdiensten
 
 Mit den echten Vorhersagen des DWD, GeoSphere allein → Mehrheit. Nov/Dez mit allen Läufen von GeoSphere und MET Norway, Blick um 7 Uhr
