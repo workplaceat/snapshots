@@ -78,6 +78,17 @@ _WINDSYMBOL = (
     f'fill="none" stroke="{F.text}" stroke-width="2.2"/></svg>'
 )
 
+# Nach der Vorlage des Nutzers (eine Sonne mit „UV“ darin), gezeichnet wie das Windsymbol. Die Buchstaben sind Linien,
+# keine Schrift: So sehen sie auf jedem Gerät gleich aus
+_UV_SYMBOL = (
+    '<svg class="uv" width="{g}" height="{g}" viewBox="0 0 48 48" role="img" aria-label="UV-Index">'
+    '<g fill="none" stroke-width="2.4">'
+    f'<path d="M21.5 8.8A15.4 15.4 0 1 1 15.1 11.5'
+    f'M42.8 24L47.4 24M37.3 37.3L40.5 40.5M24 42.8L24 47.4M10.7 37.3L7.5 40.5'
+    f'M5.2 24L0.6 24M10.7 10.7L7.5 7.5M24 5.2L24 0.6M37.3 10.7L40.5 7.5" stroke="{F.sonne}"/>'
+    f'<path d="M14.2 18V24.9A4.15 4.15 0 0 0 22.5 24.9V18M25 18L29.7 29.6L34.4 18" stroke="{F.text}"/></g></svg>'
+)
+
 
 def tropfen(groesse: int) -> str:
     """Kleines Regentropfen-Symbol vor der Niederschlagsmenge."""
@@ -87,6 +98,11 @@ def tropfen(groesse: int) -> str:
 def windsymbol(groesse: int) -> str:
     """Kleines Windsymbol vor der Windstärke."""
     return _WINDSYMBOL.format(g=groesse)
+
+
+def uv_symbol(groesse: int) -> str:
+    """Kleine Sonne mit „UV“ darin, vor dem UV-Index. Unter etwa 40 px sind die Buchstaben nicht mehr zu lesen."""
+    return _UV_SYMBOL.format(g=groesse)
 
 
 def _quellen(namen: tuple[str, ...]) -> str:
