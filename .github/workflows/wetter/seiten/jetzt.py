@@ -48,7 +48,7 @@ def _details(w: Wetter) -> str:
     if wind:
         zeilen.append(" · ".join(wind))
     if a.uv is not None:
-        zeilen.append(f"UV-Index {fmt.uv_index(a.uv)}" + (f" ({fmt.uv_stufe(a.uv)})" if fmt.runden(a.uv) else ""))
+        zeilen.append(f"UV-Index {fmt.uv_index(a.uv)}")
     if not a.gemessen:
         zeilen += ["Messstation ausgefallen:", "Werte aus der Vorhersage"]
     return "<br>".join(zeilen)
