@@ -36,18 +36,19 @@ CSS = """
 
 
 def _details(w: Wetter) -> str:
+    """Die Zeilen unter der Temperatur, in der Reihenfolge, die der Nutzer festgelegt hat (2.1.2027)."""
     a = w.aktuell
     heute = w.tage_ab_heute(1)[0]
     zeilen = []
+    if a.feuchte is not None:
+        zeilen.append(f"Luftfeuchte {fmt.prozent(a.feuchte)}")
+    # Nur noch erwartet: Die Vorhersage beginnt jetzt, gefallene Mengen kennt keine Quelle.
+    zeilen.append(f"Niederschlag bis 24 Uhr {fmt.millimeter(heute.niederschlag)}")
     wind = [f"{name} {fmt.km_h(wert)}" for name, wert in (("Wind", a.wind), ("Böen", a.boeen)) if wert is not None]
     if wind:
         zeilen.append(" · ".join(wind))
-    if a.feuchte is not None:
-        zeilen.append(f"Luftfeuchte {fmt.prozent(a.feuchte)}")
     if a.uv is not None:
         zeilen.append(f"UV-Index {fmt.uv_index(a.uv)}" + (f" ({fmt.uv_stufe(a.uv)})" if fmt.runden(a.uv) else ""))
-    # Nur noch erwartet: Die Vorhersage beginnt jetzt, gefallene Mengen kennt keine Quelle.
-    zeilen.append(f"Niederschlag bis 24 Uhr {fmt.millimeter(heute.niederschlag)}")
     if not a.gemessen:
         zeilen += ["Messstation ausgefallen:", "Werte aus der Vorhersage"]
     return "<br>".join(zeilen)
