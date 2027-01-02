@@ -156,7 +156,8 @@ Gerechnet am 1.1.2027 für Wien, 2023 bis 2026, jede volle Stunde mit Tageslicht
   mehr an.
 - **Wolken:** Staiger u. a. 2008 ([Gleichungen 2 und 4](https://acp.copernicus.org/articles/8/2493/2008/)); danach rechnet auch der
   [DWD](https://kunden.dwd.de/uvi/data/UV_forecast.pdf). Offen gibt es dort nur den Höchstwert des Tages als Raster.
-- Alle Vorhersagen in der Tabelle sind die jeweils neuesten Läufe, also nur wenige Stunden alt. Für die zwölf Stunden der Seite passt das.
+- Alle Vorhersagen in der Tabelle sind die jeweils neuesten Läufe, also nur wenige Stunden alt. Für die nächsten acht Stunden
+  (bis 02.01.2027 zwölf) passt das.
 
 ## Regen: die Mehrheit aus drei Wetterdiensten
 

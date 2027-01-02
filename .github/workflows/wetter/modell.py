@@ -50,7 +50,7 @@ MAX_STRAHLUNG = 1500.0  # W/m²: Mehr kommt nicht einmal über den Wolken an
 MAX_UV = 20.0
 MAX_FEUCHTE = 110.0  # %: Modelle rechnen sich knapp über 100
 
-# So viel brauchen die Seiten mindestens
+# So viel brauchen die Seiten mindestens (die Stundenansicht zeigt acht Stunden, der Rest ist Reserve)
 MIN_STUNDEN = 12
 MIN_TAGE = 3
 # So viele Tage nach heute zeigt die Woche; nur wenn MET Norway bis dahin reicht, taugt seine Antwort (sammeln.py)

@@ -100,9 +100,8 @@ def _gemischt(codes: list[int], jetzt: datetime = MITTAG) -> Wetter:
 WETTERLAGEN: dict[str, Callable[[], Wetter]] = {
     **{f"code-{c:02d}": (lambda c=c: je_code(c)) for c in sorted(wettercodes.CODES)},
     # Viele verschiedene Symbole auf einer Seite
-    "gemischt-1-12": lambda: _gemischt(list(range(1, 13))),
-    "gemischt-13-24": lambda: _gemischt(list(range(13, 25))),
-    "gemischt-25-32": lambda: _gemischt(list(range(25, 33)) + [1, 2, 3, 6]),
+    # Je acht: So viele Stunden zeigt die Stundenansicht
+    **{f"gemischt-{c}-{c + 7}": lambda c=c: _gemischt(list(range(c, c + 8))) for c in (1, 9, 17, 25)},
     # Nacht: Mond statt Sonne, Tageswechsel in der Stundenleiste
     "nacht-klar": lambda: wetter([1, 2, 3, 1, 2, 3], [1, 2, 3, 2, 1, 3, 2], jetzt=ABEND, temp=-4.3, uv=0.0),
     # Längster Text auf allen Seiten
