@@ -667,6 +667,7 @@ kommen, steht in `docs/wetter-auswertungen.md`.
   „Heute“ gelten ebenso nur für den Rest des Tages. Ist die letzte Messung älter als die laufende Stunde (die Station antwortet
   nicht), zählt für die nächsten Stunden, „Heute“ und das Datum im Kopf die letzte volle Stunde (`Wetter.ab`); „Stand“ bleibt
   die Zeit der Messung.
+- Unter der Temperatur stehen bei „Jetzt“ Luftfeuchte, Niederschlag, Wind und UV-Index, in dieser Reihenfolge (Nutzer, 02.01.2027).
 - Menge und Symbol gelten für die Stunde bis zur genannten Uhrzeit. Der Wert von 0 Uhr zählt deshalb noch zum Vortag, nur die
   Temperatur zum neuen Tag (`modell._tage_aus_stunden()`; bis 30.12.2026 zählte alles zum neuen Tag).
 - **Temperatur vom Deutschen Wetterdienst** (`modell.TEMPERATUR`, seit 30.12.2026; Idee des Nutzers vom 29.12.: „wir zeigen
