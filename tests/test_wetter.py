@@ -2554,7 +2554,7 @@ class UvTest(unittest.TestCase):
         self.assertAlmostEqual(w.aktuell.uv, 8 * uv.durchlass(0.2, self.MITTAG), delta=0.05)
         self.assertLess(w.aktuell.uv, w.naechste_stunden(1)[0].uv)
         self.assertIn(f"UV-Index {fmt.uv_index(w.aktuell.uv)}<", SEITEN["jetzt"].html(w))
-        self.assertIn(f"UV {fmt.uv_index(w.naechste_stunden(1)[0].uv)}<", SEITEN["stunden"].html(w))
+        self.assertIn(f'{layout.uv_symbol(48)}<span class="menge">{fmt.uv_index(w.naechste_stunden(1)[0].uv)}<', SEITEN["stunden"].html(w))
 
     def test_bei_einem_ausfall(self):
         for fehlt, anteil in ((modell.GEOSPHERE, 0.5), (modell.DWD, 0.9)):
@@ -2564,7 +2564,7 @@ class UvTest(unittest.TestCase):
         w = self.wetter(self.messung(1.0), fehlt=(modell.METNO,))
         self.assertIsNone(w.aktuell.uv)
         self.assertNotIn("UV-Index", SEITEN["jetzt"].html(w))
-        self.assertIn("UV –<", SEITEN["stunden"].html(w))
+        self.assertIn(f'{layout.uv_symbol(48)}<span class="menge">–<', SEITEN["stunden"].html(w))
         # MET Norway allein nennt keine Strahlung. Misst die Station, steht er bei „Jetzt“ trotzdem da
         w = self.wetter(self.messung(1.0), fehlt=(modell.GEOSPHERE, modell.DWD))
         self.assertAlmostEqual(w.aktuell.uv, 8.0, delta=0.05)

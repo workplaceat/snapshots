@@ -172,7 +172,9 @@ class SichtbareWerteTest(unittest.TestCase):
                          ["0 mm", "0 mm", "0,3 mm", "1,0 mm", "2,0 mm", "5,0 mm", "0 mm", "0 mm"])
         # Gerundet; fehlt der Wind einer Stunde, steht dort ein Strich
         self.assertEqual(self.texte("stunden", "std-wind"), [f"{w} km/h" for w in range(20, 13, -1)] + ["–"])
-        self.assertEqual(self.texte("stunden", "std-uv"), [f"UV {i}" for i in (1, 2, 4, 5, 7, 9, "–", 12)])
+        self.assertEqual(self.texte("stunden", "std-uv"), ["1", "2", "4", "5", "7", "9", "–", "12"])
+        # Was die Zahl bedeutet, sagt allein das Symbol davor
+        self.assertEqual(self.seiten["stunden"].count(f'class="std-uv">{layout.uv_symbol(48)}<'), 8)
         self.assertEqual(re.findall(r'class="fuell" style="height:(\d+)px"', self.seiten["stunden"]),
                          ["0", "0", "14", "55", "110", "220", "0", "0"])
         self.assertEqual(self.symbole("stunden", "std-sym"),

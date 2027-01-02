@@ -702,8 +702,10 @@ die Seite so zu voll), `woche/` (7 Tage), `uebersicht/` (alles auf einen Blick);
   - Das Windsymbol (`layout.windsymbol()`) ist selbst gezeichnet, im Stil der Riverty-Bediensymbole und in Charcoal (Nutzer: „Vergiss
     nicht den Style-Guide“).
 - **UV-Index auf „Jetzt“ und in der Stundenansicht** (`uv.py`, seit Jänner 2027; Nutzer: „die Daten der letzten Jahre …, um wieder die
-  besten Zahlen zu liefern“, „die cleverste Lösung“): in der Stundenansicht unter dem Wind („UV 4“), bei „Jetzt“ als
+  besten Zahlen zu liefern“, „die cleverste Lösung“): in der Stundenansicht unter dem Wind, bei „Jetzt“ als
   letzte Zeile („UV-Index 4“). Nur die Zahl, ohne Stufe wie „mäßig“ (Nutzer, 02.01.2027). Nachts steht 0 da.
+  - In der Stundenansicht steht davor statt „UV“ ein Symbol (`layout.uv_symbol()`), seit 02.01.2027: eine gefüllte Sonne mit „UV“ darin nach
+    der Vorlage des Nutzers. Aus Linien wie das Windsymbol gefiel sie ihm weniger.
   - Keine offene Quelle nennt ihn für Wien je Stunde mit Wolken. MET Norway sagt ihn für wolkenlosen Himmel voraus (praktisch der
     Wert von Copernicus), die Wolken rechnet `uv.py` aus der Sonnenstrahlung am Boden ein, nach derselben Formel wie der DWD für seinen
     UV-Index: für „Jetzt“ mit der an der Station gemessenen, für die Stunden mit dem Mittel von GeoSphere (`ssrd`) und DWD (`Rad1h`).

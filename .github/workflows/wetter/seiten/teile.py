@@ -17,6 +17,11 @@ def wind(km_h: float | None, symbol_px: int) -> str:
     return f'{layout.windsymbol(symbol_px)}<span class="menge">{fmt.km_h(km_h)}</span>'
 
 
+def uv_index(wert: float | None, symbol_px: int) -> str:
+    """UV-Symbol + UV-Index."""
+    return f'{layout.uv_symbol(symbol_px)}<span class="menge">{fmt.uv_index(wert)}</span>'
+
+
 def wert_klasse(basis: str, temperatur: float | None) -> str:
     """CSS-Klasse für die große Temperatur; dreistellig (z. B. „−24“) zusätzlich „lang“ (kleinere Schrift)."""
     return f"{basis} lang" if len(fmt.ganzzahl(temperatur)) >= 3 else basis
