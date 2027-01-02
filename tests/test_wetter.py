@@ -596,9 +596,10 @@ class ModellTest(unittest.TestCase):
                           seiten["jetzt"])
             return int(erste[0]), w.tage_ab_heute(1)[0].niederschlag, "neuer-tag" in seiten["stunden"].split("</style>")[1]
 
-        self.assertEqual(gezeigt((3, 14, 10), (3, 14, 16)), (15, 1.0, True))
-        self.assertEqual(gezeigt((3, 13, 50), (3, 14, 1)), (15, 1.0, True))
-        self.assertEqual(gezeigt((3, 13, 10), (3, 15, 5)), (16, 1.0, True))
+        self.assertEqual(gezeigt((3, 14, 10), (3, 14, 16)), (15, 1.0, False))
+        self.assertEqual(gezeigt((3, 13, 50), (3, 14, 1)), (15, 1.0, False))
+        self.assertEqual(gezeigt((3, 13, 10), (3, 15, 5)), (16, 1.0, False))  # acht Stunden, die letzte um 23 Uhr
+        self.assertEqual(gezeigt((3, 15, 50), (3, 16, 1)), (17, 1.0, True))
         self.assertEqual(gezeigt((3, 23, 40), (3, 23, 46)), (0, 1.0, True))
         # Nach Mitternacht ist der neue Tag „Heute“; was davor gefallen ist, zählt nicht mehr
         self.assertEqual(gezeigt((3, 23, 50), (4, 0, 1)), (1, 2.0, False))
@@ -741,7 +742,8 @@ class SeitenTest(unittest.TestCase):
         self.assertIn("−2<span", jetzt)
         self.assertIn("Morgen", jetzt)
         stunden = SEITEN["stunden"].html(w)
-        self.assertEqual(stunden.count('class="std-zeit"'), 12)
+        self.assertEqual(stunden.count('class="std-zeit"'), 8)
+        self.assertIn(">Die nächsten 8 Stunden<", stunden)
         self.assertIn("15 Uhr", stunden)
         woche = SEITEN["woche"].html(w)
         self.assertEqual(woche.count('class="tag"'), 7)
@@ -930,7 +932,7 @@ class AblageTest(unittest.TestCase):
             self.assertIn("Stand 19:10 Uhr", self.seite(name))
             self.assertIn("Vorhersage vom 3.12., 14:16 Uhr · Datenquelle: GeoSphere Austria", self.seite(name))
         stunden = re.findall(r'class="std-zeit">(\d+ Uhr)', self.seite("stunden"))
-        self.assertEqual((stunden[0], len(stunden)), ("20 Uhr", 12))
+        self.assertEqual((stunden[0], len(stunden)), ("20 Uhr", 8))
         self.assertNotIn("Messstation ausgefallen", self.seite("jetzt"))
         # Wieder abgelegt, mit der alten Abrufzeit: Sonst fehlte sie nach diesem Deploy oder sähe neu aus
         self.assertEqual(self.neue_ablage().staende[modell.GEOSPHERE].abgerufen, JETZT)
@@ -1346,7 +1348,7 @@ class ErsatzTest(unittest.TestCase):
         self.met_norway_ueberall(0.8, "rain")
         self.erzeugen()
         self.assertEqual(gezeigt(), ({0.4}, {8}))
-        self.assertEqual(self.seite("stunden").count("0,4 mm"), 12)
+        self.assertEqual(self.seite("stunden").count("0,4 mm"), 8)
         self.met_norway_ueberall(0.0, "fair_day")
         self.dwd_ueberall(1.2, 61)
         self.erzeugen()
@@ -1445,7 +1447,7 @@ class ErsatzTest(unittest.TestCase):
             self.assertNotIn("Vorhersage vom", self.seite(name))
         w, _ = self.lauf()
         self.assertEqual([t.quelle for t in w.tage_ab_heute(7)], [modell.DWD] * 3 + [modell.METNO] * 4)
-        self.assertEqual(self.seite("stunden").count('class="std-zeit"'), 12)
+        self.assertEqual(self.seite("stunden").count('class="std-zeit"'), 8)
         self.assertEqual(self.seite("woche").count('class="tag"'), 7)
         # Von der ausgefallenen Quelle bleibt der vorige Stand, die anderen sind neu
         neu = self.neue_ablage()
@@ -1603,7 +1605,7 @@ class ErsatzTest(unittest.TestCase):
                 self.assertIn("Deutscher Wetterdienst nicht verwendbar", meldungen)
                 self.assertIn("Ersatz: MET Norway.", meldungen)
                 self.assertEqual(self.angezeigt()["vorhersage"], modell.METNO)
-                self.assertEqual(self.seite("stunden").count('class="std-zeit"'), 12)
+                self.assertEqual(self.seite("stunden").count('class="std-zeit"'), 8)
                 self.assertEqual(self.seite("woche").count('class="tag"'), 7)
                 self.assertNotIn(modell.DWD, self.neue_ablage().staende)
 

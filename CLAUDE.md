@@ -605,9 +605,9 @@ Token von workplaceat (nur dieses Repo, Actions: Read & Write).
 ## Wetterseiten (seit Dezember 2026)
 
 Ersetzt das Wetter-Widget von EasySignage (dessen Werte für Wien oft falsch waren). Vier eigenständige Seiten,
-durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächste 12 h), `woche/` (7 Tage),
-`uebersicht/` (alles auf einen Blick); dazu die Linkliste `public/wetter/index.html`. Woher die Zahlen hinter den Regeln
-kommen, steht in `docs/wetter-auswertungen.md`.
+durch die EasySignage wechseln kann: `public/wetter/jetzt/`, `stunden/` (nächste 8 h; bis 02.01.2027 zwölf, dem Nutzer wirkte
+die Seite so zu voll), `woche/` (7 Tage), `uebersicht/` (alles auf einen Blick); dazu die Linkliste
+`public/wetter/index.html`. Woher die Zahlen hinter den Regeln kommen, steht in `docs/wetter-auswertungen.md`.
 
 - Code modular in `.github/workflows/wetter/`, Aufbau **Quellen → Ablage → Anzeige** (Nutzer, 29.12.2026: „Quellen -> Cache ->
   Anzeige“, „sehr modular und clever“): `sammeln.py` holt alle `quellen/` gleichzeitig (`geosphere`, `dwd`, `metno`,

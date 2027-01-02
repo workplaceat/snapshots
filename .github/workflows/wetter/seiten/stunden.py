@@ -1,6 +1,7 @@
 """
-Seite „Nächste Stunden“: die kommenden 12 Stunden als Spalten, darunter die
-Niederschlagsmenge als Balken, die Windstärke und der UV-Index.
+Seite „Nächste Stunden“: die kommenden acht Stunden als Spalten, darunter die
+Niederschlagsmenge als Balken, die Windstärke und der UV-Index. Bis 02.01.2027 waren
+es zwölf: Mit Wind und UV-Index wirkte die Seite so zu voll (Nutzer).
 """
 
 from __future__ import annotations
@@ -10,14 +11,14 @@ from .. import layout
 from ..modell import Wetter
 from . import teile
 
-TITEL = "Die nächsten 12 Stunden"
-ANZAHL = 12
+ANZAHL = 8
+TITEL = f"Die nächsten {ANZAHL} Stunden"
 BALKEN_HOEHE = 220  # px für VOLL_MM
 VOLL_MM = 4.0       # ab dieser Menge pro Stunde ist der Balken voll (kräftiger Regen)
 
 CSS = teile.CSS + f"""
 .stunden {{ display: flex; justify-content: center; padding-top: 90px; }}
-.stunden .std {{ width: 138px; margin: 0 7px; }}
+.stunden .std {{ width: 214px; margin: 0 7px; }}
 .std-balken {{ height: {BALKEN_HOEHE}px; width: 64px; margin-top: 18px; position: relative;
   background: {layout.F.leer}; }}
 .std-balken .fuell {{ position: absolute; left: 0; right: 0; bottom: 0; background: {layout.REGEN}; }}

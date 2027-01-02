@@ -128,9 +128,9 @@ class SichtbareWerteTest(unittest.TestCase):
         # 22 Uhr −5°, dann stündlich ein Grad kälter; in den ersten Stunden Niederschlag für jede Höhe des Balkens
         mengen = (0.0, 0.04, 0.25, 1.0, 2.0, 5.0)
         stunden = tuple(
-            Stunde(beginn + timedelta(hours=i), -5.0 - i, 1 if i < 2 else 14 if i < 6 else 2, i >= 10,
-                   mengen[i] if i < 6 else 0.0, None if i == 11 else 20.4 - i,
-                   uv=None if i == 10 else i + 0.5) for i in range(24))
+            Stunde(beginn + timedelta(hours=i), -5.0 - i, 1 if i < 2 else 14 if i < 6 else 2, i >= 7,
+                   mengen[i] if i < 6 else 0.0, None if i == 7 else 20.4 - i,
+                   uv=None if i == 6 else 1.6 * i + 0.6) for i in range(24))
         tage = tuple(Tag(date(2026, 12, 3) + timedelta(days=i), code, 9.0 - i, -11.0 - i, menge, "MET Norway")
                      for i, (code, menge) in enumerate(((1, 0.3), (14, 8.3), (2, 0.0), (3, 0.0), (9, 12.4), (4, 0.0), (5, 0.0))))
         messung = Messung(datetime(2026, 12, 3, 21, 40, tzinfo=WIEN), -4.3, 78.4, 14.2, 31.0)
@@ -166,20 +166,20 @@ class SichtbareWerteTest(unittest.TestCase):
         self.assertEqual(self.symbole("jetzt", "j-tag-rechts"), ["schnee_leicht", "heiter", "teilweise_bewoelkt", "regen"])
 
     def test_stunden(self):
-        self.assertEqual(self.texte("stunden", "std-zeit"), [f"{h} Uhr" for h in (22, 23, *range(10))])
-        self.assertEqual(self.texte("stunden", "std-temp"), [f"−{5 + i}°" for i in range(12)])
+        self.assertEqual(self.texte("stunden", "std-zeit"), [f"{h} Uhr" for h in (22, 23, *range(6))])
+        self.assertEqual(self.texte("stunden", "std-temp"), [f"−{5 + i}°" for i in range(8)])
         self.assertEqual(self.texte("stunden", "std-regen"),
-                         ["0 mm", "0 mm", "0,3 mm", "1,0 mm", "2,0 mm", "5,0 mm"] + ["0 mm"] * 6)
+                         ["0 mm", "0 mm", "0,3 mm", "1,0 mm", "2,0 mm", "5,0 mm", "0 mm", "0 mm"])
         # Gerundet; fehlt der Wind einer Stunde, steht dort ein Strich
-        self.assertEqual(self.texte("stunden", "std-wind"), [f"{w} km/h" for w in range(20, 9, -1)] + ["–"])
-        self.assertEqual(self.texte("stunden", "std-uv"), [f"UV {i}" for i in range(1, 11)] + ["UV –", "UV 12"])
+        self.assertEqual(self.texte("stunden", "std-wind"), [f"{w} km/h" for w in range(20, 13, -1)] + ["–"])
+        self.assertEqual(self.texte("stunden", "std-uv"), [f"UV {i}" for i in (1, 2, 4, 5, 7, 9, "–", 12)])
         self.assertEqual(re.findall(r'class="fuell" style="height:(\d+)px"', self.seiten["stunden"]),
-                         ["0", "0", "14", "55", "110", "220"] + ["0"] * 6)
+                         ["0", "0", "14", "55", "110", "220", "0", "0"])
         self.assertEqual(self.symbole("stunden", "std-sym"),
-                         ["nacht"] * 2 + ["schnee_leicht"] * 4 + ["nacht_wolke"] * 4 + ["heiter"] * 2)
+                         ["nacht"] * 2 + ["schnee_leicht"] * 4 + ["nacht_wolke", "heiter"])
         # Der neue Tag beginnt bei 0 Uhr, mit Strich und Namen
-        self.assertEqual(self.texte("stunden", "std-tag"), ["", "", "Morgen"] + [""] * 9)
-        self.assertEqual(re.findall(r'class="std( neuer-tag)?"', self.seiten["stunden"]), ["", "", " neuer-tag"] + [""] * 9)
+        self.assertEqual(self.texte("stunden", "std-tag"), ["", "", "Morgen"] + [""] * 5)
+        self.assertEqual(re.findall(r'class="std( neuer-tag)?"', self.seiten["stunden"]), ["", "", " neuer-tag"] + [""] * 5)
 
     def test_woche_und_uebersicht(self):
         for name, anzahl in (("woche", 7), ("uebersicht", 5)):
