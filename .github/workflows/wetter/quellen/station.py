@@ -27,7 +27,7 @@ WERTE = ("TL", "RF", "FF", "FFX")  # Temperatur, Feuchte, Wind, Böen
 SICHTBAR = ("RR", "RRM", "SO", "GLOW")
 
 KLIMASTATION = "5925"  # Wien Innere Stadt
-REIHE = ("tl", "rr", "ff", "cglo")  # Temperatur, Niederschlag, Wind, Sonnenstrahlung
+REIHE = ("tl", "rr", "ff", "cglo", "rf")  # Temperatur, Niederschlag, Wind, Sonnenstrahlung, Feuchte
 JE_ANFRAGE = timedelta(days=365)  # die API gibt höchstens eine Million Werte auf einmal her
 
 
@@ -93,8 +93,8 @@ def reihe_einlesen(antworten: list[dict]) -> dict[str, dict[datetime, float]]:
         spalten = [werte(features[0], p, len(zeiten), "messreihe") for p in REIHE]
         for z, *gemessen in zip(zeiten, *spalten):
             nach_zeit[modell.zeitpunkt(z, "messreihe.timestamps").timestamp()] = gemessen
-    reihen: dict[str, dict[datetime, float]] = {"temperatur": {}, "niederschlag": {}, "wind": {}, "strahlung": {}}
-    for z, (t, _, w, _) in nach_zeit.items():
+    reihen: dict[str, dict[datetime, float]] = {g: {} for g in ("temperatur", "niederschlag", "wind", "strahlung", "feuchte")}
+    for z, (t, _, w, _, feuchte) in nach_zeit.items():
         if z % 3600:
             continue
         stunde = datetime.fromtimestamp(z, timezone.utc)
@@ -102,6 +102,8 @@ def reihe_einlesen(antworten: list[dict]) -> dict[str, dict[datetime, float]]:
             reihen["temperatur"][stunde] = t
         if w is not None:
             reihen["wind"][stunde] = w * 3.6
+        if feuchte is not None:
+            reihen["feuchte"][stunde] = feuchte
         davor = [nach_zeit.get(z - 600 * i, (None,) * len(REIHE)) for i in range(6)]
         mengen, strahlung = [x[1] for x in davor], [x[3] for x in davor]
         if None not in mengen:

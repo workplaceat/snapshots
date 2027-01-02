@@ -28,7 +28,8 @@ from wetter.quellen.abruf import AbrufFehler
 
 BASIS = "https://workplaceat.github.io/snapshots"
 GROESSEN = {"temperatur": "Temperatur (°C)", "niederschlag": "Niederschlag (mm je Stunde)", "wind": "Wind (km/h)",
-            "strahlung": "Sonnenstrahlung (W/m², nur bei Tag)", "uv": "UV-Index (nur bei Tag)"}
+            "strahlung": "Sonnenstrahlung (W/m², nur bei Tag)", "uv": "UV-Index (nur bei Tag)",
+            "feuchte": "Luftfeuchte (%)"}
 
 
 def zusammenlegen(archive: list[dict]) -> dict:

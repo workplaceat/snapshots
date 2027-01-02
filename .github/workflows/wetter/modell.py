@@ -48,6 +48,7 @@ MAX_MENGE = 300.0  # mm in einer Stunde oder in einem 6-Stunden-Block
 MAX_WIND = 400.0  # km/h, auch für Böen
 MAX_STRAHLUNG = 1500.0  # W/m²: Mehr kommt nicht einmal über den Wolken an
 MAX_UV = 20.0
+MAX_FEUCHTE = 110.0  # %: Modelle rechnen sich knapp über 100
 
 # So viel brauchen die Seiten mindestens
 MIN_STUNDEN = 12
@@ -145,6 +146,8 @@ class Stunde:
     strahlung: Optional[float] = None
     uv_klar: Optional[float] = None
     uv: Optional[float] = None  # um `zeit`, mit Wolken: erst für die Seiten berechnet
+    # Relative Luftfeuchtigkeit um `zeit` (%). Auch sie steht nur im Archiv: Die Seiten zeigen nur die gemessene
+    feuchte: Optional[float] = None
 
     @property
     def hoechst(self) -> float:
@@ -311,8 +314,8 @@ def wind(m_s, feld: str) -> Optional[float]:
     return None if v is None else v * 3.6
 
 
-def _fuer_uv(wert, hoechstens: float, feld: str) -> Optional[float]:
-    """Ohne UV-Index taugt alles andere trotzdem: Ein fehlender oder unmöglicher Wert gilt deshalb nur als unbekannt."""
+def _entbehrlich(wert, hoechstens: float, feld: str) -> Optional[float]:
+    """Ohne UV-Index und Luftfeuchte taugt alles andere trotzdem: Ein fehlender oder unmöglicher Wert gilt nur als unbekannt."""
     try:
         w = zahl(wert, feld)
     except DatenFehler:
@@ -321,11 +324,16 @@ def _fuer_uv(wert, hoechstens: float, feld: str) -> Optional[float]:
 
 
 def strahlung(w_m2, feld: str) -> Optional[float]:
-    return _fuer_uv(w_m2, MAX_STRAHLUNG, feld)
+    return _entbehrlich(w_m2, MAX_STRAHLUNG, feld)
 
 
 def uv_index(wert, feld: str) -> Optional[float]:
-    return _fuer_uv(wert, MAX_UV, feld)
+    return _entbehrlich(wert, MAX_UV, feld)
+
+
+def feuchte(prozent, feld: str) -> Optional[float]:
+    w = _entbehrlich(prozent, MAX_FEUCHTE, feld)
+    return None if w is None else min(w, 100.0)
 
 
 # ------------------------------------------------------------------ Berechnungen

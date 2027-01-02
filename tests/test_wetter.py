@@ -369,7 +369,7 @@ class QuellenTest(unittest.TestCase):
         antwort = mock.Mock(**{"json.return_value": {}})
         with mock.patch.object(abruf.requests, "get", return_value=antwort) as get:
             geosphere.lade()
-        self.assertEqual(get.call_args.kwargs["params"]["parameters"], "2t,sy,tp,10u,10v,10fg,sund,ssrd")
+        self.assertEqual(get.call_args.kwargs["params"]["parameters"], "2t,sy,tp,10u,10v,10fg,sund,ssrd,2r")
 
     def test_strahlung_und_uv_index_der_quellen(self):
         def geo(werte) -> list:
@@ -393,6 +393,26 @@ class QuellenTest(unittest.TestCase):
             self.assertEqual([s.uv_klar for s in stunden[2:5]], [None, erwartet, None])
         # Fehlt die Strahlung ganz, gilt die Vorhersage trotzdem
         self.assertEqual(set(geo([0.0] * 53)), {None})
+
+    def test_luftfeuchte_der_quellen(self):
+        nowcast_roh = json.loads((AUSFALL / "nowcast.json").read_text(encoding="utf-8"))
+        for quelle, d, parameter in ((geosphere, roh("vorhersage"), "2r"), (nowcast, nowcast_roh, "rh2m")):
+            zeiten, ohne = d["timestamps"], quelle.einlesen(d)
+            self.assertEqual({s.feuchte for s in ohne}, {None})
+            zweite = next(i for i, z in enumerate(zeiten) if modell.zeitpunkt(z, "") == ohne[1].zeit)
+            # Ein Modell rechnet sich auch knapp über 100 %. Was unmöglich ist, gilt als unbekannt, und die Vorhersage trotzdem
+            for genannt, erwartet in ((65.4, 65.4), (100.3, 100.0), (0.0, 0.0), (111.0, None), (None, None), ("x", None)):
+                d["features"][0]["properties"]["parameters"][parameter] = {
+                    "data": [genannt if i == zweite else None for i in range(len(zeiten))]}
+                stunden = quelle.einlesen(d)
+                self.assertEqual([s.feuchte for s in stunden], [erwartet if i == 1 else None for i in range(len(ohne))])
+                self.assertEqual(tuple(replace(s, feuchte=None) for s in stunden), ohne)
+        met = json.loads((AUSFALL / "metno.json").read_text(encoding="utf-8"))
+        ohne = [s.feuchte for s in metno.stunden_einlesen(met)]
+        for genannt, erwartet in ((71.8, 71.8), (100.4, 100.0), (120, None), ("x", None), (None, None)):
+            met["properties"]["timeseries"][3]["data"]["instant"]["details"]["relative_humidity"] = genannt
+            # Sie gilt um diese Zeit, nicht wie Symbol und Menge für die Stunde danach
+            self.assertEqual([s.feuchte for s in metno.stunden_einlesen(met)], [*ohne[:3], erwartet, *ohne[4:]])
 
     def test_met_tage(self):
         tage = {t.datum.day: t for t in metno.einlesen(roh("metno"))}
@@ -828,7 +848,7 @@ class AblageTest(unittest.TestCase):
         self.assertEqual(list(archiviert[modell.GEOSPHERE]), ["2026-12-03T14:16+01:00"])
         gezeigt = archiviert[modell.ANGEZEIGT]["2026-12-03T14:16+01:00"]
         self.assertEqual((gezeigt["vorhersage"], gezeigt["messung"]),
-                         (modell.GEOSPHERE, ["2026-12-03T14:10+01:00", -2.2, 4.7, None]))
+                         (modell.GEOSPHERE, ["2026-12-03T14:10+01:00", -2.2, 4.7, None, 71.0]))
         self.assertEqual(gezeigt["niederschlag"], archiviert[modell.GEOSPHERE]["2026-12-03T14:16+01:00"]["niederschlag"])
         self.assertNotEqual(gezeigt["temperatur"], archiviert[modell.GEOSPHERE]["2026-12-03T14:16+01:00"]["temperatur"])
         for name in SEITEN:
@@ -870,6 +890,17 @@ class AblageTest(unittest.TestCase):
         frueher = ablage.packen(abgelegt(modell.DWD, (s,), JETZT))
         del frueher["quellen"][modell.DWD]["stunden"][0][9:]
         self.assertEqual(ablage.auspacken(frueher).staende[modell.DWD].stunden, (replace(s, strahlung=None, uv_klar=None),))
+
+    def test_luftfeuchte_in_der_ablage(self):
+        # MET Norway kommt oft von hier, solange seine Vorhersage gilt: Ohne sie fehlte sie dann auch im Archiv
+        s = modell.Stunde(datetime(2026, 12, 3, 15, 0, tzinfo=WIEN), 1.5, 5, True, 0.0, 5.0, 9.0, 0.42, 0.7, 0.3,
+                          uv_klar=0.6, feuchte=71.8)
+        a = abgelegt(modell.METNO, (s, replace(s, feuchte=None)), JETZT)
+        self.assertEqual(ablage.auspacken(json.loads(json.dumps(ablage.packen(a)))), a)
+        # So stand es bis zum 2.1.2027 in der Ablage
+        frueher = ablage.packen(abgelegt(modell.METNO, (s,), JETZT))
+        del frueher["quellen"][modell.METNO]["stunden"][0][11:]
+        self.assertEqual(ablage.auspacken(frueher).staende[modell.METNO].stunden, (replace(s, feuchte=None),))
 
     def test_beobachtungen_in_der_ablage(self):
         zeit = datetime(2026, 12, 3, 14, 10, tzinfo=WIEN)
@@ -1060,6 +1091,20 @@ class DwdTest(unittest.TestCase):
         stunden = self.mit_reihen(Rad1h=["720.00", "-", "0.00", *["99999.00"] * 177])
         self.assertEqual([s.strahlung for s in stunden[:4]], [200.0, None, 0.0, None])
         self.assertEqual({s.strahlung for s in dwd.einlesen(self.kml, AUSFALL_JETZT)}, {None})
+
+    def test_luftfeuchte_aus_dem_taupunkt(self):
+        # Gegen die Tafel des Sättigungsdampfdrucks über Wasser (hPa): Die Feuchte ist das Verhältnis am Taupunkt und in der Luft
+        tafel = {-10: 2.86, 0: 6.11, 10: 12.27, 20: 23.37, 30: 42.43}
+        for taupunkt, grad in ((-10, 0), (0, 10), (10, 20), (20, 30), (0, 30)):
+            self.assertAlmostEqual(dwd._feuchte(grad + 273.15, taupunkt + 273.15), 100 * tafel[taupunkt] / tafel[grad], delta=0.2)
+        erste = dwd.einlesen(self.kml, AUSFALL_JETZT)
+        self.assertEqual({s.feuchte for s in erste}, {None})
+        kelvin = [round(s.temperatur + 273.15, 2) for s in erste]
+        # Gleich warm wie der Taupunkt heißt gesättigt; knapp darüber rundet nur der DWD, weit darüber stimmt etwas nicht
+        stunden = self.mit_reihen(Td=[kelvin[0], kelvin[1] + 0.1, "-", kelvin[3] + 5, 30.0, *[kelvin[5] - 3] * 175])
+        self.assertEqual([s.feuchte for s in stunden[:5]], [100.0, 100.0, None, None, None])
+        self.assertTrue(75 < stunden[5].feuchte < 85)
+        self.assertEqual(tuple(replace(s, feuchte=None) for s in stunden), erste)
 
     def test_sonnenschein(self):
         def gelesen(*sekunden) -> list:
@@ -2538,7 +2583,7 @@ class UvTest(unittest.TestCase):
                          [(True, False, False), (False, True, False), (False, False, True)])
         # Und der Vergleich rechnet damit: Gemessen war immer ein Fünftel der Strahlung
         gemessen = {z: self.strahlung(0.2, z) for z in (self.MITTAG + timedelta(hours=i) for i in range(1, 5))}
-        text = vergleiche_wetter.bericht(a, {**dict.fromkeys(("temperatur", "niederschlag", "wind"), {}), "strahlung": gemessen})
+        text = vergleiche_wetter.bericht(a, {**dict.fromkeys(("temperatur", "niederschlag", "wind", "feuchte"), {}), "strahlung": gemessen})
         self.assertRegex(text, r"Sonnenstrahlung .*\n   1– 3 h voraus  GeoSphere Austria +3 Stunden  Fehler \d{3}")
         self.assertRegex(text, r"UV-Index .*\n   1– 3 h voraus  Angezeigt +3 Stunden  Fehler +[1-3]\.\d\d  Verzerrung +\+[1-3]\.")
 
@@ -2729,9 +2774,10 @@ class VergleichTest(unittest.TestCase):
     def test_eintrag_alle_drei_stunden_und_einen_monat_lang(self):
         a: dict = {}
         sonst = (60, {"sonne": 0.55})
-        umfang = {modell.NOWCAST: (3, {}), modell.DWD: (240, {"sonne": 0.55, "regenchance": 0.35, "strahlung": 412.3}),
-                  modell.GEOSPHERE: (60, {"sonne": 0.55, "strahlung": 412.3}),
-                  modell.METNO: (60, {"sonne": 0.55, "uv_klar": 6.5})}
+        umfang = {modell.NOWCAST: (3, {"feuchte": 71.8}),
+                  modell.DWD: (240, {"sonne": 0.55, "regenchance": 0.35, "strahlung": 412.3, "feuchte": 71.8}),
+                  modell.GEOSPHERE: (60, {"sonne": 0.55, "strahlung": 412.3, "feuchte": 71.8}),
+                  modell.METNO: (60, {"sonne": 0.55, "uv_klar": 6.5, "feuchte": 71.8})}
         for i in range(0, 34 * 24):  # 34 Tage lang jede Stunde ein Lauf
             jetzt = self.BEGINN + timedelta(hours=i)
             a = self.ergaenzen(a, {n: self.stand(jetzt, 5.0, stunden, **mehr)
@@ -2741,7 +2787,7 @@ class VergleichTest(unittest.TestCase):
             self.assertEqual(len(zeiten), 31 * 8)
             self.assertEqual({b - a for a, b in zip(zeiten, zeiten[1:])}, {timedelta(hours=3)})
         # Obere Grenze: Die Sonne scheint hier auch nachts, in Wirklichkeit sind es etwa 2 MB
-        self.assertLess(len(json.dumps(a, separators=(",", ":"))), 2_250_000)
+        self.assertLess(len(json.dumps(a, separators=(",", ":"))), 2_500_000)
 
     def test_alle_quellen_zugleich(self):
         # Die GeoSphere fehlt im ersten Lauf: Sie bekommt keinen eigenen Zeitpunkt, sonst ließe sich nicht nachrechnen,
@@ -2766,15 +2812,26 @@ class VergleichTest(unittest.TestCase):
         mit = self.ergaenzen({}, {modell.DWD: self.stand(self.BEGINN, 5.0, stunden=3, sonne=0.456, regenchance=0.35)})
         eintrag = mit[modell.DWD]["2026-12-29T12:20+01:00"]
         self.assertEqual((eintrag["sonne"], eintrag["regenchance"]), ([0.46, 0.46], [0.35, 0.35]))
+        self.assertNotIn("feuchte", eintrag)
         gezeigt = a[modell.ANGEZEIGT]["2026-12-29T12:20+01:00"]
         self.assertEqual(gezeigt["temperatur"], [4.0] * 48)
         self.assertNotIn("sonne", gezeigt)
-        self.assertEqual((gezeigt["vorhersage"], gezeigt["messung"]), (modell.DWD, ["2026-12-29T12:20+01:00", 4.5, None, None]))
+        self.assertEqual((gezeigt["vorhersage"], gezeigt["messung"]), (modell.DWD, ["2026-12-29T12:20+01:00", 4.5, None, None, None]))
         # Die Woche, wie sie zu sehen war: Datum, Code, Höchst- und Tiefstwert, Niederschlag
         self.assertEqual(gezeigt["tage"][:2], [["2026-12-29", 8, 10.0, -1.3, 0.3], ["2026-12-30", 8, 11.0, -1.3, 0.3]])
         self.assertEqual(len(gezeigt["tage"]), 7)
         ohne = self.ergaenzen({}, {}, messung=False)[modell.ANGEZEIGT]["2026-12-29T12:20+01:00"]
         self.assertIsNone(ohne["messung"])
+
+    def test_luftfeuchte_bei_den_quellen_und_gemessen(self):
+        staende = {n: self.stand(self.BEGINN, 5.0, feuchte=60.6 + i) for i, n in enumerate(modell.ABGELEGT)}
+        w = modell.Wetter(modell.Aktuell(self.BEGINN, 4.5, None, 1, True, 12.34, None, 66.0, gemessen=True, uv=0.4),
+                          staende[modell.GEOSPHERE].stunden, (), self.BEGINN, quelle=modell.GEOSPHERE)
+        a = {n: next(iter(e.values())) for n, e in archiv.ergaenzen({}, staende, w, self.BEGINN).items()}
+        self.assertEqual([set(a[n]["feuchte"]) for n in modell.ABGELEGT], [{61}, {62}, {63}, {64}])
+        # Gezeigt wird nur die gemessene, auch wenn in den Stunden noch die der GeoSphere steht
+        self.assertNotIn("feuchte", a[modell.ANGEZEIGT])
+        self.assertEqual(a[modell.ANGEZEIGT]["messung"], ["2026-12-29T12:20+01:00", 4.5, 12.3, 0.4, 66.0])
 
     def test_vom_deutschen_wetterdienst_eine_ganze_woche(self):
         # Seine alten Vorhersagen gibt es sonst nirgends
@@ -2827,7 +2884,7 @@ class VergleichTest(unittest.TestCase):
         zeiten = [f"2026-12-29T{h:02}:{m:02}+00:00" for h in (11, 12, 13) for m in range(0, 60, 10)]
         daten = {"timestamps": zeiten, "features": [{"properties": {"parameters": {
             "tl": {"data": [5.0] * 18}, "rr": {"data": [None] + [0.1] * 17}, "ff": {"data": [10 / 3.6] * 18},
-            "cglo": {"data": [100.0] * 12 + [0.0] * 6}}}}]}
+            "cglo": {"data": [100.0] * 12 + [0.0] * 6}, "rf": {"data": [60.0] * 12 + [None] * 6}}}}]}
         with mock.patch.object(abruf.requests, "get", return_value=mock.Mock(**{"json.return_value": daten})) as get:
             reihen = station.reihe_einlesen(station.lade_reihe(self.BEGINN, self.BEGINN))
         self.assertEqual(get.call_args.kwargs["params"]["start"], "2026-12-29T11:20")
@@ -2835,9 +2892,12 @@ class VergleichTest(unittest.TestCase):
         self.assertEqual(len(reihen["temperatur"]), 3)
         self.assertEqual(reihen["niederschlag"], {eins: 0.6, eins + timedelta(hours=1): 0.6})
         self.assertEqual({z: round(w, 1) for z, w in reihen["strahlung"].items()}, {eins: 100.0, eins + timedelta(hours=1): 83.3})
-        a = self.ergaenzen({}, {modell.DWD: self.stand(self.BEGINN, 6.0)})
+        self.assertEqual(reihen["feuchte"], {eins - timedelta(hours=1): 60.0, eins: 60.0})
+        a = self.ergaenzen({}, {modell.DWD: self.stand(self.BEGINN, 6.0, feuchte=63.0)})
         text = vergleiche_wetter.bericht(a, reihen)
         self.assertRegex(text, r"1– 3 h voraus  Deutscher Wetterdienst +2 Stunden  Fehler  1.00  Verzerrung  \+1.00")
+        # „Angezeigt“ nennt keine Luftfeuchte: Der Vergleich geht ohne
+        self.assertRegex(text, r"Luftfeuchte .*\n   1– 3 h voraus  Deutscher Wetterdienst +1 Stunden  Fehler  3.00  Verzerrung  \+3.00$")
         # Aus Dateien: Beginnt das Archiv einmal neu, legt der Vergleich den gesicherten Stand davor dazu
         spaeter = self.BEGINN + timedelta(hours=12)
         with tempfile.TemporaryDirectory() as ordner:
@@ -2859,7 +2919,7 @@ class VergleichTest(unittest.TestCase):
             erste = von + timedelta(minutes=-von.minute % 10)
             zeiten = [erste + timedelta(minutes=10 * i) for i in range((bis - erste) // timedelta(minutes=10) + 1)]
             return mock.Mock(**{"json.return_value": {"timestamps": [z.isoformat() for z in zeiten], "features": [
-                {"properties": {"parameters": {p: {"data": [0.1] * len(zeiten)} for p in ("tl", "rr", "ff", "cglo")}}}]}})
+                {"properties": {"parameters": {p: {"data": [0.1] * len(zeiten)} for p in ("tl", "rr", "ff", "cglo", "rf")}}}]}})
 
         tage = 800
         with mock.patch.object(abruf.requests, "get", side_effect=antwort) as get:
@@ -2870,7 +2930,7 @@ class VergleichTest(unittest.TestCase):
         # wo zwei Antworten aneinanderstoßen, und am Ende der Sommerzeit mit beiden Stunden ab 2 Uhr
         self.assertEqual({groesse: len(r) for groesse, r in reihen.items()},
                          {"temperatur": tage * 24, "niederschlag": tage * 24 - 1, "wind": tage * 24,
-                          "strahlung": tage * 24 - 1})
+                          "strahlung": tage * 24 - 1, "feuchte": tage * 24})
 
 
 class FarbenTest(unittest.TestCase):
@@ -2947,7 +3007,7 @@ class AbrufTest(unittest.TestCase):
         self.assertEqual(get.call_count, 2)
         self.assertTrue(get.call_args.args[0].endswith("/timeseries/forecast/nowcast-v1-15min-1km"))
         self.assertEqual(get.call_args.kwargs["params"],
-                         {"lat_lon": "48.1851,16.376", "parameters": "t2m,rr,ff,fx", "output_format": "geojson"})
+                         {"lat_lon": "48.1851,16.376", "parameters": "t2m,rr,ff,fx,rh2m", "output_format": "geojson"})
 
     def test_fehler_nur_mit_typ(self):
         fehler = abruf.requests.ConnectionError("https://example.invalid/?geheim=1")

@@ -6,24 +6,25 @@ Wettersymbol `sy` (Codes 1–32, siehe wettercodes.py).
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Optional
 
 from .. import modell, sonne
-from ..modell import DatenFehler, Stand, Stunde
+from ..modell import Stand, Stunde
 from ..ort import BREITE, LAENGE
 from . import datahub
-from .datahub import werte, zeitreihen
+from .datahub import werte, werte_oder_nichts, zeitreihen
 
 DATEI = "vorhersage.json"
 WERTE = ("2t", "sy", "tp", "10u", "10v", "10fg")
-# Ohne sie taugt die Vorhersage trotzdem (_nebenbei())
+# Ohne sie taugt die Vorhersage trotzdem: Dann zählt die Bewölkung (bewoelkung.py) und die Strahlung des Deutschen
+# Wetterdienstes (uv.py)
 SONNENSCHEIN = "sund"  # Sekunden in der Stunde davor
 STRAHLUNG = "ssrd"  # W/m², Mittel der Stunde davor
+FEUCHTE = "2r"  # %
 
 
 def lade() -> dict:
-    return datahub.lade("GeoSphere-Vorhersage", "timeseries/forecast/nwp-v2-1h-1km", (*WERTE, SONNENSCHEIN, STRAHLUNG),
-                        {"lat_lon": f"{BREITE},{LAENGE}"})
+    return datahub.lade("GeoSphere-Vorhersage", "timeseries/forecast/nwp-v2-1h-1km",
+                        (*WERTE, SONNENSCHEIN, STRAHLUNG, FEUCHTE), {"lat_lon": f"{BREITE},{LAENGE}"})
 
 
 def stand(antwort: dict, jetzt: datetime) -> Stand:
@@ -31,23 +32,13 @@ def stand(antwort: dict, jetzt: datetime) -> Stand:
     return Stand(jetzt, einlesen(antwort))
 
 
-def _nebenbei(feature: dict, parameter: str, anzahl: int, pruefen=modell.zahl) -> list[Optional[float]]:
-    """
-    Fehlt der Sonnenschein, zählt die Bewölkung (bewoelkung.py), fehlt die Strahlung, die des Deutschen Wetterdienstes (uv.py):
-    kein Grund, auf die Vorhersage zu verzichten.
-    """
-    try:
-        return [pruefen(w, f"vorhersage.{parameter}") for w in werte(feature, parameter, anzahl, "vorhersage")]
-    except DatenFehler:
-        return [None] * anzahl
-
-
 def einlesen(daten: dict) -> tuple[Stunde, ...]:
     zeiten, features = zeitreihen(daten, "vorhersage")
     n = len(zeiten)
     f = features[0]
     reihen = {p: werte(f, p, n, "vorhersage") for p in WERTE}
-    sonnenschein, strahlung = _nebenbei(f, SONNENSCHEIN, n), _nebenbei(f, STRAHLUNG, n, modell.strahlung)
+    sonnenschein, strahlung, feuchte = (werte_oder_nichts(f, p, n, "vorhersage", pruefen) for p, pruefen in (
+        (SONNENSCHEIN, modell.zahl), (STRAHLUNG, modell.strahlung), (FEUCHTE, modell.feuchte)))
     stunden = []
     for i in range(n):
         temp = modell.temperatur(reihen["2t"][i], "vorhersage.2t", pflicht=False)
@@ -68,5 +59,6 @@ def einlesen(daten: dict) -> tuple[Stunde, ...]:
             boeen=modell.wind(reihen["10fg"][i], "vorhersage.10fg"),
             sonne=None if sonnenschein[i] is None else sonnenschein[i] / 3600,  # type: ignore[operator]
             strahlung=strahlung[i],
+            feuchte=feuchte[i],
         ))
     return tuple(stunden)

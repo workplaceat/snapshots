@@ -46,7 +46,7 @@ def packen(ablage: Ablage) -> dict:
                 "abgerufen": s.abgerufen.isoformat(timespec="seconds"),
                 "stunden": [[x.zeit.isoformat(timespec="minutes"), _rund(x.temperatur), x.code, _rund(x.niederschlag),
                              _rund(x.wind), _rund(x.boeen), _rund(x.sonne), _rund(x.waermer), _rund(x.kaelter),
-                             _rund(x.strahlung), _rund(x.uv_klar)]
+                             _rund(x.strahlung), _rund(x.uv_klar), _rund(x.feuchte)]
                             for x in s.stunden],
                 "tage": [[t.datum.isoformat(), t.code, t.max, t.min, t.niederschlag,
                           [[b.beginn.isoformat(timespec="minutes"), b.code] for b in t.bloecke]] for t in s.tage],
@@ -61,8 +61,10 @@ def packen(ablage: Ablage) -> dict:
 
 
 def _stunde(werte: list, quelle: str) -> Stunde:
-    # Sonnenschein, Abstand zum Höchst- und zum Tiefstwert gibt es erst seit Ende Dezember 2026, Strahlung und UV seit Jänner 2027
-    zeit, temperatur, code, menge, wind, boeen, sonnenschein, waermer, kaelter, strahlung, uv_klar = (*werte, *[None] * 5)[:11]
+    # Sonnenschein, Abstand zum Höchst- und zum Tiefstwert gibt es erst seit Ende Dezember 2026, Strahlung, UV und Feuchte seit
+    # Jänner 2027
+    zeit, temperatur, code, menge, wind, boeen, sonnenschein, waermer, kaelter, strahlung, uv_klar, feuchte = (
+        *werte, *[None] * 6)[:12]
     beginn = modell.zeitpunkt(zeit, "ablage.zeit")
     symbol = modell.zahl(code, "ablage.code", pflicht=quelle != modell.NOWCAST)
     return Stunde(
@@ -78,6 +80,7 @@ def _stunde(werte: list, quelle: str) -> Stunde:
         kaelter=modell.zahl(kaelter, "ablage.kaelter") or 0.0,
         strahlung=modell.zahl(strahlung, "ablage.strahlung"),
         uv_klar=modell.zahl(uv_klar, "ablage.uv_klar"),
+        feuchte=modell.zahl(feuchte, "ablage.feuchte"),
     )
 
 

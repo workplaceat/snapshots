@@ -14,15 +14,16 @@ from .. import modell, sonne
 from ..modell import Stand, Stunde
 from ..ort import BREITE, LAENGE
 from . import datahub
-from .datahub import werte, zeitreihen
+from .datahub import werte, werte_oder_nichts, zeitreihen
 
 DATEI = "nowcast.json"
 WERTE = ("t2m", "rr", "ff", "fx")
+FEUCHTE = "rh2m"  # %; ohne sie taugt er trotzdem
 
 
 def lade() -> dict:
     # Weniger Versuche als sonst: Die Seiten gibt es auch ohne ihn, der nächste Lauf holt ihn neu
-    return datahub.lade("GeoSphere-Nowcast", "timeseries/forecast/nowcast-v1-15min-1km", WERTE,
+    return datahub.lade("GeoSphere-Nowcast", "timeseries/forecast/nowcast-v1-15min-1km", (*WERTE, FEUCHTE),
                         {"lat_lon": f"{BREITE},{LAENGE}"}, versuche=2, pause=2.0)
 
 
@@ -38,6 +39,7 @@ def einlesen(daten: dict) -> tuple[Stunde, ...]:
     zeiten, features = zeitreihen(daten, "nowcast")
     n = len(zeiten)
     reihen = {p: werte(features[0], p, n, "nowcast") for p in WERTE}
+    feuchte = werte_oder_nichts(features[0], FEUCHTE, n, "nowcast", modell.feuchte)
     beginn = [modell.zeitpunkt(z, "nowcast.timestamps") for z in zeiten]
     mengen = {z.timestamp(): modell.menge(m, "nowcast.rr") for z, m in zip(beginn, reihen["rr"])}  # kg/m² = mm
     stunden = []
@@ -54,5 +56,6 @@ def einlesen(daten: dict) -> tuple[Stunde, ...]:
             niederschlag=None if None in viertel else sum(viertel),  # type: ignore[arg-type]
             wind=modell.wind(reihen["ff"][i], "nowcast.ff"),
             boeen=modell.wind(reihen["fx"][i], "nowcast.fx"),
+            feuchte=feuchte[i],
         ))
     return tuple(stunden)
