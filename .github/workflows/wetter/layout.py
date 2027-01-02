@@ -78,15 +78,15 @@ _WINDSYMBOL = (
     f'fill="none" stroke="{F.text}" stroke-width="2.2"/></svg>'
 )
 
-# Nach der Vorlage des Nutzers (eine Sonne mit „UV“ darin), gezeichnet wie das Windsymbol. Die Buchstaben sind Linien,
-# keine Schrift: So sehen sie auf jedem Gerät gleich aus
+# Nach der Vorlage des Nutzers: eine gefüllte Sonne mit „UV“ darin. Die Buchstaben sind Linien, keine Schrift: So sehen
+# sie auf jedem Gerät gleich aus
 _UV_SYMBOL = (
     '<svg class="uv" width="{g}" height="{g}" viewBox="0 0 48 48" role="img" aria-label="UV-Index">'
-    '<g fill="none" stroke-width="2.4">'
-    f'<path d="M21.5 8.8A15.4 15.4 0 1 1 15.1 11.5'
-    f'M42.8 24L47.4 24M37.3 37.3L40.5 40.5M24 42.8L24 47.4M10.7 37.3L7.5 40.5'
-    f'M5.2 24L0.6 24M10.7 10.7L7.5 7.5M24 5.2L24 0.6M37.3 10.7L40.5 7.5" stroke="{F.sonne}"/>'
-    f'<path d="M14.2 18V24.9A4.15 4.15 0 0 0 22.5 24.9V18M25 18L29.7 29.6L34.4 18" stroke="{F.text}"/></g></svg>'
+    f'<circle cx="24" cy="24" r="16" fill="{F.sonne}"/>'
+    '<path d="M42.8 24H47.4M37.3 37.3L40.5 40.5M24 42.8V47.4M10.7 37.3L7.5 40.5'
+    f'M5.2 24H0.6M10.7 10.7L7.5 7.5M24 5.2V0.6M37.3 10.7L40.5 7.5" stroke="{F.sonne}" stroke-width="2.8"/>'
+    '<path d="M14.2 18V24.9A4.15 4.15 0 0 0 22.5 24.9V18M25 18L29.7 29.6L34.4 18" fill="none" '
+    f'stroke="{F.text}" stroke-width="2.6"/></svg>'
 )
 
 
