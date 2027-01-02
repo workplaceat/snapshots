@@ -21,6 +21,7 @@ Stunde eine Datei), und im Winter brächte es kaum etwas (docs/wetter-auswertung
 from __future__ import annotations
 
 import io
+import math
 import zipfile
 import zlib
 from datetime import datetime
@@ -119,6 +120,14 @@ def _werte_oder_nichts(wurzel: ElementTree.Element, element: str, anzahl: int) -
         return [None] * anzahl
 
 
+def _feuchte(kelvin: float, taupunkt: Optional[float]) -> Optional[float]:
+    """Relative Luftfeuchtigkeit (%): Der DWD nennt nur den Taupunkt. Magnus-Formel über Wasser, Konstanten von Alduchov."""
+    if taupunkt is None or taupunkt - _NULLPUNKT < modell.MIN_TEMP:
+        return None
+    t, td = kelvin - _NULLPUNKT, taupunkt - _NULLPUNKT
+    return modell.feuchte(100 * math.exp(17.625 * (td / (243.04 + td) - t / (243.04 + t))), "dwd.Td")
+
+
 def _abstand(temperatur: list[Optional[float]], extreme: list[Optional[float]], richtung: int) -> list[float]:
     """
     Je Stunde, um wie viel es in ihrer Nähe noch wärmer (richtung 1) oder kälter (-1) wird. extreme: der Höchst- oder
@@ -151,8 +160,8 @@ def einlesen(kml: bytes, jetzt: datetime) -> tuple[Stunde, ...]:
 
     temperatur, ww, bewoelkung, menge, wind, boeen = (
         _werte(wurzel, element, len(zeiten)) for element in ("TTT", "ww", "N", "RR1c", "FF", "FX1"))
-    sonnenschein, hoechst, tiefst, regenchance, strahlung = (
-        _werte_oder_nichts(wurzel, element, len(zeiten)) for element in ("SunD1", "TX", "TN", "R101", "Rad1h"))
+    sonnenschein, hoechst, tiefst, regenchance, strahlung, taupunkt = (
+        _werte_oder_nichts(wurzel, element, len(zeiten)) for element in ("SunD1", "TX", "TN", "R101", "Rad1h", "Td"))
     waermer, kaelter = _abstand(temperatur, hoechst, 1), _abstand(temperatur, tiefst, -1)
     stunden = []
     for i, zeit in enumerate(zeiten):
@@ -173,5 +182,6 @@ def einlesen(kml: bytes, jetzt: datetime) -> tuple[Stunde, ...]:
             regenchance=None if prozent is None else prozent / 100,
             # kJ/m² in der Stunde davor
             strahlung=None if (kj := strahlung[i]) is None else modell.strahlung(kj / 3.6, "dwd.Rad1h"),
+            feuchte=_feuchte(kelvin, taupunkt[i]),
         ))
     return tuple(stunden)

@@ -819,17 +819,18 @@ kommen, steht in `docs/wetter-auswertungen.md`.
   Laufs da (`nwp-v2` nach 4,5) und brachte in der Näherung nichts. Bei einem Ausfall hilft ihr letzter Lauf aus der Ablage.
 - **Archiv für den Vergleich** (`archiv.py`, `wetter/archiv.json`; Wunsch des Nutzers, 29.12.2026: „Lege gerne eine History
   an und merke dir einen Monat, damit wir später nachbessern können“): was jede Quelle in den letzten 31 Tagen vorhergesagt
-  hat und was die Seiten nach dem Abgleich zeigten („Angezeigt“, dazu Temperatur und Wind der Messung, von der sie ausgingen, und die
-  Woche mit Höchst- und Tiefstwerten, wie sie zu sehen war). Alle drei Stunden ein Eintrag für alle zugleich mit 48 Stunden (Nowcast: drei;
-  DWD: sieben Tage, weil es seine alten Vorhersagen sonst nirgends vollständig gibt), je Größe getrennt (Temperatur,
-  Niederschlag, Symbolcode, Wind, Sonnenschein, Sonnenstrahlung und UV-Index, vom DWD auch die Regenwahrscheinlichkeit), zusammen
-  rund 2 MB. Die Datei muss wie
+  hat und was die Seiten nach dem Abgleich zeigten („Angezeigt“, dazu Temperatur, Wind und Luftfeuchte der Messung, von der sie
+  ausgingen, und die Woche mit Höchst- und Tiefstwerten, wie sie zu sehen war). Alle drei Stunden ein Eintrag für alle zugleich
+  mit 48 Stunden (Nowcast: drei; DWD: sieben Tage, weil es seine alten Vorhersagen sonst nirgends vollständig gibt), je Größe getrennt (Temperatur,
+  Niederschlag, Symbolcode, Wind, Sonnenschein, Sonnenstrahlung, UV-Index und Luftfeuchte, vom DWD auch die
+  Regenwahrscheinlichkeit), zusammen rund 2 MB. Die Datei muss wie
   die Ablage in jedem Deploy dabei sein. Lässt sie sich einmal nicht holen, beginnt sie neu (`::notice::`); deshalb sichert
   Schritt 5d sie bei jedem Lauf 31 Tage lang als Artefakt `wetter-archiv`. Kein Workflow liest das Artefakt; von Hand legt
   `vergleiche_wetter.py --datei` mehrere Stände zusammen. Zweck: je Größe die Quelle zeigen, die in Wien besser trifft, und den
   Abgleich nachstellen, mit Zahlen aus `python .github/workflows/vergleiche_wetter.py` (Fehler je Quelle und Vorlaufzeit, gegen
   die Messwerte der Station Innere Stadt). Dabei beachten: Symbol und Niederschlag müssen zusammenpassen, sonst steht eine Sonne
-  neben 2 mm Regen. Die Feuchte zeigen die Seiten nur als Messwert.
+  neben 2 mm Regen. Die Luftfeuchte zeigen die Seiten nur als Messwert; die vorhergesagte steht seit 02.01.2027 im Archiv (Wunsch des
+  Nutzers), damit sich vergleichen lässt, falls er sie einmal zeigen will. Der DWD nennt nur den Taupunkt, daraus wird sie berechnet.
   Kleine Unterschiede sagen nichts: Die GeoSphere sagt für den Hauptbahnhof vorher, gemessen wird 1,6 km weiter.
 - **Für immer aufgehoben** wird das Archiv in `wetter-archiv/` (Frage des Nutzers, 30.12.2026: „Sollten wir mehr als nur ein
   Monat aufheben? Vielleicht ein Jahr oder sogar noch mehr?“). Ein Monat zeigt nur eine Jahreszeit, und die Woche des DWD, den

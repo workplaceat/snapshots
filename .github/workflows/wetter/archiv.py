@@ -8,15 +8,19 @@ Läufe der GeoSphere und des Modells hinter MET Norway gibt es auch anderswo (do
 Wetterdienst dagegen nur die ersten 24 Stunden eines Laufs am Tag: Von ihm steht deshalb die ganze Woche hier.
 
 Aufbau: {Name: {Zeit des Abrufs: {"ab": erste Stunde, "temperatur": […], "niederschlag": […], "code": […], "wind": […],
-"sonne": […], "regenchance": […], "strahlung": […], "uv_klar": […], "uv": […]}}}. Name ist eine Quelle oder „Angezeigt“.
+"sonne": […], "regenchance": […], "strahlung": […], "uv_klar": […], "uv": […], "feuchte": […]}}}. Name ist eine Quelle
+oder „Angezeigt“.
 
 - „sonne“ (Anteil der Stunde mit Sonnenschein) haben nur die drei Wetterdienste, „regenchance“ nur der Deutsche.
 - Der UV-Index („uv“) steht nur bei „Angezeigt“. Woraus er entsteht (uv.py), steht bei den Quellen: „strahlung“ (W/m²) bei
   GeoSphere und Deutschem Wetterdienst, „uv_klar“ (bei wolkenlosem Himmel) bei MET Norway.
+- Die Luftfeuchte („feuchte“, %) haben alle vier Quellen, „Angezeigt“ nicht: Die Seiten zeigen nur die gemessene. So lässt sich
+  nachrechnen, wer sie am besten trifft, bevor eine Seite sie vorhersagt (Wunsch des Nutzers, 02.01.2027).
 - Bei „Angezeigt“ stehen auch die Quellen von Vorhersage und Temperatur, die Messung, von der die Seiten ausgingen („messung“:
-  [Zeit, Temperatur, Wind, UV-Index]), und die Woche, wie sie zu sehen war („tage“: [Datum, Code, Höchstwert, Tiefstwert,
-  Niederschlag]).
-- „sonne“, „tage“ und „regenchance“ gibt es seit Ende Dezember 2026, den gemessenen Wind und alles zum UV-Index seit Jänner 2027.
+  [Zeit, Temperatur, Wind, UV-Index, Luftfeuchte]), und die Woche, wie sie zu sehen war („tage“: [Datum, Code, Höchstwert,
+  Tiefstwert, Niederschlag]).
+- „sonne“, „tage“ und „regenchance“ gibt es seit Ende Dezember 2026, den gemessenen Wind und alles zu UV-Index und
+  Luftfeuchte seit Jänner 2027.
 
 Höchstens alle drei Stunden ein Eintrag, dann für alle zugleich, damit sich nachrechnen lässt, was andere Zahlen im Abgleich
 (abgleich.py) gebracht hätten. Stündliche Werte für die nächsten zwei Tage (Nowcast: drei Stunden, Deutscher Wetterdienst:
@@ -28,6 +32,7 @@ war, steht im Ordner wetter-archiv, der laufende Tag nur im Artefakt „wetter-a
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Callable, Mapping, Optional
 
@@ -79,7 +84,7 @@ def _eintrag(stand: Stand, jetzt: datetime, stunden: int) -> Optional[dict]:
         return [None if s is None or getattr(s, name) is None else round(getattr(s, name), stellen) for s in reihe]
 
     nicht_von_allen = {name: werte(name, stellen) for name, stellen in (
-        ("sonne", 2), ("regenchance", 2), ("strahlung", None), ("uv_klar", 1), ("uv", 1))}
+        ("sonne", 2), ("regenchance", 2), ("strahlung", None), ("uv_klar", 1), ("uv", 1), ("feuchte", None))}
     return {
         "ab": _schluessel(datetime.fromtimestamp(ab, modell.WIEN)),
         "temperatur": werte("temperatur"), "niederschlag": werte("niederschlag"),
@@ -92,8 +97,8 @@ def _ausgangslage(wetter: Wetter) -> dict:
     """Woraus die gezeigten Stunden entstanden sind, dazu die gezeigten Tage."""
     a = wetter.aktuell
     return {"vorhersage": wetter.quelle, "temperatur_von": wetter.temperatur_von or wetter.quelle,
-            "messung": [_schluessel(a.zeit), a.temperatur, *(None if w is None else round(w, 1) for w in (a.wind, a.uv))]
-                       if a.gemessen else None,
+            "messung": [_schluessel(a.zeit), a.temperatur,
+                        *(None if w is None else round(w, 1) for w in (a.wind, a.uv, a.feuchte))] if a.gemessen else None,
             "tage": [[t.datum.isoformat(), t.code, round(t.max, 1), round(t.min, 1),
                       None if t.niederschlag is None else round(t.niederschlag, 1)] for t in wetter.tage_ab_heute(TAGE)]}
 
@@ -115,7 +120,9 @@ def ergaenzen(archiv: dict, staende: Mapping[str, Stand], gezeigt: Wetter, jetzt
     neu = {name: _noch_aufzuheben(archiv.get(name), jetzt) for name in modell.ARCHIVIERT}
     if any(vergangen(_zeit(s), jetzt) < ABSTAND for eintraege in neu.values() for s in eintraege):
         return neu
-    for name, stand in {**staende, modell.ANGEZEIGT: Stand(jetzt, gezeigt.stunden)}.items():
+    # Die Luftfeuchte steht dort noch von der Quelle, die führt: Gezeigt wird sie nicht
+    ohne_feuchte = tuple(replace(s, feuchte=None) for s in gezeigt.stunden)
+    for name, stand in {**staende, modell.ANGEZEIGT: Stand(jetzt, ohne_feuchte)}.items():
         # MET Norway kann eine halbe Stunde älter sein als der Schlüssel (gueltig_bis)
         # Nicht aktuell: ausgefallen und nur noch abgelegt
         eintrag = _eintrag(stand, jetzt, STUNDEN_LANG.get(name, STUNDEN)) if stand.aktuell(jetzt) else None
