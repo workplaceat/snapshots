@@ -99,9 +99,6 @@ class FormatTest(unittest.TestCase):
 
     def test_uv_index(self):
         self.assertEqual([fmt.uv_index(w) for w in (None, 0.0, 0.49, 0.5, 2.5, 10.6)], ["–", "0", "0", "1", "3", "11"])
-        # Die Stufe passt zur gezeigten Zahl
-        self.assertEqual([fmt.uv_stufe(w) for w in (0.0, 1.0, 2.4, 2.5, 5.4, 5.5, 7.4, 7.5, 10.4, 10.5, 14.0)],
-                         ["niedrig"] * 3 + ["mäßig"] * 2 + ["hoch"] * 2 + ["sehr hoch"] * 2 + ["extrem"] * 2)
 
     def test_datum(self):
         self.assertEqual(fmt.datum_lang(date(2026, 12, 3)), "Donnerstag, 3. Dezember 2026")
@@ -2509,7 +2506,7 @@ class UvTest(unittest.TestCase):
         w = self.wetter(self.messung(0.2))
         self.assertAlmostEqual(w.aktuell.uv, 8 * uv.durchlass(0.2, self.MITTAG), delta=0.05)
         self.assertLess(w.aktuell.uv, w.naechste_stunden(1)[0].uv)
-        self.assertIn(f"UV-Index {fmt.uv_index(w.aktuell.uv)} ({fmt.uv_stufe(w.aktuell.uv)})", SEITEN["jetzt"].html(w))
+        self.assertIn(f"UV-Index {fmt.uv_index(w.aktuell.uv)}<", SEITEN["jetzt"].html(w))
         self.assertIn(f"UV {fmt.uv_index(w.naechste_stunden(1)[0].uv)}<", SEITEN["stunden"].html(w))
 
     def test_bei_einem_ausfall(self):

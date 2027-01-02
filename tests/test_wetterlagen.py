@@ -158,7 +158,7 @@ class SichtbareWerteTest(unittest.TestCase):
         self.assertEqual(self.texte("jetzt", "j-text"), ["Klar"])
         self.assertEqual(self.symbole("jetzt", "j-lage"), ["nacht"])
         self.assertIn(">Luftfeuchte 78 %<br>Niederschlag bis 24 Uhr 0,3 mm<br>"
-                      "Wind 14 km/h · Böen 31 km/h<br>UV-Index 3 (mäßig)<", self.seiten["jetzt"])
+                      "Wind 14 km/h · Böen 31 km/h<br>UV-Index 3<", self.seiten["jetzt"])
         self.assertEqual(self.texte("jetzt", "balken"), ["Morgen", "Samstag", "Sonntag", "Montag"])
         self.assertEqual(self.texte("jetzt", "tmax"), ["8°", "7°", "6°", "5°"])
         self.assertEqual(self.texte("jetzt", "tmin"), ["−12°", "−13°", "−14°", "−15°"])

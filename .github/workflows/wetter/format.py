@@ -49,12 +49,6 @@ def uv_index(wert: Optional[float]) -> str:
     return STRICH if wert is None else str(runden(wert))
 
 
-def uv_stufe(wert: float) -> str:
-    """Die Stufen der WHO, wie das österreichische UV-Messnetz sie nennt. Es zählt der Wert, der dasteht, also der gerundete."""
-    return next(name for ab, name in ((11, "extrem"), (8, "sehr hoch"), (6, "hoch"), (3, "mäßig"), (0, "niedrig"))
-                if runden(wert) >= ab)
-
-
 def millimeter(wert: Optional[float]) -> str:
     """0,4 mm / 12 mm (unter 10 mm eine Nachkommastelle)"""
     if wert is None:
